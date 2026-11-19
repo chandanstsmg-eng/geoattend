@@ -106,7 +106,8 @@ services:
       S3_FORCE_PATH_STYLE: 'true'
       S3_BUCKET: ${S3_BUCKET:-geoattend-photos}
       DEMO_MODE: 'false'
-      PAYROLL_ENABLED: 'false'
+      # Payroll ships in the client release; set PAYROLL_ENABLED=false in .env to switch it off for the whole server.
+      PAYROLL_ENABLED: ${PAYROLL_ENABLED:-true}
       PHOTO_AUTO_DELETE_ENABLED: 'false'
       COOKIE_SECURE: 'true'
       PUBLIC_API_URL: ${PUBLIC_API_URL:?set PUBLIC_API_URL in .env}

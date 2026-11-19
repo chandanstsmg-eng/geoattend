@@ -50,10 +50,16 @@ describe('pre-deployment configuration check', () => {
     expect(r.out).toContain('payroll off');
   }, 60_000);
 
+  it('accepts payroll switched on in production and says so', async () => {
+    const r = await check({ ...good, PAYROLL_ENABLED: 'true' });
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('payroll ON');
+  }, 60_000);
+
   it('refuses what the API would refuse, naming settings and never printing their values', async () => {
-    const r = await check({ ...good, JWT_SECRET: 'change-me-at-least-32-characters-long-random', DEMO_MODE: 'true', PAYROLL_ENABLED: 'true', TRUST_PROXY: 'true', PUBLIC_API_URL: 'http://localhost:4400' });
+    const r = await check({ ...good, JWT_SECRET: 'change-me-at-least-32-characters-long-random', DEMO_MODE: 'true', TRUST_PROXY: 'true', PUBLIC_API_URL: 'http://localhost:4400' });
     expect(r.code).toBe(1);
-    for (const name of ['JWT_SECRET', 'DEMO_MODE', 'PAYROLL_ENABLED', 'TRUST_PROXY', 'PUBLIC_API_URL']) expect(r.out).toContain(name);
+    for (const name of ['JWT_SECRET', 'DEMO_MODE', 'TRUST_PROXY', 'PUBLIC_API_URL']) expect(r.out).toContain(name);
     for (const secret of ['change-me-at-least', 'Str0ngPassOwner', 'An0therPassTenant', 'm1n10SecretValueThatMustNotLeak', 'Yt5Rn2Kd8WqB3vLx7PzH1cMf9SgJ4aEu6ToI']) expect(r.out).not.toContain(secret);
   }, 60_000);
 

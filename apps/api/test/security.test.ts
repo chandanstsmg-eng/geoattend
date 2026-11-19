@@ -369,6 +369,11 @@ describe('production configuration', () => {
     expect(productionConfigErrors(good)).toEqual([]);
   });
 
+  it('accepts payroll switched on or off in production (supported since the client release)', () => {
+    expect(errors({ PAYROLL_ENABLED: 'true' })).toEqual([]);
+    expect(errors({ PAYROLL_ENABLED: 'false' })).toEqual([]);
+  });
+
   it('rejects the placeholders shipped in .env.example, which are long enough to pass a length check', () => {
     expect(errors({ JWT_SECRET: 'change-me-at-least-32-characters-long-random' }).join()).toContain('JWT_SECRET is still a placeholder');
     expect(errors({ STORAGE_SIGNING_KEY: 'change-me-at-least-32-characters-long-random' }).join()).toContain('STORAGE_SIGNING_KEY is still a placeholder');
@@ -390,7 +395,6 @@ describe('production configuration', () => {
     [{ TRUST_PROXY: 'true' }, 'TRUST_PROXY=true'],
     [{ COOKIE_SECURE: 'false' }, 'COOKIE_SECURE'],
     [{ DEMO_MODE: 'true' }, 'DEMO_MODE'],
-    [{ PAYROLL_ENABLED: 'true' }, 'PAYROLL_ENABLED'],
     [{ STORAGE_DRIVER: 'local' }, 'STORAGE_DRIVER'],
     [{ S3_BUCKET: '' }, 'S3_BUCKET'],
     [{ S3_ACCESS_KEY_ID: 'abc' }, 'set together'],
