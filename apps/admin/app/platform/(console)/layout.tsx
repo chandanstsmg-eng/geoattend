@@ -79,9 +79,11 @@ export default function PlatformLayout({ children }: { children: ReactNode }) {
     <div className="min-h-dvh bg-gray-50">
       <header className="border-b border-gray-200 bg-white">
         <div className="mx-auto flex max-w-[1400px] flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 sm:px-6 lg:px-8">
-          <Link href="/platform" className="flex items-center gap-2" aria-label="Platform overview">
+          {/* Named by its visible text ("GeoAttend by DhishaAI Platform"), plus where it goes. */}
+          <Link href="/platform" className="flex items-center gap-2">
             <Lockup />
             <span className="rounded-md bg-navy-800 px-1.5 py-0.5 text-xs font-semibold uppercase tracking-wide text-white">Platform</span>
+            <span className="sr-only">: overview</span>
           </Link>
           <nav aria-label="Platform" className="order-3 flex w-full gap-1 overflow-x-auto sm:order-none sm:w-auto">
             {NAV.map((n) => (

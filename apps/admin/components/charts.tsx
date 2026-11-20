@@ -336,7 +336,7 @@ export function DataTable({ data, x, series, format = plain, xTitle }: { data: R
       <table className="w-full text-left text-body-sm">
         <thead className="sticky top-0 bg-white">
           <tr className="border-b border-gray-200 text-xs text-gray-500">
-            <th scope="col" className="py-1.5 pr-3 font-medium" />
+            <td className="py-1.5 pr-3 font-medium" />
             {series.map((s) => (
               <th key={s.key} scope="col" className="py-1.5 pl-3 text-right font-medium">{s.label}</th>
             ))}

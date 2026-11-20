@@ -146,13 +146,16 @@ function BellButton() {
   const unread = useQuery({ queryKey: ['unread'], queryFn: () => get<{ unread: number; critical: number }>('/notifications/unread-count'), refetchInterval: 60_000 });
   const n = unread.data?.unread ?? 0;
   return (
-    <Link href="/notifications" className="relative inline-flex h-9 w-9 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-navy-800" aria-label={`Notifications, ${n} unread${unread.data?.critical ? `, ${unread.data.critical} critical` : ''}`}>
+    // Named by its content, so the visible count is part of the name (WCAG 2.5.3 label in name).
+    <Link href="/notifications" className="relative inline-flex h-9 w-9 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-navy-800">
       <Bell className="h-[18px] w-[18px]" aria-hidden />
+      <span className="sr-only">Notifications{n > 0 ? ', ' : ''}</span>
       {n > 0 && (
-        <span className={cx('tabular absolute -right-0.5 top-0 min-w-[18px] rounded-full px-1 text-center text-[10px] font-semibold leading-[18px] text-white ring-2 ring-white', unread.data?.critical ? 'bg-red-600' : 'bg-accent-600')} aria-hidden>
+        <span className={cx('tabular absolute -right-0.5 top-0 min-w-[18px] rounded-full px-1 text-center text-[10px] font-semibold leading-[18px] text-white ring-2 ring-white', unread.data?.critical ? 'bg-red-600' : 'bg-accent-600')}>
           {n > 99 ? '99+' : n}
         </span>
       )}
+      {n > 0 && <span className="sr-only"> unread{unread.data?.critical ? `, ${unread.data.critical} critical` : ''}</span>}
     </Link>
   );
 }
@@ -195,7 +198,6 @@ function UserMenu({ me, isOwner, onAway, onSessions, onSignOut }: { me: Me; isOw
   const back = useSetAway();
   return (
     <Menu
-      label={`Account menu for ${me.user.fullName}`}
       width={260}
       triggerClassName="flex items-center gap-2 rounded-md py-1 pl-1 pr-1.5 text-left hover:bg-gray-100"
       trigger={
@@ -208,6 +210,9 @@ function UserMenu({ me, isOwner, onAway, onSessions, onSignOut }: { me: Me; isOw
             <span className="block max-w-40 truncate text-body-sm font-semibold text-gray-900">{me.user.fullName}</span>
             <span className="block text-xs text-gray-500">{isOwner ? 'Owner' : 'Supervisor'}{away ? ' · away' : ''}</span>
           </span>
+          {/* Named by its content (visible name and role, then "account menu"); on phones the name is not shown, so it is read out instead. */}
+          <span className="sr-only md:hidden">{me.user.fullName}</span>
+          <span className="sr-only">, account menu</span>
           <ChevronDown className="hidden h-4 w-4 text-gray-500 md:block" aria-hidden />
         </>
       }
@@ -486,7 +491,7 @@ function SampleBanner() {
   }, []);
   if (hidden) return null;
   return (
-    <div role="note" className="border-b border-gray-200 bg-white">
+    <aside aria-label="Sample company notice" className="border-b border-gray-200 bg-white">
       <div className="mx-auto flex max-w-[1600px] items-center gap-3 px-4 py-2 text-body-sm text-gray-700 sm:px-6 lg:px-8">
         <FlaskConical className="h-4 w-4 shrink-0 text-gray-500" aria-hidden />
         <p className="flex-1">
@@ -508,7 +513,7 @@ function SampleBanner() {
           <X className="h-4 w-4" aria-hidden />
         </button>
       </div>
-    </div>
+    </aside>
   );
 }
 

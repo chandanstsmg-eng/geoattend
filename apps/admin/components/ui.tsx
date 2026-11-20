@@ -417,7 +417,8 @@ export function Table({ children, className, stack = true, minWidth = 640 }: { c
     const table = ref.current;
     if (!table || !stack) return;
     const label = () => {
-      const heads = [...table.querySelectorAll('thead th')].map((th) => (th.getAttribute('data-label') ?? th.textContent ?? '').trim());
+      // A column without a heading is a <td> in the header row (see Th); it still holds its column's place.
+      const heads = [...table.querySelectorAll('thead th, thead td')].map((th) => (th.getAttribute('data-label') ?? th.textContent ?? '').trim());
       for (const row of table.querySelectorAll('tbody tr')) {
         let col = 0;
         for (const cell of row.children) {
@@ -443,11 +444,19 @@ export function Table({ children, className, stack = true, minWidth = 640 }: { c
     </div>
   );
 }
-export const Th = ({ children, className, label }: { children?: ReactNode; className?: string; label?: string }) => (
-  <th scope="col" data-label={label} className={cx('h-10 whitespace-nowrap border-b border-gray-200 bg-gray-50 px-4 text-xs font-semibold text-gray-500', className)}>
-    {children}
-  </th>
-);
+const thClass = 'h-10 whitespace-nowrap border-b border-gray-200 bg-gray-50 px-4 text-xs font-semibold text-gray-500';
+/**
+ * A column header. A column with no visible heading (row actions) is an ordinary cell, not an empty header:
+ * a header must have visible text (axe empty-table-header), and looks exactly the same.
+ */
+export const Th = ({ children, className, label }: { children?: ReactNode; className?: string; label?: string }) =>
+  children == null || children === false || children === '' ? (
+    <td data-label={label} className={cx(thClass, className)} />
+  ) : (
+    <th scope="col" data-label={label} className={cx(thClass, className)}>
+      {children}
+    </th>
+  );
 export const Td = ({ children, className, colSpan }: { children?: ReactNode; className?: string; colSpan?: number }) => (
   <td colSpan={colSpan} className={cx('border-b border-gray-100 px-4 py-3 align-middle text-gray-800', className)}>
     {children}
@@ -663,7 +672,7 @@ export type MenuItem = { label: ReactNode; onSelect?: () => void; href?: string;
  * Escape and Tab close and return focus to the trigger. Positioned `fixed` from the trigger so
  * it is never clipped by a scrolling table or panel, and flips upward near the bottom edge.
  */
-export function Menu({ trigger, items, label, align = 'end', triggerClassName, width = 224 }: { trigger: ReactNode; items: MenuItem[]; label: string; align?: 'start' | 'end'; triggerClassName?: string; width?: number }) {
+export function Menu({ trigger, items, label, align = 'end', triggerClassName, width = 224 }: { trigger: ReactNode; items: MenuItem[]; /** Omit when the trigger's own text names it (visible text must be part of the name). */ label?: string; align?: 'start' | 'end'; triggerClassName?: string; width?: number }) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ top?: number; bottom?: number; left: number } | null>(null);
   const btn = useRef<HTMLButtonElement>(null);
@@ -728,6 +737,7 @@ export function Menu({ trigger, items, label, align = 'end', triggerClassName, w
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         aria-label={label}
+        id={`${id}-trigger`}
         onClick={(e) => {
           e.stopPropagation();
           setOpen((o) => !o);
@@ -750,6 +760,7 @@ export function Menu({ trigger, items, label, align = 'end', triggerClassName, w
           id={id}
           role="menu"
           aria-label={label}
+          aria-labelledby={label ? undefined : `${id}-trigger`}
           onKeyDown={onKey}
           onClick={(e) => e.stopPropagation()}
           style={{ position: 'fixed', width, ...pos }}

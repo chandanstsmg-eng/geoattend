@@ -351,7 +351,7 @@ export default function SettingsPage() {
                         </p>
                         <div className="overflow-x-auto">
                           <table className="w-full text-sm">
-                            <thead><tr className="text-left text-xs text-gray-500"><th className="py-1">Name</th><th>Limit (min)</th><th>Paid</th><th /></tr></thead>
+                            <thead><tr className="text-left text-xs text-gray-500"><th className="py-1">Name</th><th>Limit (min)</th><th>Paid</th><td /></tr></thead>
                             <tbody>
                               {v.types.map((t: any, i: number) => (
                                 <tr key={t.key} className="border-t border-gray-100">
