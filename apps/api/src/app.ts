@@ -6,7 +6,7 @@ import { pinoHttp } from 'pino-http';
 import swaggerUi from 'swagger-ui-dist';
 import { config } from './config.js';
 import { logger } from './lib/logger.js';
-import { HttpError } from './lib/errors.js';
+import { HttpError, isDatabaseUnavailable } from './lib/errors.js';
 import { buildOpenApi } from './lib/openapi.js';
 import { getPool } from './db/pool.js';
 import { jobHealth } from './modules/jobs/runner.js';
@@ -189,8 +189,7 @@ export function createApp() {
     }
     if (err?.type === 'entity.too.large') return res.status(413).json({ error: { code: 'PAYLOAD_TOO_LARGE', message: 'Request body too large' } });
     if (err?.type === 'entity.parse.failed') return res.status(400).json({ error: { code: 'BAD_JSON', message: 'Malformed JSON body' } });
-    const connErr = (e: any) => ['ECONNREFUSED', 'ECONNRESET', '57P01', '57P03', 'ETIMEDOUT'].includes(e?.code);
-    if (connErr(err) || (Array.isArray(err?.errors) && err.errors.some(connErr))) {
+    if (isDatabaseUnavailable(err)) {
       logger.error({ url: req.url?.split('?')[0] }, 'database unavailable');
       return res.status(503).json({ error: { code: 'DATABASE_UNAVAILABLE', message: 'The database is temporarily unavailable. Please try again in a few seconds.' } });
     }
