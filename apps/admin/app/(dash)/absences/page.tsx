@@ -7,22 +7,22 @@ import { daysAgoISO, fmtDateTime, fmtTime, minutes, todayISO } from '@/lib/forma
 import { rowKeys, LinkButton, Badge, Card, EmptyState, Input, PageHeader, Pagination, QueryState, rowLink, Select, SimBadge, Table, Td, Th, Toolbar } from '@/components/ui';
 import { AgencySelect, EmployeeSelect, EmploymentTypeSelect, WorkplaceSelect } from '@/components/filters';
 import { employmentQs } from '@/lib/employment';
+import { EmploymentBadge } from '@/components/state-badge';
 import { EmployeeDrawer } from '@/components/employee-drawer';
 import { useMe } from '@/lib/me';
 
 const PAGE = 50;
 
 export default function AbsencesPage() {
-  const [f, setF] = useState({ from: daysAgoISO(7), to: todayISO(), workplaceId: '', employeeId: '', status: '', prolongedOnly: '' });
+  const [f, setF] = useState({ from: daysAgoISO(7), to: todayISO(), workplaceId: '', employeeId: '', status: '', prolongedOnly: '', employmentType: '', agency: '' });
   const [emp, setEmp] = useState<string | null>(null);
   const { isOwner } = useMe();
-  // Owners' CSV only: in-house or contract staff, and one agency of the contract staff.
-  const [csvType, setCsvType] = useState('');
-  const [csvAgency, setCsvAgency] = useState('');
   const [offset, setOffset] = useState(0);
-  const list = useQuery({ queryKey: ['absences', f, offset], queryFn: () => get(`/absence-intervals${qs({ ...f, limit: PAGE, offset })}`), refetchInterval: 60_000, placeholderData: (p) => p });
+  // In-house or contract staff (and one agency of the contract staff) narrow the list and the CSV alike.
+  const staff = employmentQs(f.employmentType, f.agency);
+  const list = useQuery({ queryKey: ['absences', f, offset], queryFn: () => get(`/absence-intervals${qs({ ...f, employmentType: undefined, agency: undefined, ...staff, limit: PAGE, offset })}`), refetchInterval: 60_000, placeholderData: (p) => p });
   const set = (k: keyof typeof f) => (v: string) => {
-    setF({ ...f, [k]: v });
+    setF({ ...f, [k]: v, ...(k === 'employmentType' && v === 'IN_HOUSE' ? { agency: '' } : {}) });
     setOffset(0);
   };
 
@@ -48,14 +48,11 @@ export default function AbsencesPage() {
           <label className="flex items-center gap-1.5 text-sm">
             <input type="checkbox" checked={f.prolongedOnly === 'true'} onChange={(e) => set('prolongedOnly')(e.target.checked ? 'true' : '')} /> Prolonged only
           </label>
+          <EmploymentTypeSelect value={f.employmentType} onChange={set('employmentType')} />
+          {f.employmentType !== 'IN_HOUSE' && <AgencySelect value={f.agency} onChange={set('agency')} />}
           {/* The detailed exports are owner-only on the server. */}
           {isOwner && (
-            <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
-              {/* Applies to the file only: the list above is not split by employment type. */}
-              <EmploymentTypeSelect value={csvType} onChange={(v) => { setCsvType(v); if (v !== 'CONTRACT') setCsvAgency(''); }} label="Staff in the CSV" allLabel="CSV: all staff" />
-              {csvType === 'CONTRACT' && <AgencySelect value={csvAgency} onChange={setCsvAgency} label="Agency in the CSV" />}
-              <LinkButton href={`/api/v1/reports/absences.csv${qs({ from: f.from, to: f.to, workplaceId: f.workplaceId, employeeId: f.employeeId, includeSimulated: 'true', ...employmentQs(csvType, csvAgency) })}`} size="sm" variant="ghost" title="Every status in this date range, for the workplace and employee chosen, and the staff chosen beside it. The status filters do not apply to the file."><Download className="h-4 w-4" aria-hidden /> CSV, all statuses</LinkButton>
-            </div>
+            <LinkButton href={`/api/v1/reports/absences.csv${qs({ from: f.from, to: f.to, workplaceId: f.workplaceId, employeeId: f.employeeId, includeSimulated: 'true', ...staff })}`} size="sm" variant="ghost" className="sm:ml-auto" title="Every status in this date range, for the workplace, employee and staff chosen. The status filters do not apply to the file."><Download className="h-4 w-4" aria-hidden /> CSV, all statuses</LinkButton>
           )}
         </Toolbar>
         <QueryState query={list} isEmpty={(d: any) => d.items.length === 0} empty={<EmptyState title="No absences in this range" />}>
@@ -66,7 +63,7 @@ export default function AbsencesPage() {
               <tbody>
                 {d.items.map((a: any) => (
                   <tr key={a.id} className={rowLink} tabIndex={0} onClick={() => setEmp(a.employee_id)} onKeyDown={rowKeys(() => setEmp(a.employee_id))} aria-label={`${a.full_name}, open employee`}>
-                    <Td><span className="font-medium text-gray-900">{a.full_name}</span> <span className="text-xs text-gray-500">{a.employee_code}</span><div className="text-xs text-gray-500">{a.workplace_name}</div></Td>
+                    <Td><span className="font-medium text-gray-900">{a.full_name}</span> <span className="text-xs text-gray-500">{a.employee_code}</span>{a.employment_type === 'CONTRACT' && <> <EmploymentBadge type={a.employment_type} /></>}<div className="text-xs text-gray-500">{a.workplace_name}{a.contractor_agency ? ` · ${a.contractor_agency}` : ''}</div></Td>
                     <Td className="tabular text-xs">{fmtDateTime(a.started_at)}</Td>
                     <Td className="tabular text-xs">{a.ended_at ? fmtDateTime(a.ended_at) : '—'}</Td>
                     <Td className="tabular">{minutes(a.duration_minutes)} <span className="text-xs text-gray-500">/ alert {a.threshold_minutes}m</span></Td>
