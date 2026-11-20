@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Download } from 'lucide-react';
+import { CalendarDays } from 'lucide-react';
 import { useIncludeSimulated } from '@/lib/sim-pref';
 import { get, qs } from '@/lib/api';
 import { hrsNum, shortDay, fmtDate, todayISO } from '@/lib/format';
@@ -11,6 +11,8 @@ import { useMe } from '@/lib/me';
 import { DateRangeSelect, defaultRange, EmployeeSelect, SupervisorSelect, WorkplaceSelect, type DateRangeValue } from '@/components/filters';
 import { HoursChart, LocationTable, SupervisorTable, WorkplaceModal } from '@/components/overview/shared';
 import { EmployeeDrawer } from '@/components/employee-drawer';
+import { ExportMenu } from '@/components/export-menu';
+import { exportUrl } from '@/lib/download';
 
 // Overtime is part of total hours: the chart splits each total into regular + overtime, never adds them.
 const HOURS_SERIES = [
@@ -34,7 +36,8 @@ function MonthlySummary({ workplaceId, supervisorId, employeeId, includeSimulate
       actions={
         <div className="flex flex-wrap items-center gap-2">
           <Input type="month" aria-label="Month" value={month} onChange={(e) => setMonth(e.target.value)} className="w-auto" />
-          <LinkButton href={`/api/v1/reports/monthly.csv${qs(filters)}`} size="sm"><Download className="h-4 w-4" aria-hidden /> Download CSV</LinkButton>
+          <ExportMenu size="sm" heading={`Monthly totals · ${month}`} reports={[{ name: `monthly_${month}`, url: (fmt) => exportUrl('/reports/monthly.csv', filters, fmt), disabled: !month }]} />
+          <LinkButton href={`/reports/employee-month${qs({ month, employeeId })}`} size="sm" variant="ghost"><CalendarDays className="h-4 w-4" aria-hidden /> Per employee, day by day</LinkButton>
         </div>
       }
     >
@@ -91,8 +94,6 @@ function MonthlySummary({ workplaceId, supervisorId, employeeId, includeSimulate
  * Days and hours per employee: the default export (three columns) and the separate overtime
  * export, for the page's filters. Supervisors get their own workplaces only — the API applies the scope.
  */
-const off = (disabled: boolean) => (disabled ? 'pointer-events-none opacity-50' : undefined);
-
 type Filters = { from: string; to: string; workplaceId: string; supervisorId: string; employeeId: string; includeSimulated: boolean };
 
 function HoursSummary({ params }: { params: Filters }) {
@@ -104,6 +105,8 @@ function HoursSummary({ params }: { params: Filters }) {
     return [...raw].sort((a, b) => (val(a) < val(b) ? -1 : val(a) > val(b) ? 1 : 0) * (sort.dir === 'asc' ? 1 : -1));
   }, [raw, sort]);
   const none = !raw.length;
+  const span = `${params.from}_${params.to}`;
+  const overtimeOn = useMe().me?.features?.overtime !== false;
   return (
     <Card
       title="Employee attendance summary"
@@ -111,12 +114,8 @@ function HoursSummary({ params }: { params: Filters }) {
       padded={false}
       actions={
         <>
-          <LinkButton size="sm" variant="primary" className={off(none)} href={`/api/v1/reports/hours.csv${qs(params)}`} aria-disabled={none} tabIndex={none ? -1 : undefined} title="Employee Name, Total Days Worked, Total Hours Worked">
-            <Download className="h-4 w-4" aria-hidden /> Download CSV
-          </LinkButton>
-          <LinkButton size="sm" className={off(none)} href={`/api/v1/reports/overtime.csv${qs(params)}`} aria-disabled={none} tabIndex={none ? -1 : undefined} title="Employee Name, Total Overtime Hours">
-            <Download className="h-4 w-4" aria-hidden /> Overtime CSV
-          </LinkButton>
+          <ExportMenu size="sm" variant="primary" label="Download" heading="Employee Name, Total Days Worked, Total Hours Worked" reports={[{ name: `attendance_summary_${span}`, url: (fmt) => exportUrl('/reports/hours.csv', params, fmt), disabled: none }]} />
+          {overtimeOn && <ExportMenu size="sm" label="Overtime" heading="Employee Name, Total Overtime Hours" reports={[{ name: `overtime_${span}`, url: (fmt) => exportUrl('/reports/overtime.csv', params, fmt), disabled: none }]} />}
         </>
       }
     >
@@ -290,11 +289,22 @@ export default function ReportsPage() {
   const params: Filters = { from: f.range.from, to: f.range.to, workplaceId: f.workplaceId, supervisorId: isOwner ? f.supervisorId : '', employeeId: f.employeeId, includeSimulated: f.includeSimulated };
   const dirty = f.workplaceId || f.supervisorId || f.employeeId || f.range.preset !== '30d';
   const exportQs = { from: f.range.from, to: f.range.to, workplaceId: f.workplaceId, supervisorId: params.supervisorId, employeeId: f.employeeId, includeSimulated: String(f.includeSimulated) };
-  const summary = useQuery({ queryKey: ['reports', 'daily', exportQs], queryFn: () => get<any[]>(`/reports/daily-summary${qs({ from: exportQs.from, to: exportQs.to, workplaceId: exportQs.workplaceId, supervisorId: exportQs.supervisorId, includeSimulated: exportQs.includeSimulated })}`), enabled: isOwner });
+  const dailyQs = { from: exportQs.from, to: exportQs.to, workplaceId: exportQs.workplaceId, supervisorId: exportQs.supervisorId, includeSimulated: exportQs.includeSimulated };
+  const summary = useQuery({ queryKey: ['reports', 'daily', exportQs], queryFn: () => get<any[]>(`/reports/daily-summary${qs(dailyQs)}`), enabled: isOwner });
+  const span = `${f.range.from}_${f.range.to}`;
 
   return (
     <>
-      <PageHeader title="Reports" description="Attendance, hours and overtime analytics. Figures, charts and the employee summary follow these filters; the sections further down say what they cover." />
+      <PageHeader
+        title="Reports"
+        description="Attendance, hours and overtime analytics. Figures, charts and the employee summary follow these filters; the sections further down say what they cover."
+        actions={
+          <>
+            <LinkButton href="/reports/employee-month"><CalendarDays className="h-4 w-4" aria-hidden /> Employee monthly report</LinkButton>
+            <ExportMenu label="Export summary" heading="Key figures, hours by employee and by workplace for these filters" reports={[{ name: `dashboard_${span}`, url: (fmt) => exportUrl('/analytics/dashboard', exportQs, fmt) }]} />
+          </>
+        }
+      />
       <div className="-mx-4 mb-5 border-b sm:sticky sm:top-16 sm:z-10 border-gray-200 bg-canvas/95 px-4 py-3 backdrop-blur-sm sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
         <div className="grid grid-cols-2 items-center gap-2 sm:flex sm:flex-wrap">
           <DateRangeSelect value={f.range} onChange={(range) => setF({ ...f, range })} />
@@ -320,14 +330,14 @@ export default function ReportsPage() {
         <div className="mt-5 grid gap-5 lg:grid-cols-3">
           <Card title="Detailed exports" description="Raw records for the date range, workplace, supervisor and employee above, in UTC server times." className="lg:col-span-1">
             <div className="flex flex-col gap-2">
-              <LinkButton size="sm" variant="primary" href={`/api/v1/reports/attendance.csv${qs(exportQs)}`}><Download className="h-4 w-4" aria-hidden /> Attendance records (CSV)</LinkButton>
-              <LinkButton size="sm" href={`/api/v1/reports/absences.csv${qs(exportQs)}`}><Download className="h-4 w-4" aria-hidden /> Absence intervals (CSV)</LinkButton>
+              <ExportMenu size="sm" variant="primary" label="Attendance records" className="w-full" heading="CSV, Excel or PDF" reports={[{ name: `attendance_${span}`, url: (fmt) => exportUrl('/reports/attendance.csv', exportQs, fmt) }]} />
+              <ExportMenu size="sm" label="Absence intervals" className="w-full" heading="CSV, Excel or PDF" reports={[{ name: `absences_${span}`, url: (fmt) => exportUrl('/reports/absences.csv', exportQs, fmt) }]} />
               <hr className="my-1 border-gray-200" />
               <Field label="Shift roster for one day (includes employees with no attendance)" hint="Follows the workplace filter only."><Input type="date" value={day} onChange={(e) => setDay(e.target.value)} /></Field>
-              <LinkButton size="sm" className={off(!day)} href={`/api/v1/reports/shift.csv${qs({ date: day, workplaceId: f.workplaceId, includeSimulated: exportQs.includeSimulated })}`}><Download className="h-4 w-4" aria-hidden /> Shift roster (CSV)</LinkButton>
+              <ExportMenu size="sm" label="Shift roster" className="w-full" heading={day ? fmtDate(day) : 'Choose a day'} reports={[{ name: `shift_${day}`, url: (fmt) => exportUrl('/reports/shift.csv', { date: day, workplaceId: f.workplaceId, includeSimulated: exportQs.includeSimulated }, fmt), disabled: !day }]} />
             </div>
           </Card>
-          <Card title="Daily attendance by workplace" description="Follows the date range, workplace and supervisor filters." className="lg:col-span-2" padded={false}>
+          <Card title="Daily attendance by workplace" description="Follows the date range, workplace and supervisor filters." className="lg:col-span-2" padded={false} actions={<ExportMenu size="sm" reports={[{ name: `daily_summary_${span}`, url: (fmt) => exportUrl('/reports/daily-summary', dailyQs, fmt), disabled: !summary.data?.length }]} />}>
             <QueryState query={summary} isEmpty={(rows) => rows.length === 0} empty={<EmptyState title="No attendance in this range" />}>
               {(rows) => (
                 <div className="max-h-96 overflow-y-auto" tabIndex={0} role="region" aria-label="Table, scrolls">

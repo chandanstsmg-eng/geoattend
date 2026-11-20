@@ -2,11 +2,13 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Download, Lock, Plus, Trash2, Unlock, Wallet } from 'lucide-react';
+import { CheckCircle2, Lock, Plus, Trash2, Unlock, Wallet } from 'lucide-react';
 import { del, get, post } from '@/lib/api';
 import { fmtDateTime, todayISO } from '@/lib/format';
 import { useMe } from '@/lib/me';
 import { LinkButton, Badge, Button, Card, ConfirmButton, EmptyState, Field, InlineError, Input, Modal, PageHeader, QueryState, Select, Table, Td, Textarea, Th } from '@/components/ui';
+import { ExportMenu } from '@/components/export-menu';
+import { exportUrl } from '@/lib/download';
 import { PayForm, PAY_TYPE_LABEL, inr } from '@/components/pay-form';
 import { UnconfirmedDays } from '@/components/day-close';
 
@@ -56,7 +58,7 @@ function Payroll() {
         actions={
           <>
             <Input type="month" aria-label="Month" value={month} onChange={(e) => setMonth(e.target.value)} className="w-auto" />
-            <LinkButton href={`/api/v1/payroll/${month}/salary.csv`}><Download className="h-4 w-4" aria-hidden /> Salary sheet</LinkButton>
+            <ExportMenu label="Salary sheet" heading={`Salary sheet · ${period}`} reports={[{ name: `salary_${month}`, url: (fmt) => exportUrl(`/payroll/${month}/salary.csv`, {}, fmt), disabled: !month }]} />
           </>
         }
       />

@@ -17,7 +17,7 @@ import { EmployeeDrawer } from '@/components/employee-drawer';
 import type { BoardTab, RosterRow } from '@/components/attendance-board';
 import { absDelta, ChartCard, HBarList, Kpi, pctDelta, SERIES_COLORS, StatStrip, StatStripSkeleton } from '@/components/charts';
 import { RightNow } from '@/components/right-now';
-import { ActivityFeed, AttendanceTrend, AttentionPanel, EmployeesByLocation, ExportMenu, LocationTable, RefreshButton, TodayBoard, useOverview, WorkforceToday, WorkplaceModal } from './shared';
+import { ActivityFeed, AttendanceTrend, AttentionPanel, EmployeesByLocation, OverviewExport, LocationTable, RefreshButton, TodayBoard, useOverview, WorkforceToday, WorkplaceModal } from './shared';
 
 // The map and Google's script load only when this section is about to be seen.
 const WorkforceMap = dynamic(() => import('@/components/live-map').then((m) => m.WorkforceMap), { ssr: false, loading: () => <div className="h-[240px] animate-pulse bg-gray-100" /> });
@@ -59,7 +59,7 @@ export function SupervisorOverview() {
             <EmployeeSelect value={employeeId} onChange={setEmployeeId} />
             <DateRangeSelect value={range} onChange={setRange} />
             {filtered && <Button variant="ghost" onClick={() => { setWorkplaceId(''); setEmployeeId(''); }}>Reset</Button>}
-            <ExportMenu range={range} workplaceId={workplaceId} employeeId={employeeId} download={o.download} />
+            <OverviewExport range={range} workplaceId={workplaceId} employeeId={employeeId} />
             <RefreshButton busy={o.dash.isFetching} onClick={o.refresh} />
           </>
         }

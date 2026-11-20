@@ -87,11 +87,12 @@ export function WorkplaceSelect({ value, onChange, allLabel = 'All workplaces' }
   );
 }
 
-export function EmployeeSelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+/** Supervisors get their own team only: the API scopes /employees to their workplaces. */
+export function EmployeeSelect({ value, onChange, allLabel = 'All employees' }: { value: string; onChange: (v: string) => void; allLabel?: string }) {
   const emps = useEmployees();
   return (
     <Select aria-label="Employee" value={value} onChange={(e) => onChange(e.target.value)} className="w-auto min-w-44">
-      <option value="">All employees</option>
+      <option value="">{allLabel}</option>
       {emps.data?.map((e) => (
         <option key={e.id} value={e.id}>
           {e.full_name} ({e.employee_code})

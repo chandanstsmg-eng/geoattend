@@ -2,10 +2,12 @@
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Download, ImageOff, Plus } from 'lucide-react';
+import { ImageOff, Plus } from 'lucide-react';
 import { get, post, qs, errorMessage } from '@/lib/api';
 import { businessInstant, localDateTime, daysAgoISO, fmtClock, fmtDate, fmtDateTime, metres, minutes, todayISO } from '@/lib/format';
-import { rowKeys, LinkButton, Badge, Button, Callout, Card, Drawer, EmptyState, Field, InlineError, Input, KeyValue, Modal, PageHeader, Pagination, QueryState, rowLink, Select, SimBadge, Spinner, Table, Tabs, Td, Textarea, Th, Toolbar } from '@/components/ui';
+import { rowKeys, Badge, Button, Callout, Card, Drawer, EmptyState, Field, InlineError, Input, KeyValue, Modal, PageHeader, Pagination, QueryState, rowLink, Select, SimBadge, Spinner, Table, Tabs, Td, Textarea, Th, Toolbar } from '@/components/ui';
+import { ExportMenu } from '@/components/export-menu';
+import { exportUrl } from '@/lib/download';
 import { FACE_RESULT, VerificationBadge } from '@/components/state-badge';
 import { EmployeeSelect, WorkplaceSelect, useEmployees } from '@/components/filters';
 import { useMe } from '@/lib/me';
@@ -197,7 +199,7 @@ function Records({ employeeId, late, record }: { employeeId: string; late: strin
         </Select>
         {/* The detailed export is owner-only on the server. */}
         {isOwner && (
-          <LinkButton className="sm:ml-auto" href={`/api/v1/reports/attendance.csv${qs({ from: f.from, to: f.to, workplaceId: f.workplaceId, employeeId: f.employeeId, includeSimulated: 'true' })}`} title="Every status in this date range, for the workplace and employee chosen. The other filters do not apply to the file. Simulated records are included and marked SIMULATED." size="sm" variant="ghost"><Download className="h-4 w-4" aria-hidden /> CSV, all statuses</LinkButton>
+          <ExportMenu className="sm:ml-auto" size="sm" variant="ghost" label="Export all statuses" heading="Every status in this date range, for the workplace and employee chosen. The other filters do not apply to the file. Simulated records are included and marked SIMULATED." reports={[{ name: `attendance_${f.from}_${f.to}`, url: (fmt) => exportUrl('/reports/attendance.csv', { from: f.from, to: f.to, workplaceId: f.workplaceId, employeeId: f.employeeId, includeSimulated: 'true' }, fmt) }]} />
         )}
       </Toolbar>
       <QueryState query={list} isEmpty={(d: any) => d.items.length === 0} empty={<EmptyState title="No attendance records in this range">Widen the dates or clear a filter.</EmptyState>}>

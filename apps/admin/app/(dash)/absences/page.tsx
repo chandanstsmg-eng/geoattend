@@ -1,10 +1,11 @@
 'use client';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Download } from 'lucide-react';
 import { get, qs } from '@/lib/api';
 import { daysAgoISO, fmtDateTime, fmtTime, minutes, todayISO } from '@/lib/format';
-import { rowKeys, LinkButton, Badge, Card, EmptyState, Input, PageHeader, Pagination, QueryState, rowLink, Select, SimBadge, Table, Td, Th, Toolbar } from '@/components/ui';
+import { rowKeys, Badge, Card, EmptyState, Input, PageHeader, Pagination, QueryState, rowLink, Select, SimBadge, Table, Td, Th, Toolbar } from '@/components/ui';
+import { ExportMenu } from '@/components/export-menu';
+import { exportUrl } from '@/lib/download';
 import { EmployeeSelect, WorkplaceSelect } from '@/components/filters';
 import { EmployeeDrawer } from '@/components/employee-drawer';
 import { useMe } from '@/lib/me';
@@ -46,7 +47,7 @@ export default function AbsencesPage() {
           </label>
           {/* The detailed exports are owner-only on the server. */}
           {isOwner && (
-            <LinkButton className="sm:ml-auto" href={`/api/v1/reports/absences.csv${qs({ from: f.from, to: f.to, workplaceId: f.workplaceId, employeeId: f.employeeId, includeSimulated: 'true' })}`} size="sm" variant="ghost" title="Every status in this date range, for the workplace and employee chosen. The status filters do not apply to the file."><Download className="h-4 w-4" aria-hidden /> CSV, all statuses</LinkButton>
+            <ExportMenu className="sm:ml-auto" size="sm" variant="ghost" label="Export all statuses" heading="Every status in this date range, for the workplace and employee chosen. The status filters do not apply to the file." reports={[{ name: `absences_${f.from}_${f.to}`, url: (fmt) => exportUrl('/reports/absences.csv', { from: f.from, to: f.to, workplaceId: f.workplaceId, employeeId: f.employeeId, includeSimulated: 'true' }, fmt) }]} />
           )}
         </Toolbar>
         <QueryState query={list} isEmpty={(d: any) => d.items.length === 0} empty={<EmptyState title="No absences in this range" />}>

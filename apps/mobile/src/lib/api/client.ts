@@ -144,6 +144,34 @@ export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T
   return (await res.json()) as T;
 }
 
+/**
+ * A file from the API (PDF) with the same sign-in and refresh as `api`. Errors carry the API's own
+ * message, which a native download would reduce to "HTTP 422".
+ */
+export async function apiFile(path: string, timeoutMs = 60_000): Promise<{ bytes: ArrayBuffer; filename: string | null }> {
+  const send = (token: string | null) => rawFetch(`/api/v1${path}`, { method: 'GET', headers: token ? { Authorization: `Bearer ${token}` } : {} }, timeoutMs);
+  let token = (await currentAccessToken()) ?? (await refreshAccessToken());
+  let res = await send(token);
+  if (res.status === 401) {
+    const latest = accessMemo;
+    token = latest && latest !== token ? latest : await refreshAccessToken();
+    res = await send(token);
+    if (res.status === 401) {
+      await authLost('unauthorized after refresh');
+      throw await toApiError(res);
+    }
+  }
+  if (!res.ok) throw await toApiError(res);
+  let bytes: ArrayBuffer;
+  try {
+    bytes = await res.arrayBuffer();
+  } catch {
+    throw new ApiError(0, 'NETWORK_ERROR', 'The download was interrupted. Check your connection and try again.');
+  }
+  const name = res.headers.get('content-disposition')?.match(/filename="?([^";]+)"?/i)?.[1] ?? null;
+  return { bytes, filename: name };
+}
+
 export function errorMessage(err: unknown): string {
   if (err instanceof ApiError) return err.message;
   if (err instanceof Error) return err.message;
