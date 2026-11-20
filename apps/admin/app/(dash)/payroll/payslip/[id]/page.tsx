@@ -34,7 +34,7 @@ export default function PayslipPage() {
           <Printer className="h-4 w-4" aria-hidden /> Print / save as PDF
         </Button>
       </div>
-      <QueryState query={slip}>{(p: any) => <PayslipView slip={{ ...p.data, companyName: p.company_name, status: p.run_status, approvedAt: fmtDate(p.approved_at?.slice(0, 10)) }} />}</QueryState>
+      <QueryState query={slip}>{(p: any) => <PayslipView slip={{ ...p.data, lines: p.lines, companyName: p.company_name, status: p.run_status, approvedAt: fmtDate(p.approved_at?.slice(0, 10)) }} />}</QueryState>
     </>
   );
 }

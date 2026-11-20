@@ -14,6 +14,7 @@ import { reportIssue } from '../attendance/attendance.service.js';
 import { workFlags } from '../reports/reports.routes.js';
 import { computeMonth } from '../payroll/payroll.routes.js';
 import { assertPayrollEnabled } from '../payroll/guard.js';
+import { payslipLines } from '../payroll/payroll.service.js';
 import { config } from '../../config.js';
 import { audit } from '../../lib/audit.js';
 
@@ -157,7 +158,7 @@ mount(meRouter, '/api/v1/me', 'me', [
         [user.id],
       );
       const locked = await one(`SELECT 1 FROM payroll_runs WHERE org_id = $1 AND month = $2 AND superseded_at IS NULL`, [user.orgId, month]);
-      return { month, estimate: current?.result && !locked ? { attendance: current.attendance, result: current.result, adjustments: current.adjustments, payType: current.pay!.payType } : null, payslips };
+      return { month, estimate: current?.result && !locked ? { attendance: current.attendance, result: current.result, adjustments: current.adjustments, payType: current.pay!.payType, lines: payslipLines(current) } : null, payslips };
     },
   }),
   route({
@@ -168,13 +169,14 @@ mount(meRouter, '/api/v1/me', 'me', [
     params: z.object({ id: z.uuid() }),
     handler: async ({ user, params }) => {
       assertPayrollEnabled();
+      if (!user.company?.features.payroll) throw notFound('Payslip'); // not in the company's plan, as /me/earnings
       const p = await one(
         `SELECT p.id, p.month, p.net_amount::float AS net_amount, p.data, r.status, r.paid_at, o.name AS company_name FROM payslips p
          JOIN payroll_runs r ON r.id = p.run_id JOIN organizations o ON o.id = r.org_id WHERE p.id = $1 AND p.employee_id = $2 AND r.superseded_at IS NULL`,
         [params.id, user.id],
       );
       if (!p) throw notFound('Payslip');
-      return p;
+      return { ...p, lines: payslipLines(p.data) };
     },
   }),
   route({

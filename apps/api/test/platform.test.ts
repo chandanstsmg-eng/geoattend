@@ -248,7 +248,7 @@ describe('subscription restrictions', () => {
     const me = (await owner.agent.get('/api/v1/auth/me').expect(200)).body;
     expect(me.features).toEqual({ announcements: false, tasks: false, overtime: false, payroll: false });
     expect(me.plan).toMatchObject({ edition: { code: 'STARTER' }, limits: { employees: 25, supervisors: 2 }, usage: { employees: 0 } });
-    for (const url of ['/api/v1/broadcasts', '/api/v1/tasks', '/api/v1/overtime']) {
+    for (const url of ['/api/v1/broadcasts', '/api/v1/tasks', '/api/v1/overtime', '/api/v1/payroll/settings', '/api/v1/payroll/2026-01/register']) {
       expect((await owner.agent.get(url).expect(403)).body.error.code, url).toBe('FEATURE_NOT_IN_PLAN');
     }
     await send(P, 'put', `/api/v1/platform/companies/${orgId}/subscription`, { features: { announcements: true } }).expect(200);
@@ -257,6 +257,7 @@ describe('subscription restrictions', () => {
     // Moving to Enterprise brings its modules (payroll still also needs the server switch).
     await send(P, 'put', `/api/v1/platform/companies/${orgId}/subscription`, { editionCode: 'ENTERPRISE' }).expect(200);
     await owner.agent.get('/api/v1/tasks').expect(200);
+    await owner.agent.get('/api/v1/payroll/settings').expect(200); // Enterprise includes payroll (server switch on in tests)
     expect((await owner.agent.get('/api/v1/auth/me').expect(200)).body.plan.limits).toEqual({ employees: null, supervisors: null });
   });
 

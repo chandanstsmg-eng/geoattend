@@ -67,7 +67,11 @@ export const config = {
 
   demoMode: bool('DEMO_MODE', false),
   demoPassword: str('DEMO_PASSWORD'),
-  /** Off until payroll rules are confirmed by a qualified person; see modules/payroll/guard.ts. */
+  /**
+   * Payroll for the whole server (supported in production since the client release). Off by default so a server
+   * only offers payroll when its operator turns it on; each company also needs the payroll module in its edition
+   * (lib/company.ts FEATURE_BY_BASE). See modules/payroll/guard.ts.
+   */
   payrollEnabled: bool('PAYROLL_ENABLED', false),
   /** Off until the retention rules have had legal review: nothing deletes employee photos automatically. */
   photoAutoDeleteEnabled: bool('PHOTO_AUTO_DELETE_ENABLED', false),
@@ -189,7 +193,6 @@ export function productionConfigErrors(env: Record<string, string | undefined>) 
   else if (proxy === 'true') e.push('TRUST_PROXY=true trusts any client-supplied address. Use the proxy count or addresses.');
   if (get('NODE_ENV') === 'production' && !bool2(env.COOKIE_SECURE, true)) e.push('COOKIE_SECURE must be true in production (serve over HTTPS).');
   if (bool2(env.DEMO_MODE, false)) e.push('DEMO_MODE must not be enabled when NODE_ENV=production.');
-  if (bool2(env.PAYROLL_ENABLED, false)) e.push('PAYROLL_ENABLED must stay off until the pay rules have been reviewed by a qualified person.');
   if (get('OPS_TOKEN') && (get('OPS_TOKEN').length < 32 || PLACEHOLDER.test(get('OPS_TOKEN')))) e.push('OPS_TOKEN must be at least 32 random characters.');
   if (get('ALERT_WEBHOOK_URL') && !isPublicHttps(get('ALERT_WEBHOOK_URL'))) e.push('ALERT_WEBHOOK_URL must be a public https:// address.');
   if (get('STORAGE_DRIVER') !== 's3') e.push('STORAGE_DRIVER must be s3 in production.');

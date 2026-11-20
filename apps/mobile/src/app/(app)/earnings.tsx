@@ -5,7 +5,8 @@ import { useQuery } from '@tanstack/react-query';
 import { Badge, Card, ErrorState, H2, Loading, Muted, Row, Screen } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api/client';
 import type { Earnings } from '../../lib/api/types';
-import { ADJUSTMENT_LABEL, inr, monthName } from '../../lib/money';
+import { inr, monthName } from '../../lib/money';
+import { payLines } from '../../lib/pay-lines';
 import { qk } from '../../lib/queryClient';
 import { colors, font, space } from '../../lib/theme';
 
@@ -35,10 +36,9 @@ export default function EarningsScreen() {
               </View>
             ))}
           </View>
-          {e.result.lossOfPay > 0 ? <Row label={`Cut for ${e.result.lossOfPayDays} absent / unpaid day(s)`} value={`−${inr(e.result.lossOfPay)}`} /> : null}
-          {e.result.overtimePay > 0 ? <Row label="Overtime" value={`+${inr(e.result.overtimePay)}`} /> : null}
-          {e.adjustments.map((a) => (
-            <Row key={a.id} label={`${ADJUSTMENT_LABEL[a.kind]}${a.note ? ` (${a.note})` : ''}`} value={`${a.kind === 'ADVANCE' || a.kind === 'DEDUCTION' ? '−' : '+'}${inr(a.amount)}`} />
+          {e.result ? <Row label="Basic" value={inr(e.result.basic)} /> : null}
+          {payLines(e.result, e.adjustments, e.lines).map((l) => (
+            <Row key={l.key} label={l.label} value={`${l.amount < 0 ? '−' : '+'}${inr(Math.abs(l.amount))}`} />
           ))}
         </Card>
       ) : (

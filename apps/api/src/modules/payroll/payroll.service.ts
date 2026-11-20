@@ -1,0 +1,309 @@
+/**
+ * Payroll for a month, the company's statutory settings, and the payroll register.
+ *
+ * `computeMonth` gives live numbers; an approved month reads its frozen payslips instead.
+ * `buildRegister` turns either into one structured row per employee plus totals: the single source for
+ * the register screen and any export of it (CSV, and later PDF/Excel), so they cannot disagree.
+ */
+import { one, q, type Queryable } from '../../db/pool.js';
+import { monthlySummary } from '../reports/reports.routes.js';
+import { calculatePay, daysIn, EMPLOYEE_STATUTORY_DEFAULT, STATUTORY_OFF, type EmployeeStatutory, type PayType, type StatutorySettings } from './calc.js';
+import { assertPayrollEnabled } from './guard.js';
+
+// ── company statutory settings ──
+
+const SETTINGS_COLUMNS = `pf_enabled, pf_employee_rate::float AS pf_employee_rate, pf_apply_wage_ceiling, pf_wage_ceiling::float AS pf_wage_ceiling,
+  pf_basic_share_percent::float AS pf_basic_share_percent, esi_enabled, esi_employee_rate::float AS esi_employee_rate,
+  esi_gross_threshold::float AS esi_gross_threshold, pt_enabled, pt_monthly_amount::float AS pt_monthly_amount, updated_at`;
+
+const fromRow = (r: any): StatutorySettings => ({
+  pfEnabled: r.pf_enabled,
+  pfEmployeeRate: r.pf_employee_rate,
+  pfApplyWageCeiling: r.pf_apply_wage_ceiling,
+  pfWageCeiling: r.pf_wage_ceiling,
+  pfBasicSharePercent: r.pf_basic_share_percent,
+  esiEnabled: r.esi_enabled,
+  esiEmployeeRate: r.esi_employee_rate,
+  esiGrossThreshold: r.esi_gross_threshold,
+  ptEnabled: r.pt_enabled,
+  ptMonthlyAmount: r.pt_monthly_amount,
+});
+
+/** The company's statutory settings; every deduction off (with the documented defaults) when never saved. */
+export async function getPayrollSettings(orgId: string, db?: Queryable): Promise<StatutorySettings & { updatedAt: string | null }> {
+  const r = await one(`SELECT ${SETTINGS_COLUMNS} FROM payroll_settings WHERE org_id = $1`, [orgId], db);
+  return r ? { ...fromRow(r), updatedAt: r.updated_at } : { ...STATUTORY_OFF, updatedAt: null };
+}
+
+export async function savePayrollSettings(orgId: string, s: StatutorySettings, userId: string, db?: Queryable) {
+  await q(
+    `INSERT INTO payroll_settings (org_id, pf_enabled, pf_employee_rate, pf_apply_wage_ceiling, pf_wage_ceiling, pf_basic_share_percent,
+       esi_enabled, esi_employee_rate, esi_gross_threshold, pt_enabled, pt_monthly_amount, updated_by)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+     ON CONFLICT (org_id) DO UPDATE SET pf_enabled = EXCLUDED.pf_enabled, pf_employee_rate = EXCLUDED.pf_employee_rate,
+       pf_apply_wage_ceiling = EXCLUDED.pf_apply_wage_ceiling, pf_wage_ceiling = EXCLUDED.pf_wage_ceiling,
+       pf_basic_share_percent = EXCLUDED.pf_basic_share_percent, esi_enabled = EXCLUDED.esi_enabled,
+       esi_employee_rate = EXCLUDED.esi_employee_rate, esi_gross_threshold = EXCLUDED.esi_gross_threshold,
+       pt_enabled = EXCLUDED.pt_enabled, pt_monthly_amount = EXCLUDED.pt_monthly_amount, updated_by = EXCLUDED.updated_by, updated_at = now()`,
+    [orgId, s.pfEnabled, s.pfEmployeeRate, s.pfApplyWageCeiling, s.pfWageCeiling, s.pfBasicSharePercent, s.esiEnabled, s.esiEmployeeRate, s.esiGrossThreshold, s.ptEnabled, s.ptMonthlyAmount, userId],
+    db,
+  );
+  return getPayrollSettings(orgId, db);
+}
+
+// ── live month ──
+
+/** Days of `month` between joining and leaving (the whole month when those dates are not recorded). */
+export function employedDaysIn(month: string, joinedOn: string | null, leftOn: string | null) {
+  const days = daysIn(month);
+  const first = joinedOn && joinedOn.slice(0, 7) === month ? Number(joinedOn.slice(8, 10)) : 1;
+  const last = leftOn && leftOn.slice(0, 7) === month ? Number(leftOn.slice(8, 10)) : days;
+  return Math.max(0, last - first + 1);
+}
+
+/** "Carried forward from Mar 2026" */
+export const carryNote = (month: string) =>
+  `Carried forward from ${new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, 1)).toLocaleString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })}`;
+
+/** The month after `month` (YYYY-MM). */
+export const nextMonth = (month: string) => {
+  const y = Number(month.slice(0, 4));
+  const m = Number(month.slice(5, 7));
+  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
+};
+
+/**
+ * Live payroll for a month: everyone employed during it with a pay setup or a scheduled shift.
+ * `db`: a transaction to read pay setup, adjustments and settings through (approval passes its own).
+ */
+export async function computeMonth(orgId: string, month: string, employeeId?: string, db?: Queryable) {
+  assertPayrollEnabled();
+  const summary = await monthlySummary(orgId, month, null, false);
+  const people = await q(
+    `SELECT u.id, u.full_name, ep.employee_code, ep.department, ep.designation, p.pay_type, p.amount::float AS amount, p.ot_multiplier::float AS ot_multiplier, p.hours_per_day::float AS hours_per_day,
+            p.pf_opt_out, p.esi_opt_out, p.pt_opt_out, p.tds_monthly::float AS tds_monthly, p.basic_monthly::float AS basic_monthly, ep.joined_on, ep.left_on
+     FROM users u JOIN employee_profiles ep ON ep.user_id = u.id LEFT JOIN employee_pay p ON p.employee_id = u.id
+     WHERE u.org_id = $1 AND u.role = 'EMPLOYEE' AND NOT u.is_demo AND ($2::uuid IS NULL OR u.id = $2)
+       AND (ep.joined_on IS NULL OR to_char(ep.joined_on, 'YYYY-MM') <= $3)
+       AND (CASE WHEN ep.left_on IS NOT NULL THEN to_char(ep.left_on, 'YYYY-MM') >= $3 ELSE u.is_active END)
+     ORDER BY u.full_name`,
+    [orgId, employeeId ?? null, month],
+    db,
+  );
+  const adjustments = await q(
+    `SELECT a.id, a.employee_id, a.kind, a.amount::float AS amount, a.note, a.created_at, a.source, a.carried_from_month FROM pay_adjustments a JOIN users u ON u.id = a.employee_id
+     WHERE u.org_id = $1 AND a.month = $2 AND a.voided_at IS NULL ORDER BY a.created_at`,
+    [orgId, month],
+    db,
+  );
+  const company = await getPayrollSettings(orgId, db);
+  const statutory: StatutorySettings = fromSettings(company);
+  const byEmp = new Map(summary.rows.map((r: any) => [r.employee_id, r]));
+  const days = daysIn(month);
+  return people
+    .filter((p) => p.pay_type || byEmp.has(p.id))
+    .map((p) => {
+      const s: any = byEmp.get(p.id) ?? { scheduled: 0, present: 0, late: 0, paid_leave: 0, unpaid_leave: 0, holidays: 0, absent: 0, worked_minutes: 0, overtime_minutes: 0, left_early: 0 };
+      const mine = adjustments.filter((a) => a.employee_id === p.id);
+      const sum = (k: string, source = 'MANUAL') => mine.filter((a) => a.kind === k && a.source === source).reduce((n, a) => n + a.amount, 0);
+      const attendance = {
+        daysInMonth: days, employedDays: employedDaysIn(month, p.joined_on, p.left_on), scheduled: s.scheduled, present: s.present, late: s.late, paidLeave: s.paid_leave, unpaidLeave: s.unpaid_leave,
+        holidays: s.holidays, absent: s.absent, workedMinutes: s.worked_minutes, overtimeMinutes: s.overtime_minutes, leftEarly: s.left_early,
+      };
+      const pay = p.pay_type ? { payType: p.pay_type as PayType, amount: p.amount, otMultiplier: p.ot_multiplier, hoursPerDay: p.hours_per_day } : null;
+      const employeeStatutory: EmployeeStatutory = p.pay_type
+        ? { pfOptOut: p.pf_opt_out, esiOptOut: p.esi_opt_out, ptOptOut: p.pt_opt_out, tdsMonthly: p.tds_monthly, basicMonthly: p.basic_monthly }
+        : EMPLOYEE_STATUTORY_DEFAULT;
+      return {
+        employee: { id: p.id, fullName: p.full_name, employeeCode: p.employee_code, department: p.department, designation: p.designation },
+        pay,
+        attendance,
+        adjustments: mine,
+        statutorySettings: statutory,
+        employeeStatutory,
+        result: pay
+          ? calculatePay(pay, attendance, { advance: sum('ADVANCE'), bonus: sum('BONUS'), allowance: sum('ALLOWANCE'), deduction: sum('DEDUCTION'), carriedForward: sum('DEDUCTION', 'CARRY_FORWARD') }, statutory, employeeStatutory)
+          : null,
+      };
+    });
+}
+
+const fromSettings = ({ updatedAt: _u, ...s }: StatutorySettings & { updatedAt: string | null }): StatutorySettings => s;
+
+export type MonthRow = Awaited<ReturnType<typeof computeMonth>>[number];
+
+// ── register ──
+
+export type RunStatus = 'DRAFT' | 'APPROVED' | 'PAID';
+
+export interface RegisterRow {
+  employeeId: string;
+  employeeCode: string | null;
+  fullName: string;
+  department: string | null;
+  designation: string | null;
+  payType: PayType;
+  rate: number;
+  daysInMonth: number;
+  /** Days paid (null for hourly pay, which is paid by the hour). */
+  daysPayable: number | null;
+  lossOfPayDays: number;
+  hoursWorked: number;
+  overtimeHours: number;
+  /** basic: pay for the days employed before loss of pay; base: what was earned (basic − loss of pay). */
+  earnings: { basic: number; lossOfPay: number; base: number; overtime: number; bonus: number; allowance: number; gross: number };
+  deductions: { advance: number; other: number; carriedForward: number; pf: number; esi: number; professionalTax: number; tds: number; total: number };
+  netPay: number;
+  /** Shortfall this month could not recover; posted into next month when the month is approved. */
+  carryForwardToNextMonth: number;
+  status: RunStatus;
+  payslipId: string | null;
+}
+
+export interface RegisterTotals {
+  employees: number;
+  earnings: RegisterRow['earnings'];
+  deductions: RegisterRow['deductions'];
+  netPay: number;
+  carryForwardToNextMonth: number;
+}
+
+const r2 = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * One register row from a live row or a frozen payslip's data. Payslips approved before the statutory
+ * breakdown existed lack its fields: their adjustments give bonus/allowance/advance/deduction, statutory is 0.
+ */
+export function registerRow(d: any, status: RunStatus, payslipId: string | null = null): RegisterRow {
+  const r = d.result;
+  const adj: any[] = d.adjustments ?? [];
+  const sumAdj = (kind: string, carry = false) => adj.filter((a) => a.kind === kind && (a.source === 'CARRY_FORWARD') === carry).reduce((n, a) => n + Number(a.amount), 0);
+  const bonus = r.bonus ?? sumAdj('BONUS');
+  const allowance = r.allowance ?? sumAdj('ALLOWANCE');
+  const advance = r.advance ?? sumAdj('ADVANCE');
+  const other = r.otherDeductions ?? sumAdj('DEDUCTION');
+  const carriedForward = r.carriedForwardIn ?? sumAdj('DEDUCTION', true);
+  return {
+    employeeId: d.employee.id,
+    employeeCode: d.employee.employeeCode ?? null,
+    fullName: d.employee.fullName,
+    department: d.employee.department ?? null,
+    designation: d.employee.designation ?? null,
+    payType: d.pay.payType,
+    rate: d.pay.amount,
+    daysInMonth: d.attendance.daysInMonth,
+    daysPayable: r.payableDays ?? null,
+    lossOfPayDays: r.lossOfPayDays,
+    hoursWorked: r2((d.attendance.workedMinutes ?? 0) / 60),
+    overtimeHours: r.overtimeHours,
+    earnings: { basic: r.basic, lossOfPay: r.lossOfPay, base: r2(r.baseEarned ?? r.basic - r.lossOfPay), overtime: r.overtimePay, bonus: r2(bonus), allowance: r2(allowance), gross: r.gross },
+    deductions: { advance: r2(advance), other: r2(other), carriedForward: r2(carriedForward), pf: r.pf ?? 0, esi: r.esi ?? 0, professionalTax: r.professionalTax ?? 0, tds: r.tds ?? 0, total: r.deductions },
+    netPay: r.net,
+    carryForwardToNextMonth: r.carryForward ?? 0,
+    status,
+    payslipId,
+  };
+}
+
+export function registerTotals(rows: RegisterRow[]): RegisterTotals {
+  const add = <T extends Record<string, number>>(pick: (r: RegisterRow) => T): T => {
+    const out: Record<string, number> = {};
+    for (const r of rows) for (const [k, v] of Object.entries(pick(r))) out[k] = r2((out[k] ?? 0) + v);
+    return (rows.length ? out : Object.fromEntries(Object.keys(pick(EMPTY_ROW)).map((k) => [k, 0]))) as T;
+  };
+  return {
+    employees: rows.length,
+    earnings: add((r) => r.earnings),
+    deductions: add((r) => r.deductions),
+    netPay: r2(rows.reduce((n, r) => n + r.netPay, 0)),
+    carryForwardToNextMonth: r2(rows.reduce((n, r) => n + r.carryForwardToNextMonth, 0)),
+  };
+}
+const EMPTY_ROW = {
+  earnings: { basic: 0, lossOfPay: 0, base: 0, overtime: 0, bonus: 0, allowance: 0, gross: 0 },
+  deductions: { advance: 0, other: 0, carriedForward: 0, pf: 0, esi: 0, professionalTax: 0, tds: 0, total: 0 },
+} as RegisterRow;
+
+// ── payslip lines ──
+
+export type EarningCode = 'BASIC' | 'LOSS_OF_PAY' | 'OVERTIME' | 'BONUS' | 'ALLOWANCE';
+export type DeductionCode = 'PF' | 'ESI' | 'PROFESSIONAL_TAX' | 'TDS' | 'ADVANCE' | 'DEDUCTION' | 'CARRIED_FORWARD';
+export interface PayslipLine<C extends string> { code: C; label: string; amount: number; note?: string }
+export interface PayslipLines {
+  earnings: PayslipLine<EarningCode>[];
+  deductions: PayslipLine<DeductionCode>[];
+  gross: number;
+  totalDeductions: number;
+  netPay: number;
+  /** Shortfall this month could not recover, carried into the next month at approval. */
+  carryForwardToNextMonth: number;
+}
+
+/**
+ * The lines a payslip shows, from a live row or a frozen payslip's data (old payslips included), built on
+ * `registerRow` so a payslip and the register cannot disagree. Earnings add up to `gross` (loss of pay is a
+ * negative earning); deductions add up to `totalDeductions`. Basic is always listed; other lines only when
+ * not zero, so a statutory line appears exactly when that deduction was taken. Null for data without a
+ * calculation (never written by approval; only hand-made rows).
+ */
+export function payslipLines(d: any): PayslipLines | null {
+  if (!d?.result || !d?.pay || !d?.employee || !d?.attendance) return null;
+  const r = registerRow(d, 'DRAFT');
+  const adj: any[] = d.adjustments ?? [];
+  const notes = (kind: string, carry: boolean) =>
+    adj.filter((a) => a.kind === kind && (a.source === 'CARRY_FORWARD') === carry && a.note).map((a) => a.note).join('; ') || undefined;
+  const earnings: PayslipLine<EarningCode>[] = [{ code: 'BASIC', label: 'Basic pay', amount: r.earnings.basic }];
+  const e = (code: EarningCode, label: string, amount: number, note?: string) => { if (amount) earnings.push({ code, label, amount, ...(note ? { note } : {}) }); };
+  e('LOSS_OF_PAY', 'Loss of pay', -r.earnings.lossOfPay, r.lossOfPayDays ? `${r.lossOfPayDays} day${r.lossOfPayDays === 1 ? '' : 's'}` : undefined);
+  e('OVERTIME', 'Overtime pay', r.earnings.overtime, r.overtimeHours ? `${r.overtimeHours} h` : undefined);
+  e('BONUS', 'Bonus', r.earnings.bonus, notes('BONUS', false));
+  e('ALLOWANCE', 'Allowance', r.earnings.allowance, notes('ALLOWANCE', false));
+  const deductions: PayslipLine<DeductionCode>[] = [];
+  const x = (code: DeductionCode, label: string, amount: number, note?: string) => { if (amount) deductions.push({ code, label, amount, ...(note ? { note } : {}) }); };
+  x('PF', 'Provident Fund (employee)', r.deductions.pf);
+  x('ESI', 'ESI (employee)', r.deductions.esi);
+  x('PROFESSIONAL_TAX', 'Professional Tax', r.deductions.professionalTax);
+  x('TDS', 'TDS (income tax)', r.deductions.tds);
+  x('ADVANCE', 'Advance recovery', r.deductions.advance, notes('ADVANCE', false));
+  x('DEDUCTION', 'Other deduction', r.deductions.other, notes('DEDUCTION', false));
+  x('CARRIED_FORWARD', 'Carried forward', r.deductions.carriedForward, notes('DEDUCTION', true));
+  return { earnings, deductions, gross: r.earnings.gross, totalDeductions: r.deductions.total, netPay: r.netPay, carryForwardToNextMonth: r.carryForwardToNextMonth };
+}
+
+export async function currentRun(orgId: string, month: string, db?: Queryable) {
+  return one(
+    `SELECT r.*, r.total_net::float AS total_net, u.full_name AS approved_by_name FROM payroll_runs r LEFT JOIN users u ON u.id = r.approved_by WHERE r.org_id = $1 AND r.month = $2 AND r.superseded_at IS NULL`,
+    [orgId, month],
+    db,
+  );
+}
+
+/**
+ * The payroll register of a month: frozen payslips when approved, live numbers otherwise. Employees
+ * without a pay setup are listed apart (they are not paid). Plain numbers and codes only, no labels.
+ */
+export async function buildRegister(orgId: string, month: string) {
+  assertPayrollEnabled();
+  const run = await currentRun(orgId, month);
+  let rows: RegisterRow[];
+  let withoutPaySetup: Array<{ employeeId: string; employeeCode: string | null; fullName: string }> = [];
+  if (run) {
+    const slips = await q(`SELECT id, data FROM payslips WHERE run_id = $1 ORDER BY data->'employee'->>'fullName'`, [run.id]);
+    rows = slips.filter((s) => s.data?.result && s.data?.pay).map((s) => registerRow(s.data, run.status, s.id));
+  } else {
+    const live = await computeMonth(orgId, month);
+    rows = live.filter((r) => r.result).map((r) => registerRow(r, 'DRAFT'));
+    withoutPaySetup = live.filter((r) => !r.result).map((r) => ({ employeeId: r.employee.id, employeeCode: r.employee.employeeCode, fullName: r.employee.fullName }));
+  }
+  const status: RunStatus = run ? run.status : 'DRAFT';
+  return {
+    month,
+    status,
+    run: run
+      ? { id: run.id, revision: run.revision, status: run.status as RunStatus, approvedAt: run.approved_at, approvedBy: run.approved_by_name ?? null, paidAt: run.paid_at, totalNet: run.total_net, employees: run.employees }
+      : null,
+    rows,
+    totals: registerTotals(rows),
+    withoutPaySetup,
+  };
+}

@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { get, put } from '@/lib/api';
+import { parseAmount } from '@/lib/payroll';
 import { Button, Field, InlineError, Input, Select } from './ui';
 
 export const inr = (n: number | null | undefined) =>
@@ -9,25 +10,54 @@ export const inr = (n: number | null | undefined) =>
 
 export const PAY_TYPE_LABEL = { MONTHLY: 'per month', DAILY: 'per day', HOURLY: 'per hour' } as const;
 
-/** How an employee is paid: monthly salary, daily wage or hourly rate, plus overtime rate. */
+const EMPTY = { payType: 'MONTHLY', amount: '', otMultiplier: '1', hoursPerDay: '8', pfOptOut: false, esiOptOut: false, ptOptOut: false, tdsMonthly: '', basicMonthly: '' };
+
+/**
+ * How an employee is paid: monthly salary, daily wage or hourly rate, plus overtime rate, and their
+ * statutory choices: PF / ESI / professional tax opt-outs, monthly TDS and an optional separate basic for PF.
+ */
 export function PayForm({ employeeId, onSaved }: { employeeId: string; onSaved?: () => void }) {
   const qc = useQueryClient();
   const current = useQuery({ queryKey: ['pay', employeeId], queryFn: () => get(`/payroll/pay/${employeeId}`) });
-  const [f, setF] = useState({ payType: 'MONTHLY', amount: '', otMultiplier: '1', hoursPerDay: '8' });
+  // Which deductions the company has on, so each opt-out says whether it matters today.
+  const company = useQuery({ queryKey: ['payroll', 'settings'], queryFn: () => get('/payroll/settings') });
+  const [f, setF] = useState(EMPTY);
+  const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {
     const p = current.data;
-    if (p) setF({ payType: p.pay_type, amount: String(p.amount), otMultiplier: String(p.ot_multiplier), hoursPerDay: String(p.hours_per_day) });
+    if (p)
+      setF({
+        payType: p.pay_type, amount: String(p.amount), otMultiplier: String(p.ot_multiplier), hoursPerDay: String(p.hours_per_day),
+        pfOptOut: !!p.pf_opt_out, esiOptOut: !!p.esi_opt_out, ptOptOut: !!p.pt_opt_out,
+        tdsMonthly: p.tds_monthly ? String(p.tds_monthly) : '', basicMonthly: p.basic_monthly != null ? String(p.basic_monthly) : '',
+      });
   }, [current.data]);
+  const monthly = f.payType === 'MONTHLY';
   const save = useMutation({ meta: { success: 'Pay saved' },
-    mutationFn: () => put(`/payroll/pay/${employeeId}`, { payType: f.payType, amount: Number(f.amount), otMultiplier: Number(f.otMultiplier), hoursPerDay: Number(f.hoursPerDay) }),
+    mutationFn: (body: Record<string, unknown>) => put(`/payroll/pay/${employeeId}`, body),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['pay', employeeId] });
       qc.invalidateQueries({ queryKey: ['payroll'] });
       onSaved?.();
     },
   });
+  const submit = () => {
+    const tds = parseAmount(f.tdsMonthly);
+    const basic = f.basicMonthly.trim() === '' ? null : parseAmount(f.basicMonthly);
+    if (tds === null) return setProblem('TDS: enter an amount of 0 or more.');
+    if (monthly && f.basicMonthly.trim() !== '' && basic === null) return setProblem('Basic for PF: enter an amount of 0 or more, or leave it empty.');
+    if (monthly && basic != null && basic > Number(f.amount)) return setProblem('The basic for PF cannot be more than the monthly salary.');
+    setProblem(null);
+    save.mutate({
+      payType: f.payType, amount: Number(f.amount), otMultiplier: Number(f.otMultiplier), hoursPerDay: Number(f.hoursPerDay),
+      pfOptOut: f.pfOptOut, esiOptOut: f.esiOptOut, ptOptOut: f.ptOptOut, tdsMonthly: tds,
+      ...(monthly ? { basicMonthly: basic } : {}),
+    });
+  };
+  const c = company.data;
+  const off = (on: boolean | undefined) => (c && !on ? ' (off for the company at the moment)' : '');
   return (
-    <form className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+    <form className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); submit(); }}>
       <Field label="Paid">
         <Select value={f.payType} onChange={(e) => setF({ ...f, payType: e.target.value })}>
           <option value="MONTHLY">Monthly salary</option>
@@ -46,7 +76,33 @@ export function PayForm({ employeeId, onSaved }: { employeeId: string; onSaved?:
       <Field label="Working hours per day" hint="Used to work out the hourly rate for overtime.">
         <Input type="number" min={1} max={24} step="0.5" value={f.hoursPerDay} onChange={(e) => setF({ ...f, hoursPerDay: e.target.value })} />
       </Field>
-      <div className="sm:col-span-2"><InlineError error={save.error} /></div>
+
+      <fieldset className="mt-1 space-y-2 sm:col-span-2">
+        <legend className="mb-1.5 text-body-sm font-medium text-gray-700">Statutory deductions</legend>
+        <p className="text-xs text-gray-500">Rates are set for the whole company under Payroll › Deduction settings. Untick to leave this employee out.</p>
+        <label className="flex items-start gap-2 text-sm text-gray-700">
+          <input type="checkbox" className="mt-0.5" checked={!f.pfOptOut} onChange={(e) => setF({ ...f, pfOptOut: !e.target.checked })} />
+          <span>Deduct PF (provident fund){off(c?.pfEnabled)}</span>
+        </label>
+        <label className="flex items-start gap-2 text-sm text-gray-700">
+          <input type="checkbox" className="mt-0.5" checked={!f.esiOptOut} onChange={(e) => setF({ ...f, esiOptOut: !e.target.checked })} />
+          <span>Deduct ESI{off(c?.esiEnabled)}</span>
+        </label>
+        <label className="flex items-start gap-2 text-sm text-gray-700">
+          <input type="checkbox" className="mt-0.5" checked={!f.ptOptOut} onChange={(e) => setF({ ...f, ptOptOut: !e.target.checked })} />
+          <span>Deduct professional tax{off(c?.ptEnabled)}</span>
+        </label>
+      </fieldset>
+      <Field label="TDS per month (₹)" hint="Income tax to deduct each month, as worked out by you or your accountant. Empty or 0 = none.">
+        <Input type="number" min={0} step="any" inputMode="decimal" value={f.tdsMonthly} onChange={(e) => setF({ ...f, tdsMonthly: e.target.value })} />
+      </Field>
+      {monthly && (
+        <Field label="Basic for PF (₹ per month, optional)" hint="Empty: PF uses the company’s basic share of the salary.">
+          <Input type="number" min={0} step="any" inputMode="decimal" value={f.basicMonthly} onChange={(e) => setF({ ...f, basicMonthly: e.target.value })} />
+        </Field>
+      )}
+
+      <div className="sm:col-span-2"><InlineError error={problem ? new Error(problem) : save.error} /></div>
       <div className="flex items-center gap-2 sm:col-span-2">
         <Button type="submit" variant="primary" loading={save.isPending}>Save pay</Button>
         {save.isSuccess && <span className="text-xs text-teal-700">Saved</span>}

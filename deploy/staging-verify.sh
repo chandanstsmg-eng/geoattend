@@ -22,7 +22,8 @@ docker compose config -q && pass "docker compose config parses with every requir
 # Comment lines are ignored: the template's own instructions mention the placeholders.
 grep -vE '^[[:space:]]*#' .env | grep -qE 'REPLACE_ME|GENERATE_ME|example\.com' && fail ".env still has placeholders: grep -vE '^[[:space:]]*#' .env | grep -nE 'REPLACE_ME|GENERATE_ME|example\\.com'" || pass ".env has no placeholders"
 [ "$(stat -c %a .env)" = 600 ] && pass ".env is chmod 600" || fail ".env permissions are $(stat -c %a .env), expected 600"
-grep -qE '^PAYROLL_ENABLED=false' .env && pass "payroll stays off" || fail "PAYROLL_ENABLED is not false"
+# Payroll ships in the client release (per company it still needs the payroll module in its edition).
+grep -qE '^PAYROLL_ENABLED=true' .env && pass "payroll is on" || fail "PAYROLL_ENABLED is not true"
 
 echo "== 2. Containers and health"
 wait_health && pass "API /health answers on 127.0.0.1:4400" || fail "API /health did not answer within 3 minutes"

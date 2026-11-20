@@ -210,6 +210,13 @@ export interface PayResult {
   deductions: number;
   net: number;
   carryForward: number;
+  // Statutory breakdown: missing on payslips approved before it existed (treat as 0).
+  carriedForwardIn?: number;
+  pf?: number;
+  esi?: number;
+  professionalTax?: number;
+  tds?: number;
+  statutoryTotal?: number;
 }
 export interface PayAttendance {
   daysInMonth: number;
@@ -227,10 +234,14 @@ export interface PayAdjustment {
   kind: 'ADVANCE' | 'BONUS' | 'ALLOWANCE' | 'DEDUCTION';
   amount: number;
   note: string | null;
+  /** CARRY_FORWARD: a shortfall from last month, added automatically. Missing on older payslips. */
+  source?: 'MANUAL' | 'CARRY_FORWARD';
 }
+/** Earnings and deductions lines the API attaches (missing from an older API: rebuilt in lib/pay-lines). */
+export type PayLines = import('../pay-lines').ServerPayLines;
 export interface Earnings {
   month: string;
-  estimate: { attendance: PayAttendance; result: PayResult; adjustments: PayAdjustment[]; payType: 'MONTHLY' | 'DAILY' | 'HOURLY' } | null;
+  estimate: { attendance: PayAttendance; result: PayResult; adjustments: PayAdjustment[]; payType: 'MONTHLY' | 'DAILY' | 'HOURLY'; lines?: PayLines | null } | null;
   payslips: Array<{ id: string; month: string; net_amount: number; status: 'APPROVED' | 'PAID'; paid_at: string | null }>;
 }
 export interface Payslip {
@@ -239,6 +250,7 @@ export interface Payslip {
   net_amount: number;
   status: 'APPROVED' | 'PAID';
   company_name: string;
+  lines?: PayLines | null;
   data: { employee: { fullName: string; employeeCode: string }; pay: { payType: string; amount: number; otMultiplier: number }; attendance: PayAttendance; adjustments: PayAdjustment[]; result: PayResult };
 }
 

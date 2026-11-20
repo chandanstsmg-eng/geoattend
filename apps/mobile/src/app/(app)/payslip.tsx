@@ -5,7 +5,8 @@ import { useQuery } from '@tanstack/react-query';
 import { Badge, Button, Card, ErrorState, H2, Loading, Muted, Row, Screen } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api/client';
 import type { Payslip } from '../../lib/api/types';
-import { ADJUSTMENT_LABEL, inr, monthName } from '../../lib/money';
+import { inr, monthName } from '../../lib/money';
+import { payLines, statutoryTotal } from '../../lib/pay-lines';
 import { colors, space } from '../../lib/theme';
 
 export default function PayslipScreen() {
@@ -14,20 +15,20 @@ export default function PayslipScreen() {
   if (q.isPending) return <Loading label="Loading payslip…" />;
   if (!q.data) return <Screen><ErrorState message={errorMessage(q.error)} onRetry={() => void q.refetch()} /></Screen>;
   const p = q.data;
-  const { attendance: a, result: r, adjustments } = p.data;
+  const { attendance: a, result: r } = p.data;
+  const lines = payLines(r, p.data.adjustments, p.lines);
+  const signed = (n: number) => `${n < 0 ? '−' : '+'}${inr(Math.abs(n))}`;
 
   const share = () => {
-    const lines = [
+    const text = [
       `${p.company_name} — payslip for ${monthName(p.month)}`,
       `${p.data.employee.fullName} (${p.data.employee.employeeCode})`,
       `Present ${a.present} · paid leave ${a.paidLeave} · unpaid leave ${a.unpaidLeave} · holidays ${a.holidays} · absent ${a.absent}`,
       `Basic ${inr(r.basic)}`,
-      r.lossOfPay ? `Loss of pay −${inr(r.lossOfPay)}` : '',
-      r.overtimePay ? `Overtime +${inr(r.overtimePay)}` : '',
-      ...adjustments.map((x) => `${ADJUSTMENT_LABEL[x.kind]} ${x.kind === 'ADVANCE' || x.kind === 'DEDUCTION' ? '−' : '+'}${inr(x.amount)}`),
+      ...lines.map((l) => `${l.label} ${signed(l.amount)}`),
       `Net pay ${inr(r.net)}`,
     ].filter(Boolean);
-    void Share.share({ message: lines.join('\n') });
+    void Share.share({ message: text.join('\n') });
   };
 
   return (
@@ -54,13 +55,12 @@ export default function PayslipScreen() {
       <Card>
         <H2>Pay</H2>
         <Row label="Basic" value={inr(r.basic)} />
-        {r.lossOfPay ? <Row label={`Loss of pay (${r.lossOfPayDays} day${r.lossOfPayDays === 1 ? '' : 's'})`} value={`−${inr(r.lossOfPay)}`} /> : null}
-        {r.overtimePay ? <Row label="Overtime" value={`+${inr(r.overtimePay)}`} /> : null}
-        {adjustments.map((x) => (
-          <Row key={x.id} label={`${ADJUSTMENT_LABEL[x.kind]}${x.note ? ` (${x.note})` : ''}`} value={`${x.kind === 'ADVANCE' || x.kind === 'DEDUCTION' ? '−' : '+'}${inr(x.amount)}`} />
+        {lines.map((l) => (
+          <Row key={l.key} label={l.label} value={signed(l.amount)} />
         ))}
         <Row label="Net pay" value={inr(r.net)} strong />
-        {r.carryForward > 0 ? <Muted>{inr(r.carryForward)} of your advance will be recovered next month.</Muted> : null}
+        {r.carryForward > 0 ? <Muted>{inr(r.carryForward)} of your deductions could not be taken from this month’s pay and will be recovered next month.</Muted> : null}
+        {statutoryTotal(r) > 0 ? <Muted>PF, ESI, professional tax and TDS are deducted as set up by your employer.</Muted> : null}
       </Card>
       <Button title="Share payslip" variant="secondary" onPress={share} />
     </Screen>

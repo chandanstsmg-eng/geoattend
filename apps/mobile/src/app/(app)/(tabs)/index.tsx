@@ -6,6 +6,7 @@ import { api } from '../../../lib/api/client';
 import type { AttendanceHistory, Earnings, Task } from '../../../lib/api/types';
 import { attendanceStatus, hoursMinutes, recordForToday } from '../../../lib/attendance-status';
 import { inr } from '../../../lib/money';
+import { statutoryTotal } from '../../../lib/pay-lines';
 import { qk } from '../../../lib/queryClient';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { StatusCard } from '../../../components/StatusCard';
@@ -178,7 +179,10 @@ export default function HomeScreen() {
             <View style={st.rowBetween}>
               <View>
                 <Muted>{earnings.data.estimate ? 'Earned so far this month' : 'Latest payslip'}</Muted>
-                <Text style={st.money}>{inr(earnings.data.estimate ? earnings.data.estimate.result.net : earnings.data.payslips[0]!.net_amount)}</Text>
+                <Text style={st.money}>{inr(earnings.data.estimate ? earnings.data.estimate.result?.net : earnings.data.payslips[0]?.net_amount)}</Text>
+                {earnings.data.estimate && statutoryTotal(earnings.data.estimate.result) > 0 ? (
+                  <Muted>After PF, ESI, tax and other deductions</Muted>
+                ) : null}
               </View>
               <Text style={st.chev}>›</Text>
             </View>
