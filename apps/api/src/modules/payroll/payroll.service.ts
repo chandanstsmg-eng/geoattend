@@ -224,6 +224,52 @@ const EMPTY_ROW = {
   deductions: { advance: 0, other: 0, carriedForward: 0, pf: 0, esi: 0, professionalTax: 0, tds: 0, total: 0 },
 } as RegisterRow;
 
+// ── payslip lines ──
+
+export type EarningCode = 'BASIC' | 'LOSS_OF_PAY' | 'OVERTIME' | 'BONUS' | 'ALLOWANCE';
+export type DeductionCode = 'PF' | 'ESI' | 'PROFESSIONAL_TAX' | 'TDS' | 'ADVANCE' | 'DEDUCTION' | 'CARRIED_FORWARD';
+export interface PayslipLine<C extends string> { code: C; label: string; amount: number; note?: string }
+export interface PayslipLines {
+  earnings: PayslipLine<EarningCode>[];
+  deductions: PayslipLine<DeductionCode>[];
+  gross: number;
+  totalDeductions: number;
+  netPay: number;
+  /** Shortfall this month could not recover, carried into the next month at approval. */
+  carryForwardToNextMonth: number;
+}
+
+/**
+ * The lines a payslip shows, from a live row or a frozen payslip's data (old payslips included), built on
+ * `registerRow` so a payslip and the register cannot disagree. Earnings add up to `gross` (loss of pay is a
+ * negative earning); deductions add up to `totalDeductions`. Basic is always listed; other lines only when
+ * not zero, so a statutory line appears exactly when that deduction was taken. Null for data without a
+ * calculation (never written by approval; only hand-made rows).
+ */
+export function payslipLines(d: any): PayslipLines | null {
+  if (!d?.result || !d?.pay || !d?.employee || !d?.attendance) return null;
+  const r = registerRow(d, 'DRAFT');
+  const adj: any[] = d.adjustments ?? [];
+  const notes = (kind: string, carry: boolean) =>
+    adj.filter((a) => a.kind === kind && (a.source === 'CARRY_FORWARD') === carry && a.note).map((a) => a.note).join('; ') || undefined;
+  const earnings: PayslipLine<EarningCode>[] = [{ code: 'BASIC', label: 'Basic pay', amount: r.earnings.basic }];
+  const e = (code: EarningCode, label: string, amount: number, note?: string) => { if (amount) earnings.push({ code, label, amount, ...(note ? { note } : {}) }); };
+  e('LOSS_OF_PAY', 'Loss of pay', -r.earnings.lossOfPay, r.lossOfPayDays ? `${r.lossOfPayDays} day${r.lossOfPayDays === 1 ? '' : 's'}` : undefined);
+  e('OVERTIME', 'Overtime pay', r.earnings.overtime, r.overtimeHours ? `${r.overtimeHours} h` : undefined);
+  e('BONUS', 'Bonus', r.earnings.bonus, notes('BONUS', false));
+  e('ALLOWANCE', 'Allowance', r.earnings.allowance, notes('ALLOWANCE', false));
+  const deductions: PayslipLine<DeductionCode>[] = [];
+  const x = (code: DeductionCode, label: string, amount: number, note?: string) => { if (amount) deductions.push({ code, label, amount, ...(note ? { note } : {}) }); };
+  x('PF', 'Provident Fund (employee)', r.deductions.pf);
+  x('ESI', 'ESI (employee)', r.deductions.esi);
+  x('PROFESSIONAL_TAX', 'Professional Tax', r.deductions.professionalTax);
+  x('TDS', 'TDS (income tax)', r.deductions.tds);
+  x('ADVANCE', 'Advance recovery', r.deductions.advance, notes('ADVANCE', false));
+  x('DEDUCTION', 'Other deduction', r.deductions.other, notes('DEDUCTION', false));
+  x('CARRIED_FORWARD', 'Carried forward', r.deductions.carriedForward, notes('DEDUCTION', true));
+  return { earnings, deductions, gross: r.earnings.gross, totalDeductions: r.deductions.total, netPay: r.netPay, carryForwardToNextMonth: r.carryForwardToNextMonth };
+}
+
 export async function currentRun(orgId: string, month: string, db?: Queryable) {
   return one(
     `SELECT r.*, r.total_net::float AS total_net, u.full_name AS approved_by_name FROM payroll_runs r LEFT JOIN users u ON u.id = r.approved_by WHERE r.org_id = $1 AND r.month = $2 AND r.superseded_at IS NULL`,
@@ -243,7 +289,7 @@ export async function buildRegister(orgId: string, month: string) {
   let withoutPaySetup: Array<{ employeeId: string; employeeCode: string | null; fullName: string }> = [];
   if (run) {
     const slips = await q(`SELECT id, data FROM payslips WHERE run_id = $1 ORDER BY data->'employee'->>'fullName'`, [run.id]);
-    rows = slips.map((s) => registerRow(s.data, run.status, s.id));
+    rows = slips.filter((s) => s.data?.result && s.data?.pay).map((s) => registerRow(s.data, run.status, s.id));
   } else {
     const live = await computeMonth(orgId, month);
     rows = live.filter((r) => r.result).map((r) => registerRow(r, 'DRAFT'));

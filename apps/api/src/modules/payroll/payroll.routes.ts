@@ -21,7 +21,7 @@ import { getSettings } from '../settings/settings.service.js';
 import { defaultDate } from '../reports/reports.routes.js';
 import { unconfirmedDays } from '../reports/insights.routes.js';
 import { assertPayrollEnabled, assertPayrollMonthOpen, lockPayrollMonth } from './guard.js';
-import { buildRegister, carryNote, computeMonth, currentRun, getPayrollSettings, nextMonth, savePayrollSettings } from './payroll.service.js';
+import { buildRegister, carryNote, computeMonth, currentRun, getPayrollSettings, nextMonth, payslipLines, savePayrollSettings } from './payroll.service.js';
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -58,27 +58,32 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
   route({
     method: 'put',
     path: '/settings',
-    summary: 'Change the statutory deduction settings (applies to months not yet approved)',
+    summary: 'Change the statutory deduction settings (applies to months not yet approved; fields left out keep their value)',
     access: 'admin',
     ownerOnly: true,
     body: z.object({
-      pfEnabled: z.boolean(),
-      pfEmployeeRate: percent.default(12),
-      pfApplyWageCeiling: z.boolean().default(true),
-      pfWageCeiling: money.default(15000),
-      pfBasicSharePercent: z.number().gt(0).max(100).default(50),
-      esiEnabled: z.boolean(),
-      esiEmployeeRate: percent.default(0.75),
-      esiGrossThreshold: money.default(21000),
-      ptEnabled: z.boolean(),
-      ptMonthlyAmount: z.number().min(0).max(100_000).default(200),
+      pfEnabled: z.boolean().optional(),
+      pfEmployeeRate: percent.optional(),
+      pfApplyWageCeiling: z.boolean().optional(),
+      pfWageCeiling: money.optional(),
+      pfBasicSharePercent: z.number().gt(0).max(100).optional(),
+      esiEnabled: z.boolean().optional(),
+      esiEmployeeRate: percent.optional(),
+      esiGrossThreshold: money.optional(),
+      ptEnabled: z.boolean().optional(),
+      ptMonthlyAmount: z.number().min(0).max(100_000).optional(),
     }),
     handler: async ({ body, user, req }) => {
       assertPayrollEnabled();
-      const before = await getPayrollSettings(user.orgId);
-      const after = await savePayrollSettings(user.orgId, body, user.id);
-      await audit({ actor: user, action: 'payroll.settings', resourceType: 'organization', resourceId: user.orgId, before, after: body, req });
-      return after;
+      return tx(async (db) => {
+        await q(`SELECT pg_advisory_xact_lock(727035, hashtext($1))`, [user.orgId], db); // two saves at once cannot lose a field
+        const { updatedAt: _u, ...before } = await getPayrollSettings(user.orgId, db);
+        const merged = { ...before, ...Object.fromEntries(Object.entries(body).filter(([, v]) => v !== undefined)) };
+        const after = await savePayrollSettings(user.orgId, merged, user.id, db);
+        const { updatedAt: _a, ...saved } = after;
+        await audit({ actor: user, action: 'payroll.settings', resourceType: 'organization', resourceId: user.orgId, before, after: saved, req }, db);
+        return after;
+      });
     },
   }),
 
@@ -198,7 +203,8 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
     handler: async ({ params }) => {
       // Salary details stay closed while payroll is off, frozen payslips included (Phase I review).
       assertPayrollEnabled();
-      return one(`${payslipSelect} WHERE p.id = $1`, [params.id]);
+      const slip = await one(`${payslipSelect} WHERE p.id = $1`, [params.id]);
+      return slip && { ...slip, lines: payslipLines(slip.data) };
     },
   }),
 
@@ -216,9 +222,10 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
       const run = await runFor(user.orgId, params.month);
       if (run) {
         const slips = await q(`SELECT id, employee_id, net_amount::float AS net_amount, data FROM payslips WHERE run_id = $1 ORDER BY data->'employee'->>'fullName'`, [run.id]);
-        return { month: params.month, run, rows: slips.map((s) => ({ ...s.data, payslipId: s.id })) };
+        return { month: params.month, run, rows: slips.map((s) => ({ ...s.data, payslipId: s.id, lines: payslipLines(s.data) })) };
       }
-      return { month: params.month, run: null, rows: await computeMonth(user.orgId, params.month) };
+      const rows = await computeMonth(user.orgId, params.month);
+      return { month: params.month, run: null, rows: rows.map((r) => ({ ...r, lines: r.result ? payslipLines(r) : null })) };
     },
   }),
   route({

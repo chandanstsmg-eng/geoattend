@@ -183,4 +183,21 @@ describe('statutory deductions (configurable; not filed returns)', () => {
     expect(calculatePay(monthly(15100), month(), none, ALL, emp()).esi).toBe(113); // 113.25
     expect(calculatePay(monthly(15125), month(), { ...none }, { ...ALL, pfApplyWageCeiling: false }, emp()).pf).toBe(908); // 907.50
   });
+
+  it('works the documented example payslip end to end', () => {
+    // ₹20,000 a month, 30-day month, 2 days loss of pay, 4 h overtime at 1.5×, ₹1,000 bonus, ₹2,000 advance,
+    // ₹500 TDS, PF / ESI / PT on with the defaults (docs/STATUS.md and API-CONTRACT-PAY.md quote these numbers).
+    const p = calculatePay(
+      { payType: 'MONTHLY', amount: 20000, otMultiplier: 1.5, hoursPerDay: 8 },
+      month({ absent: 2, overtimeMinutes: 240 }),
+      { ...none, bonus: 1000, advance: 2000 },
+      ALL,
+      emp({ tdsMonthly: 500 }),
+    );
+    expect(p).toMatchObject({
+      basic: 20000, lossOfPayDays: 2, lossOfPay: 1333.33, baseEarned: 18666.67, overtimePay: 500, gross: 20166.67,
+      pf: 1120, esi: 151, professionalTax: 200, tds: 500, statutoryTotal: 1971, deductions: 3971, net: 16196, carryForward: 0,
+    });
+    expect(p.statutory.pf).toMatchObject({ applied: true, wages: 9333.33, rate: 12, ceiling: 15000 });
+  });
 });

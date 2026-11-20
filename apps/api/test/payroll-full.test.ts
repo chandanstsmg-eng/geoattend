@@ -13,7 +13,7 @@ import { one, q, tx } from '../src/db/pool.js';
 import { createApp } from '../src/app.js';
 import { calculatePay } from '../src/modules/payroll/calc.js';
 import { assertPayrollMonthOpen } from '../src/modules/payroll/guard.js';
-import { carryNote, nextMonth, registerRow, registerTotals } from '../src/modules/payroll/payroll.service.js';
+import { carryNote, nextMonth, payslipLines, registerRow, registerTotals } from '../src/modules/payroll/payroll.service.js';
 import { DEFAULT_ORG_ID } from '../src/lib/tenancy.js';
 import { adminAgent, createEmployee, createTestDatabase, mobileLogin, seedBase } from './helpers.js';
 
@@ -100,6 +100,17 @@ describe('statutory settings', () => {
     expect(await q(`SELECT 1 FROM audit_logs WHERE action = 'payroll.settings'`)).toHaveLength(1);
     await setSettings(OFF);
   });
+
+  it('keep every field a save leaves out (a toggle does not reset a rate)', async () => {
+    await put('/payroll/settings', { pfEmployeeRate: 10, pfApplyWageCeiling: false, esiGrossThreshold: 25000, ptMonthlyAmount: 175 }).expect(200);
+    const s = (await put('/payroll/settings', { pfEnabled: true }).expect(200)).body;
+    expect(s).toMatchObject({ pfEnabled: true, pfEmployeeRate: 10, pfApplyWageCeiling: false, esiEnabled: false, esiGrossThreshold: 25000, ptMonthlyAmount: 175 });
+    const last = await one(`SELECT before_data, after_data FROM audit_logs WHERE action = 'payroll.settings' ORDER BY created_at DESC LIMIT 1`);
+    expect(last.before_data).toMatchObject({ pfEnabled: false, pfEmployeeRate: 10 });
+    expect(last.after_data).toMatchObject({ pfEnabled: true, pfEmployeeRate: 10, ptMonthlyAmount: 175 });
+    await put('/payroll/settings', { ...OFF, pfEmployeeRate: 12, pfApplyWageCeiling: true, esiGrossThreshold: 21000, ptMonthlyAmount: 200 }).expect(200);
+    expect((await get('/payroll/settings').expect(200)).body).toMatchObject({ pfEnabled: false, pfEmployeeRate: 12, pfApplyWageCeiling: true, esiGrossThreshold: 21000, ptMonthlyAmount: 200 });
+  });
 });
 
 describe('pay setup with statutory choices', () => {
@@ -146,6 +157,15 @@ describe('statutory deductions through the API', () => {
       const on = await liveRow(month, plain.id);
       expect(on.result).toMatchObject({ gross: 20000, pf: 1200, esi: 150, professionalTax: 200, tds: 0, deductions: 1550, net: 18450 });
       expect(on.statutorySettings).toMatchObject({ pfEnabled: true, esiEnabled: true, ptEnabled: true });
+      expect(on.lines).toEqual({
+        earnings: [{ code: 'BASIC', label: 'Basic pay', amount: 20000 }],
+        deductions: [
+          { code: 'PF', label: 'Provident Fund (employee)', amount: 1200 },
+          { code: 'ESI', label: 'ESI (employee)', amount: 150 },
+          { code: 'PROFESSIONAL_TAX', label: 'Professional Tax', amount: 200 },
+        ],
+        gross: 20000, totalDeductions: 1550, netPay: 18450, carryForwardToNextMonth: 0,
+      });
       expect((await liveRow(month, optedOut.id)).result).toMatchObject({ net: 20000, pf: 0, esi: 0, professionalTax: 0 });
       const reg = await registerOf(month);
       const row = reg.rows.find((r: any) => r.employeeId === plain.id);
@@ -341,6 +361,8 @@ describe('carry-forward', () => {
     const full = (await request(app).get(`/api/v1/me/payslips/${slip.id}`).set({ Authorization: `Bearer ${token}` }).expect(200)).body;
     expect(full.data.result).toMatchObject({ carriedForwardIn: 1000, net: 9000, pf: 0, esi: 0, professionalTax: 0, tds: 0 });
     expect(full.data.adjustments.find((x: any) => x.source === 'CARRY_FORWARD')).toMatchObject({ amount: 1000, note: carryNote(A) });
+    expect(full.lines.deductions).toEqual([{ code: 'CARRIED_FORWARD', label: 'Carried forward', amount: 1000, note: carryNote(A) }]);
+    expect(full.lines).toMatchObject({ gross: 10000, totalDeductions: 1000, netPay: 9000 });
   });
 });
 
@@ -418,5 +440,65 @@ describe('approval under the month lock', () => {
     expect(res.body.error).toMatchObject({ code: 'TOTAL_CHANGED', details: { expectedTotalNet: reviewed, totalNet: reviewed + 100 } });
     expect((await get(`/payroll/${ym(m3)}`).expect(200)).body.run).toBeNull();
     await post(`/payroll/${ym(m3)}/approve`, { expectedTotalNet: reviewed + 100 }).expect(200);
+  });
+});
+
+describe('payslips with statutory lines', () => {
+  const m = monthsAgo(6);
+  const month = ym(m);
+
+  it('freeze PF, ESI, PT and TDS as separate lines, for the owner and the employee', async () => {
+    const emp = await createEmployee({ workplaceId: base.workplaceId });
+    await put(`/payroll/pay/${emp.id}`, { payType: 'MONTHLY', amount: 20000, tdsMonthly: 500 }).expect(200);
+    await post('/payroll/adjustments', { employeeId: emp.id, month, kind: 'ADVANCE', amount: 2000, note: 'Festival advance' }).expect(201);
+    await closeDays(m);
+    await setSettings(ALL_ON);
+    let slipId: string;
+    try {
+      const run = (await post(`/payroll/${month}/approve`).expect(200)).body;
+      slipId = (await one(`SELECT id FROM payslips WHERE run_id = $1 AND employee_id = $2`, [run.id, emp.id])).id;
+    } finally {
+      await setSettings(OFF);
+    }
+    const expected = [
+      { code: 'PF', label: 'Provident Fund (employee)', amount: 1200 },
+      { code: 'ESI', label: 'ESI (employee)', amount: 150 },
+      { code: 'PROFESSIONAL_TAX', label: 'Professional Tax', amount: 200 },
+      { code: 'TDS', label: 'TDS (income tax)', amount: 500 },
+      { code: 'ADVANCE', label: 'Advance recovery', amount: 2000, note: 'Festival advance' },
+    ];
+    // Frozen: settings turned off after approval change nothing.
+    const adminSlip = (await get(`/payroll/payslips/${slipId}`).expect(200)).body;
+    expect(adminSlip.lines.deductions).toEqual(expected);
+    expect(adminSlip.lines).toMatchObject({ gross: 20000, totalDeductions: 4050, netPay: 15950 });
+    const month0 = (await get(`/payroll/${month}`).expect(200)).body.rows.find((r: any) => r.employee.id === emp.id);
+    expect(month0.lines.deductions).toEqual(expected);
+
+    const email = (await one(`SELECT email FROM users WHERE id = $1`, [emp.id])).email;
+    const token = await mobileLogin(app, email);
+    const mine = (await request(app).get(`/api/v1/me/payslips/${slipId}`).set({ Authorization: `Bearer ${token}` }).expect(200)).body;
+    expect(mine.lines.deductions).toEqual(expected);
+    expect(mine.data.result).toMatchObject({ pf: 1200, esi: 150, professionalTax: 200, tds: 500, net: 15950 });
+    // This month's estimate carries the same lines (live, statutory off now: TDS and the pay only).
+    const earnings = (await request(app).get('/api/v1/me/earnings').set({ Authorization: `Bearer ${token}` }).expect(200)).body;
+    expect(earnings.estimate.lines.earnings[0]).toMatchObject({ code: 'BASIC', amount: 20000 });
+    expect(earnings.estimate.lines.deductions.map((l: any) => l.code)).toEqual(['TDS']);
+  });
+
+  it('build the same lines from payslips approved before the breakdown existed', () => {
+    const legacy = {
+      employee: { id: 'e1', fullName: 'Old Slip' }, pay: { payType: 'MONTHLY', amount: 10000 }, attendance: { daysInMonth: 30, workedMinutes: 0 },
+      adjustments: [{ kind: 'ADVANCE', amount: 1000, note: 'Loan' }, { kind: 'BONUS', amount: 300 }],
+      result: { basic: 10000, payableDays: 29, lossOfPayDays: 1, lossOfPay: 333.33, overtimeHours: 0, overtimePay: 0, additions: 300, deductions: 1000, gross: 9966.67, net: 8967, carryForward: 0 },
+    };
+    expect(payslipLines(legacy)).toEqual({
+      earnings: [
+        { code: 'BASIC', label: 'Basic pay', amount: 10000 },
+        { code: 'LOSS_OF_PAY', label: 'Loss of pay', amount: -333.33, note: '1 day' },
+        { code: 'BONUS', label: 'Bonus', amount: 300 },
+      ],
+      deductions: [{ code: 'ADVANCE', label: 'Advance recovery', amount: 1000, note: 'Loan' }],
+      gross: 9966.67, totalDeductions: 1000, netPay: 8967, carryForwardToNextMonth: 0,
+    });
   });
 });

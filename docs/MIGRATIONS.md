@@ -4,6 +4,16 @@ Migrations are the numbered files in `apps/api/src/db/migrations`. Each runs onc
 
 Before applying one to a database that matters, follow "Before any risky migration" in [RUNBOOK.md](RUNBOOK.md).
 
+## 034_payroll_statutory_and_carry_forward
+
+Full payroll for the client release (statutory deductions and carry-forward). Additive: one new table and new defaulted columns; no existing number changes until an owner turns a deduction on. (033 is not used on this branch.)
+
+- `payroll_settings`: one row per company (no row = everything off): PF rate, wage ceiling and its toggle, basic share; ESI rate and gross threshold; Professional Tax amount. Row-level security by company.
+- `employee_pay`: `pf_opt_out`, `esi_opt_out`, `pt_opt_out` (false), `tds_monthly` (0), `basic_monthly` (null).
+- `pay_adjustments`: `source` (`MANUAL` | `CARRY_FORWARD`), `carried_from_month`, `carried_from_run`, `voided_at`, `voided_by`, `void_reason`. Every existing row becomes `MANUAL`. At most one live carry per employee and source month (partial unique index). A trigger refuses deleting a carry: reopening voids it instead, in line with the no-delete payroll history of 021. The write policy also checks the new references.
+- Rollback: [migrations/034_rollback.sql](migrations/034_rollback.sql). Live carries stay as ordinary deductions with their note; voided carries are removed (the earlier code would deduct them again).
+- **Rehearsed** by `apps/api/test/payroll-migration-034.test.ts` on a throw-away database: apply, roll back (records kept, only voided carries removed), apply again. Not applied to `geoattend` or `geoattend_demo`.
+
 ## 032_platform_and_subscriptions
 
 Platform administrators, editions, company status and subscriptions, invitations and password resets ([PLATFORM-ADMIN.md](PLATFORM-ADMIN.md)). Additive: new tables and new defaulted columns on `organizations`; no existing row changes meaning.

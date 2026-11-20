@@ -114,7 +114,34 @@ Not run: a production `next build`, and mobile changes were not part of this pas
 | Hours | The monthly report uses the hours engine, so it agrees with the hours report; away time before arrival is not deducted | same test file |
 | Overtime | Company `overtimeMultiplier` (default 1) for new pay setups; no statutory rate assumed | same test file |
 
-Not done: PF, ESI, PT and TDS; `carryForward` is still not posted to the next month; payroll approval still computes outside its transaction. All three stay behind the switch.
+Superseded by "Full payroll (client release, Nov 2026)" below: statutory deductions, carry-forward and approval inside its transaction are now done.
+
+## Full payroll (client release, Nov 2026)
+
+User decision: full payroll ships in the client release (monthly run, earnings, deductions, advances, bonuses and allowances, overtime pay, net pay, owner approval, payslips). No bank transfer files. API contract for the interface: `API-CONTRACT-PAY.md` at the repository root of the `cr-pay` work.
+
+Done (API, with tests):
+
+| Area | What | Evidence |
+|---|---|---|
+| Switch | `PAYROLL_ENABLED` is a supported production setting (no longer refused); on in `.env.example`, `docker-compose.yml`, `deploy/staging.env.example`, `deploy/staging-verify.sh`. Code default stays off. Per company it also needs the payroll module of its edition (Enterprise, `FEATURE_BY_BASE`). Off: every payroll route answers `PAYROLL_DISABLED` | `security.test.ts`, `deploy-config.test.ts`, `platform.test.ts`, `payroll-attendance-history.test.ts` ("payroll switched off") |
+| Statutory deductions | Migration 034. PF (12% of PF wages; PF wages = 50% of base pay or a separate basic; ₹15,000 ceiling toggle), ESI (0.75% of gross when gross ≤ ₹21,000), Professional Tax (fixed, default ₹200), TDS (manual monthly amount per employee). All off per company until the owner turns them on; per-employee PF / ESI / PT opt-outs; each rounded to the nearest rupee; separate lines on payslips, register and salary sheet. Numbers unchanged while off | `payroll-calc.test.ts` (every path, worked example), `payroll-full.test.ts` |
+| Settings | `GET/PUT /payroll/settings`, owner only, audited; a save keeps the fields it leaves out | `payroll-full.test.ts` |
+| Approval | Computed inside its transaction under an exclusive advisory month lock; attendance, leave, overtime and adjustment changes take it shared, so a change under way is frozen in and later ones get `MONTH_LOCKED`. Optional `expectedTotalNet` (`TOTAL_CHANGED`) | `payroll-full.test.ts` ("approval under the month lock") |
+| Carry-forward | A negative net becomes an automatic DEDUCTION in the next month at approval ("Carried forward from <Mon YYYY>"); reopening voids it (kept, never deleted); re-approval posts it once; no carry into or reopening under an approved next month | `payroll-full.test.ts` ("carry-forward") |
+| Register | `GET /payroll/:month/register`: structured rows and totals from one exported `buildRegister()`; the salary CSV uses it and keeps its first 16 columns | `payroll-full.test.ts` |
+| Payslips | Owner and employee payslips (`/me/payslips/:id`) and the `/me/earnings` estimate carry `lines` with PF / ESI / PT / TDS / carry as separate lines, also for payslips approved before this release | `payroll-full.test.ts` ("payslips with statutory lines") |
+| Migration | 034 additive; rollback rehearsed (apply, roll back, apply) on a throw-away database | `payroll-migration-034.test.ts`, [MIGRATIONS.md](MIGRATIONS.md) |
+
+Worked example (`payroll-calc.test.ts`): ₹20,000/month, 30-day month, 2 days loss of pay, 4 h overtime at 1.5×, ₹1,000 bonus, ₹2,000 advance, ₹500 TDS, PF/ESI/PT on with defaults: base 18,666.67 + overtime 500 + bonus 1,000 = gross 20,166.67; PF 1,120 (12% of 9,333.33), ESI 151, PT 200, TDS 500, advance 2,000; deductions 3,971; net ₹16,196.
+
+Not done / limits:
+- No filed returns, challans, ECR/ESI files, Form 16 or employer contributions (PF/ESI employer share is not computed or shown). TDS is entered by the owner; income tax is not computed. Professional Tax is one fixed amount, not state slabs.
+- PF wages exclude overtime, bonus and allowances (allowances here are ad-hoc adjustments); ESI eligibility is judged on this month's gross including overtime and bonus, with no contribution-period rule; ESI is rounded to the nearest rupee, not up.
+- A leaver's shortfall is posted into the month after they leave, where they no longer appear: it is recorded but not recovered (no full-and-final settlement).
+- Pay setup and settings changes are not under the month lock; `expectedTotalNet` catches a change between review and approval.
+- No bank transfer files (by decision). PDF/Excel register exports are another worker's task, built on `buildRegister()`.
+- Admin and mobile screens: separate work in the same branch.
 
 ## Security and production blockers (4 Nov 2026)
 
@@ -125,7 +152,7 @@ See [MIGRATIONS.md](MIGRATIONS.md) for 022. Regression tests: `security.test.ts`
 - No phone is approved without a person, including the first; status history is kept; attendance actions check the phone named in the access token.
 - `TRUST_PROXY` is parsed correctly; login limits are per address and account.
 - S3: uploads are confirmed against the bucket, signed links work, face checks use the configured credentials, outages answer 503. Tested on SeaweedFS, not on a cloud provider.
-- Production refuses to start with placeholder or missing settings, or with payroll on. Docker files are updated but have never been built.
+- Production refuses to start with placeholder or missing settings (payroll on is allowed since the client release). Docker files are updated but have never been built.
 
 ## Owner's decisions on Phase C (4 Nov 2026)
 
