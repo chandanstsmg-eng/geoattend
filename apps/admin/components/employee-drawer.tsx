@@ -3,7 +3,8 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { get, patch, post, put, del, qs, errorMessage } from '@/lib/api';
 import { ago, fmtDate, fmtDateTime, fmtTime, metres, todayISO, businessInstant } from '@/lib/format';
-import { Badge, Button, Card, ConfirmButton, Drawer, Field, InlineError, Input, KeyValue, Modal, QueryState, Select, SimBadge, Table, Tabs, Td, Th, Textarea, EmptyState } from './ui';
+import { CalendarDays } from 'lucide-react';
+import { Badge, Button, Card, ConfirmButton, Drawer, LinkButton, Field, InlineError, Input, KeyValue, Modal, QueryState, Select, SimBadge, Table, Tabs, Td, Th, Textarea, EmptyState } from './ui';
 import { EmploymentBadge, StateBadge, VerificationBadge } from './state-badge';
 import { AgencyDatalist, useSupervisors, useWorkplaces } from './filters';
 import { EMPLOYMENT_OPTIONS, employmentBody, employmentLabel } from '@/lib/employment';
@@ -43,6 +44,9 @@ function EmployeeDetail({ id }: { id: string }) {
             {!e.is_active && <Badge tone="red">Deactivated</Badge>}
             {e.is_demo && <Badge tone="purple">Demo employee</Badge>}
             {e.open_session && <StateBadge state={e.open_session.state} />}
+            <LinkButton size="sm" className="ml-auto" href={`/reports/employee-month${qs({ employeeId: id })}`} title="Day-by-day attendance for one month, with PDF and Excel export">
+              <CalendarDays className="h-4 w-4" aria-hidden /> Monthly report
+            </LinkButton>
           </div>
           <Tabs
             value={tab}

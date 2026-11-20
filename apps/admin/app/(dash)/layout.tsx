@@ -7,6 +7,7 @@ import {
   Bell,
   Building2,
   CalendarClock,
+  CalendarDays,
   CalendarRange,
   CalendarOff,
   ChevronDown,
@@ -81,6 +82,7 @@ const NAV: NavGroup[] = [
     title: 'Insights',
     items: [
       { href: '/reports', label: 'Reports', icon: FileBarChart },
+      { href: '/reports/employee-month', label: 'Employee monthly report', icon: CalendarDays },
       { href: '/payroll', label: 'Payroll', icon: Wallet, owner: true },
     ],
   },
@@ -296,7 +298,8 @@ function Shell({ children, me }: { children: ReactNode; me: Me }) {
     .filter((g) => g.items.length > 0);
   // Arriving on a page inside a collapsed group (a link, the back button) opens that group again.
   const currentGroup = groups.find((g) => g.items.some((n) => isActive(n.href, path)))?.title;
-  const current = [...TOP, ...groups.flatMap((g) => g.items)].find((n) => isActive(n.href, path));
+  // The most specific match wins: /reports/employee-month is its own item, not also "Reports".
+  const current = [...TOP, ...groups.flatMap((g) => g.items)].filter((n) => isActive(n.href, path)).sort((a, b) => b.href.length - a.href.length)[0];
   useEffect(() => {
     if (currentGroup && prefs.closed.includes(currentGroup)) update({ ...prefs, closed: prefs.closed.filter((t) => t !== currentGroup) });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -316,7 +319,7 @@ function Shell({ children, me }: { children: ReactNode; me: Me }) {
   };
 
   const item = ({ href, label, icon: Icon }: NavItem) => {
-    const active = isActive(href, path);
+    const active = current?.href === href;
     const count = href === '/approvals' && waiting > 0 ? (waiting > 99 ? '99+' : String(waiting)) : null;
     return (
       <li key={href}>

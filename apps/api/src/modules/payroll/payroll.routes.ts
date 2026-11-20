@@ -21,9 +21,10 @@ import { getSettings } from '../settings/settings.service.js';
 import { defaultDate } from '../reports/reports.routes.js';
 import { unconfirmedDays } from '../reports/insights.routes.js';
 import { assertPayrollEnabled, assertPayrollMonthOpen, lockPayrollMonth } from './guard.js';
+import { exportFormat, sendReportFile } from '../reports/report-files.js';
+import { salarySheet } from './payroll-files.js';
 import { buildRegister, carryNote, computeMonth, currentRun, getPayrollSettings, nextMonth, payslipLines, savePayrollSettings } from './payroll.service.js';
 
-const r2 = (n: number) => Math.round(n * 100) / 100;
 
 export { computeMonth } from './payroll.service.js';
 
@@ -378,24 +379,24 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
     ownerOnly: true,
     raw: true,
     params: monthParam,
-    handler: async ({ params, user, res, req }) => {
+    query: z.object({ format: exportFormat }),
+    handler: async ({ params, query, user, res, req }) => {
       assertPayrollEnabled();
       const register = await buildRegister(user.orgId, params.month);
-      const rows = register.rows;
-      await audit({ actor: user, action: 'report.export', resourceType: 'salary_csv', after: { month: params.month, rows: rows.length, approved: !!register.run }, req });
+      const { head, table } = salarySheet(params.month, register);
+      if (query.format !== 'csv') {
+        const money = ['Rate', 'Basic', 'Loss of pay', 'Overtime pay', 'Bonus + allowance', 'Advances + deductions', 'Net pay', 'Gross earnings', 'Carried forward from last month', 'PF (employee)', 'ESI (employee)', 'Professional tax', 'TDS', 'Total deductions', 'Carried forward to next month'];
+        return sendReportFile({ user, req, res }, {
+          base: 'salary', format: query.format, query: { month: params.month, approved: !!register.run }, filename: `salary_${params.month}${register.run ? '' : '_draft'}`, title: `Salary sheet${register.run ? '' : ' (draft — not approved)'}`,
+          headers: head, rows: table, types: { Month: 'text', ...Object.fromEntries(money.map((m) => [m, 'currency' as const])) }, sum: ['Hours worked', 'Overtime hours', ...money.slice(1)],
+        });
+      }
+      await audit({ actor: user, action: 'report.export', resourceType: 'salary_csv', after: { month: params.month, rows: table.length, approved: !!register.run }, req });
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', `attachment; filename="salary_${params.month}${register.run ? '' : '_draft'}.csv"`);
       // The first 16 columns are unchanged from earlier releases; the statutory breakdown follows them.
       res.send(
-        toCsv(
-          ['Month', 'Status', 'Employee ID', 'Employee', 'Pay type', 'Rate', 'Payable days', 'Loss-of-pay days', 'Hours worked', 'Overtime hours', 'Basic', 'Loss of pay', 'Overtime pay', 'Bonus + allowance', 'Advances + deductions', 'Net pay',
-            'Department', 'Gross earnings', 'Carried forward from last month', 'PF (employee)', 'ESI (employee)', 'Professional tax', 'TDS', 'Total deductions', 'Carried forward to next month'],
-          rows.map((r) => [
-            params.month, register.status, r.employeeCode, r.fullName, r.payType, r.rate, r.daysPayable ?? '', r.lossOfPayDays,
-            r.hoursWorked.toFixed(2), r.overtimeHours, r.earnings.basic, r.earnings.lossOfPay, r.earnings.overtime, r2(r.earnings.bonus + r.earnings.allowance), r2(r.deductions.advance + r.deductions.other), r.netPay,
-            r.department ?? '', r.earnings.gross, r.deductions.carriedForward, r.deductions.pf, r.deductions.esi, r.deductions.professionalTax, r.deductions.tds, r.deductions.total, r.carryForwardToNextMonth,
-          ]),
-        ),
+        toCsv(head, table),
       );
     },
   }),

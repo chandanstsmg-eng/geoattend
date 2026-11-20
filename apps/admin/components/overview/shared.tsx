@@ -7,18 +7,20 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import { AlarmClock, ArrowRight, CalendarCheck, CircleAlert, Clock, Download, Hourglass, Inbox, MapPinOff, RefreshCw, UsersRound, UserX } from 'lucide-react';
+import { AlarmClock, ArrowRight, CalendarCheck, CircleAlert, Clock, Hourglass, Inbox, MapPinOff, RefreshCw, UsersRound, UserX } from 'lucide-react';
 import { get, qs } from '@/lib/api';
 import { ago, fmtClock, fmtDate, fmtDateTime, fmtLongDate, hrsNum, minutes, shortDay, todayISO } from '@/lib/format';
 import { useMe } from '@/lib/me';
 import { useIncludeSimulated } from '@/lib/sim-pref';
-import { Badge, Button, Card, cx, EmptyState, LinkButton, Menu, Modal, QueryState, rowKeys, rowLink, SimBadge, SortTh, Table, Td, Th, type SortDir } from '@/components/ui';
+import { Badge, Button, Card, cx, EmptyState, LinkButton, Modal, QueryState, rowKeys, rowLink, SimBadge, SortTh, Table, Td, Th, type SortDir } from '@/components/ui';
 import { SeverityBadge } from '@/components/state-badge';
 import { AttendanceBoard, type BoardTab, type RosterRow } from '@/components/attendance-board';
 import { BarChart, ChartCard, Composition, DataTable, HBarList, LineChart, Meter, SERIES_COLORS } from '@/components/charts';
 import { DayClose } from '@/components/day-close';
 import { useNow } from '@/components/live-panel';
 import type { DateRangeValue } from '@/components/filters';
+import { ExportMenu, type ExportReport } from '@/components/export-menu';
+import { exportUrl } from '@/lib/download';
 
 export const hrs = (m: number) => `${(m / 60).toFixed(m >= 6000 ? 0 : 1)} h`;
 export const pct = (r: number | null | undefined) => (r == null ? '—' : `${Math.round(r * 100)}%`);
@@ -229,30 +231,36 @@ export function useOverview({ range, workplaceId, supervisorId = '', employeeId 
   const previous = d?.previous?.expected ? d.previous : null; // no comparison against an empty period
   // Days with nobody rostered (weekly off, holidays) have no rate: they are left out rather than drawn as 0%.
   const trend = useMemo(() => (d?.trend ?? []).map((t: any) => ({ ...t, rate: t.expected ? Math.round((t.present / t.expected) * 100) : 0 })), [d]);
-  // `employment`: in-house or contract staff only (lib/employment.ts employmentQs); nothing = everyone.
-  const download = (path: string, employment: { employmentType?: string; agency?: string } = {}) => window.location.assign(`/api/v1/reports/${path}${qs({ from: range.from, to: range.to, workplaceId, supervisorId, employeeId, includeSimulated: String(sim.include), ...employment })}`);
   const refresh = () => { dash.refetch(); live.refetch(); today.refetch(); approvals.refetch(); };
-  return { dash, live, today, d, sessions, now, previous, trend, download, refresh, waiting: approvals.data?.total ?? null, waitingFailed: approvals.isError, prevLabel: d?.previous ? `${fmtDate(d.previous.from)} – ${fmtDate(d.previous.to)}` : '' };
+  return { dash, live, today, d, sessions, now, previous, trend, refresh, waiting: approvals.data?.total ?? null, waitingFailed: approvals.isError, prevLabel: d?.previous ? `${fmtDate(d.previous.from)} – ${fmtDate(d.previous.to)}` : '' };
 }
 
-/** Same export for both roles; the API decides what each may download. */
-export function ExportMenu({ range, workplaceId, supervisorId = '', employeeId = '', download }: { range: DateRangeValue; workplaceId: string; supervisorId?: string; employeeId?: string; download: (path: string, employment?: { employmentType?: string; agency?: string }) => void }) {
+/**
+ * Same export for both roles; the API decides what each may download. Every file follows the
+ * overview's filters: the dashboard summary (key figures, hours by employee and by workplace), the
+ * hours summary and the overtime summary, each as CSV, Excel or PDF.
+ */
+export function OverviewExport({ range, workplaceId, supervisorId = '', employeeId = '' }: { range: DateRangeValue; workplaceId: string; supervisorId?: string; employeeId?: string }) {
+  const sim = useIncludeSimulated();
+  const { me } = useMe();
+  const params = { from: range.from, to: range.to, workplaceId, supervisorId, employeeId, includeSimulated: String(sim.include) };
+  const span = `${range.from}_${range.to}`;
+  const reports: ExportReport[] = [
+    { label: 'Dashboard summary', name: `dashboard_${span}`, url: (f) => exportUrl('/analytics/dashboard', params, f) },
+    { label: 'Hours summary', name: `attendance_summary_${span}`, url: (f) => exportUrl('/reports/hours.csv', params, f) },
+  ];
+  if (me?.features?.overtime !== false) reports.push({ label: 'Overtime', name: `overtime_${span}`, url: (f) => exportUrl('/reports/overtime.csv', params, f) });
+  // The hours summary of in-house or contract staff only (the API's employmentType filter).
+  reports.push(
+    { label: 'Hours summary — in-house staff', name: `attendance_summary_in_house_${span}`, url: (f) => exportUrl('/reports/hours.csv', { ...params, employmentType: 'IN_HOUSE' }, f) },
+    { label: 'Hours summary — contract staff', name: `attendance_summary_contract_${span}`, url: (f) => exportUrl('/reports/hours.csv', { ...params, employmentType: 'CONTRACT' }, f) },
+  );
   return (
-    <Menu
-      label="Export report"
-      triggerClassName="inline-flex h-10 items-center justify-center gap-1.5 rounded-md border border-gray-300 bg-white px-3.5 text-sm font-medium text-gray-800 shadow-xs hover:border-gray-400 hover:bg-gray-50 sm:h-9.5"
-      trigger={<><Download className="h-4 w-4" aria-hidden /> Export</>}
-      items={[
-        { heading: `${fmtDate(range.from)} – ${fmtDate(range.to)}${workplaceId ? ' · selected workplace' : ''}${supervisorId ? ' · selected supervisor' : ''}${employeeId ? ' · selected employee' : ''}` },
-        { label: 'Hours summary (CSV)', icon: <Download />, onSelect: () => download('hours.csv') },
-        { label: 'Overtime (CSV)', icon: <Download />, onSelect: () => download('overtime.csv') },
-        'separator',
-        { heading: 'Hours summary by employment type' },
-        { label: 'In-house staff (CSV)', icon: <Download />, onSelect: () => download('hours.csv', { employmentType: 'IN_HOUSE' }) },
-        { label: 'Contract staff (CSV)', icon: <Download />, onSelect: () => download('hours.csv', { employmentType: 'CONTRACT' }) },
-        'separator',
-        { label: 'Open reports', icon: <ArrowRight />, href: '/reports' },
-      ]}
+    <ExportMenu
+      label="Export"
+      heading={`${fmtDate(range.from)} – ${fmtDate(range.to)}${workplaceId ? ' · selected workplace' : ''}${supervisorId ? ' · selected supervisor' : ''}${employeeId ? ' · selected employee' : ''}`}
+      reports={reports}
+      footer={[{ label: 'Open reports', icon: <ArrowRight />, href: '/reports' }]}
     />
   );
 }

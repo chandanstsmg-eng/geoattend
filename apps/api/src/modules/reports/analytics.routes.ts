@@ -41,6 +41,8 @@ import { attended, defaultDate, isPending, roster, rosterDayCounts, withLeaveAnd
 import { hoursFromSplit, loadPendingHours, loadWorkRecords, splitRecords, weekOf, withNames } from './hours.js';
 import { dayEndSql } from '../../lib/dates.js';
 import { employmentFilter, employmentParams, employmentQuery } from '../../lib/employment.js';
+import { jsonOrFile } from './report-files.js';
+import { sendDashboardFile } from './dashboard-file.js';
 
 /** Longest range the dashboard answers. Attendance and hours always cover the same days; longer asks are refused. */
 export const MAX_RANGE_DAYS = 366;
@@ -480,7 +482,12 @@ mount(analyticsRouter, '/api/v1/analytics', 'analytics', [
     path: '/dashboard',
     summary: 'Owner / supervisor dashboard: KPIs, attendance trend, hours, overtime, workspaces, supervisors, attention items, activity',
     access: 'admin',
-    query: dashboardQuery,
-    handler: ({ query, user }) => dashboard(user, query),
+    query: dashboardQuery.extend({ format: jsonOrFile }),
+    handler: async ({ query, user, req, res }) => {
+      const { format, ...filters } = query;
+      const data = await dashboard(user, filters);
+      // format=csv|xlsx|pdf: the dashboard's tables as a file (dashboard-file.ts).
+      return format === 'json' ? data : sendDashboardFile({ user, req, res }, format, filters, data);
+    },
   }),
 ]);

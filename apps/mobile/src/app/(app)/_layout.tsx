@@ -29,6 +29,7 @@ export default function AppLayout() {
         <Stack.Screen name="phone-check" options={{ title: 'Phone check' }} />
         <Stack.Screen name="earnings" options={{ title: 'My earnings' }} />
         <Stack.Screen name="payslip" options={{ title: 'Payslip' }} />
+        <Stack.Screen name="month-statement" options={{ title: 'Monthly statement' }} />
         <Stack.Screen name="tasks" options={{ title: 'My tasks' }} />
         <Stack.Screen name="task" options={{ title: 'Task' }} />
         <Stack.Screen name="sos" options={{ title: 'SOS', headerStyle: { backgroundColor: colors.danger } }} />

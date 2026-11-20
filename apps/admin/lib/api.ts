@@ -20,7 +20,8 @@ function csrfToken() {
 }
 
 let refreshing: Promise<boolean> | null = null;
-function refreshSession() {
+/** One shared refresh for every caller that got a 401 at the same time (also used by file downloads). */
+export function refreshSession() {
   refreshing ??= fetch('/api/v1/auth/refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', credentials: 'same-origin' })
     .then((r) => r.ok)
     .catch(() => false)

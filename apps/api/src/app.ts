@@ -37,6 +37,7 @@ import { tasksRouter } from './modules/tasks/tasks.routes.js';
 import { broadcastsRouter, sosRouter } from './modules/sos/sos.routes.js';
 import { overtimeRouter } from './modules/overtime/overtime.routes.js';
 import { analyticsRouter } from './modules/reports/analytics.routes.js';
+import { meStatementRouter, statementRouter } from './modules/reports/statement.js';
 import { hasOpsToken, opsRouter } from './modules/ops/ops.routes.js';
 import { platformAuthRouter, platformRouter } from './modules/platform/platform.routes.js';
 
@@ -123,6 +124,7 @@ export function createApp() {
 
   app.use('/api/v1/auth', authRouter);
   app.use('/api/v1/me', meRouter);
+  app.use('/api/v1/me', meStatementRouter);
   app.use('/api/v1/employees', employeesRouter);
   app.use('/api/v1/workplaces', workplacesRouter);
   app.use('/api/v1/shifts', shiftsRouter);
@@ -134,6 +136,7 @@ export function createApp() {
   app.use('/api/v1/absence-intervals', absenceRouter);
   app.use('/api/v1/notifications', notificationsRouter);
   app.use('/api/v1/reports', reportsRouter);
+  app.use('/api/v1/reports', statementRouter);
   app.use('/api/v1/audit-logs', auditRouter);
   app.use('/api/v1/settings', settingsRouter);
   app.use('/api/v1/leave', leaveRouter);

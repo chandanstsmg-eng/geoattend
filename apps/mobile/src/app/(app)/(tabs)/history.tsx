@@ -1,6 +1,7 @@
 /** Screen 17: attendance history (/me/attendance) with a dispute action per record. */
 import { useState } from 'react';
-import { Alert, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { router } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { SavedOnPhone } from '../../../components/SyncStatus';
 import { Badge, Button, Card, DemoBadge, ErrorState, H2, Loading, Muted, ReasonModal, Screen } from '../../../components/ui';
@@ -32,6 +33,22 @@ function OvertimeBadge({ a }: { a: AttendanceHistoryItem }) {
   }
 }
 
+function StatementLink() {
+  return (
+    <Pressable onPress={() => router.push('/month-statement')} accessibilityRole="button" accessibilityLabel="Monthly statement" accessibilityHint="Your month day by day, with a PDF to download" style={({ pressed }) => pressed && { opacity: 0.85 }}>
+      <Card>
+        <View style={st.head}>
+          <View style={{ flex: 1 }}>
+            <Text style={st.date}>Monthly statement</Text>
+            <Muted>Your month day by day, totals and a PDF to keep or share</Muted>
+          </View>
+          <Text style={st.chev}>›</Text>
+        </View>
+      </Card>
+    </Pressable>
+  );
+}
+
 export default function HistoryScreen() {
   const history = useQuery({ queryKey: qk.history, queryFn: () => api<AttendanceHistory>('/me/attendance?limit=60') });
   const reviews = useQuery({ queryKey: qk.reviews, queryFn: () => api<ReviewItem[]>('/me/reviews') });
@@ -51,6 +68,7 @@ export default function HistoryScreen() {
   return (
     <Screen onRefresh={refresh} refreshing={history.isFetching}>
       <SavedOnPhone />
+      <StatementLink />
       {attendance.length === 0 ? (
         <Card>
           <H2>No attendance yet</H2>
@@ -160,4 +178,5 @@ const st = StyleSheet.create({
   workedText: { fontSize: font.md, fontWeight: '600', color: colors.navy },
   missed: { paddingVertical: space.sm, borderTopWidth: 1, borderTopColor: colors.border, gap: 2 },
   missedText: { fontSize: font.md, color: colors.text },
+  chev: { fontSize: 24, color: colors.textFaint },
 });

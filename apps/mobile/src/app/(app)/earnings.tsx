@@ -2,7 +2,7 @@
 import { router } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
-import { Badge, Card, ErrorState, H2, Loading, Muted, Row, Screen } from '../../components/ui';
+import { Badge, Button, Card, ErrorState, H2, Loading, Muted, Row, Screen } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api/client';
 import type { Earnings } from '../../lib/api/types';
 import { inr, monthName } from '../../lib/money';
@@ -47,6 +47,8 @@ export default function EarningsScreen() {
           <Muted>Your employer has not set your pay in GeoAttend yet, or this month is already approved — see your payslips below.</Muted>
         </Card>
       )}
+
+      <Button title="Monthly statement" variant="secondary" onPress={() => router.push('/month-statement')} accessibilityHint="Your attendance for a month day by day, with a PDF" />
 
       <Card>
         <H2>Payslips</H2>

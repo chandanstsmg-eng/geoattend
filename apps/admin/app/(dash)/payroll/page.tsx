@@ -1,12 +1,14 @@
 'use client';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Download, Lock, Plus, Settings2, Trash2, Unlock, Wallet } from 'lucide-react';
+import { CheckCircle2, Lock, Plus, Settings2, Trash2, Unlock, Wallet } from 'lucide-react';
 import { ApiError, del, get, post, put } from '@/lib/api';
 import { fmtDateTime, todayISO } from '@/lib/format';
 import { useMe } from '@/lib/me';
 import { ADJUSTMENT_LABEL, describeSettings, formToSettings, isCarry, monthLabel, nextMonth, settingsToForm, STATUS, type SettingsForm, type StatutorySettings } from '@/lib/payroll';
 import { LinkButton, Badge, Button, Callout, Card, ConfirmButton, EmptyState, Field, InlineError, Input, KeyValue, Modal, PageHeader, QueryState, Select, Table, Td, Textarea, Th } from '@/components/ui';
+import { ExportMenu } from '@/components/export-menu';
+import { exportUrl } from '@/lib/download';
 import { PayForm, PAY_TYPE_LABEL, inr } from '@/components/pay-form';
 import { UnconfirmedDays } from '@/components/day-close';
 
@@ -64,7 +66,14 @@ function Payroll() {
           <>
             <Input type="month" aria-label="Month" value={month} onChange={(e) => setMonth(e.target.value)} className="w-auto" />
             <Button onClick={() => setSettingsOpen(true)}><Settings2 className="h-4 w-4" aria-hidden /> Deduction settings</Button>
-            <LinkButton href={`/api/v1/payroll/${month}/salary.csv`}><Download className="h-4 w-4" aria-hidden /> Salary sheet</LinkButton>
+            <ExportMenu
+              label="Export"
+              heading={`${period}${run ? '' : ' · draft, not approved'}`}
+              reports={[
+                { label: 'Salary sheet', name: `salary_${month}${run ? '' : '_draft'}`, url: (fmt) => exportUrl(`/payroll/${month}/salary.csv`, {}, fmt), disabled: !month },
+                { label: 'Payroll register', name: `payroll_register_${month}${run ? '' : '_draft'}`, url: (fmt) => exportUrl(`/payroll/${month}/register`, {}, fmt), formats: ['xlsx', 'pdf'], disabled: !month },
+              ]}
+            />
           </>
         }
       />
