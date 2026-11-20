@@ -227,6 +227,8 @@ function judgeDay(date: string, today: string, shifts: any[], w: { regular: numb
   if (!shifts.length) {
     if (p.joined_on && date < p.joined_on) Object.assign(day, { status: 'NOT_EMPLOYED', statusText: 'Before joining' });
     else if (p.left_on && date > p.left_on) Object.assign(day, { status: 'NOT_EMPLOYED', statusText: 'After leaving' });
+    // Hours on a day without a rostered shift (the roster changed since): counted in hours, as on the monthly report.
+    if (w && (w.regular || w.overtime)) day.notes = 'Worked without a rostered shift';
     return day;
   }
   const r = shifts[0];
