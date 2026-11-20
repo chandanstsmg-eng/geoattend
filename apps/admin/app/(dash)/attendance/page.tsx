@@ -7,7 +7,8 @@ import { get, post, qs, errorMessage } from '@/lib/api';
 import { businessInstant, localDateTime, daysAgoISO, fmtClock, fmtDate, fmtDateTime, metres, minutes, todayISO } from '@/lib/format';
 import { rowKeys, LinkButton, Badge, Button, Callout, Card, Drawer, EmptyState, Field, InlineError, Input, KeyValue, Modal, PageHeader, Pagination, QueryState, rowLink, Select, SimBadge, Spinner, Table, Tabs, Td, Textarea, Th, Toolbar } from '@/components/ui';
 import { FACE_RESULT, VerificationBadge } from '@/components/state-badge';
-import { EmployeeSelect, WorkplaceSelect, useEmployees } from '@/components/filters';
+import { AgencySelect, EmployeeSelect, EmploymentTypeSelect, WorkplaceSelect, useEmployees } from '@/components/filters';
+import { employmentQs } from '@/lib/employment';
 import { useMe } from '@/lib/me';
 import { Kpi, StatStrip, StatStripSkeleton } from '@/components/charts';
 import { SchematicMap } from '@/components/maps/schematic';
@@ -139,6 +140,9 @@ function Records({ employeeId, late, record }: { employeeId: string; late: strin
   const [offset, setOffset] = useState(0);
   const [selected, setSelected] = useState<string | null>(record);
   const { isOwner } = useMe();
+  // Owners' CSV only: in-house or contract staff, and one agency of the contract staff.
+  const [csvType, setCsvType] = useState('');
+  const [csvAgency, setCsvAgency] = useState('');
   const limit = 50;
   const list = useQuery({ queryKey: ['attendance', f, offset], queryFn: () => get(`/attendance${qs({ ...f, limit, offset })}`) });
   const set = (k: keyof typeof f) => (v: string) => {
@@ -197,7 +201,12 @@ function Records({ employeeId, late, record }: { employeeId: string; late: strin
         </Select>
         {/* The detailed export is owner-only on the server. */}
         {isOwner && (
-          <LinkButton className="sm:ml-auto" href={`/api/v1/reports/attendance.csv${qs({ from: f.from, to: f.to, workplaceId: f.workplaceId, employeeId: f.employeeId, includeSimulated: 'true' })}`} title="Every status in this date range, for the workplace and employee chosen. The other filters do not apply to the file. Simulated records are included and marked SIMULATED." size="sm" variant="ghost"><Download className="h-4 w-4" aria-hidden /> CSV, all statuses</LinkButton>
+          <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+            {/* Applies to the file only: the list above is not split by employment type. */}
+            <EmploymentTypeSelect value={csvType} onChange={(v) => { setCsvType(v); if (v !== 'CONTRACT') setCsvAgency(''); }} label="Staff in the CSV" allLabel="CSV: all staff" />
+            {csvType === 'CONTRACT' && <AgencySelect value={csvAgency} onChange={setCsvAgency} label="Agency in the CSV" />}
+            <LinkButton href={`/api/v1/reports/attendance.csv${qs({ from: f.from, to: f.to, workplaceId: f.workplaceId, employeeId: f.employeeId, includeSimulated: 'true', ...employmentQs(csvType, csvAgency) })}`} title="Every status in this date range, for the workplace and employee chosen, and the staff chosen beside it. The other filters do not apply to the file. Simulated records are included and marked SIMULATED." size="sm" variant="ghost"><Download className="h-4 w-4" aria-hidden /> CSV, all statuses</LinkButton>
+          </div>
         )}
       </Toolbar>
       <QueryState query={list} isEmpty={(d: any) => d.items.length === 0} empty={<EmptyState title="No attendance records in this range">Widen the dates or clear a filter.</EmptyState>}>

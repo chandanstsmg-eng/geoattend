@@ -5,7 +5,8 @@ import { Download } from 'lucide-react';
 import { get, qs } from '@/lib/api';
 import { daysAgoISO, fmtDateTime, fmtTime, minutes, todayISO } from '@/lib/format';
 import { rowKeys, LinkButton, Badge, Card, EmptyState, Input, PageHeader, Pagination, QueryState, rowLink, Select, SimBadge, Table, Td, Th, Toolbar } from '@/components/ui';
-import { EmployeeSelect, WorkplaceSelect } from '@/components/filters';
+import { AgencySelect, EmployeeSelect, EmploymentTypeSelect, WorkplaceSelect } from '@/components/filters';
+import { employmentQs } from '@/lib/employment';
 import { EmployeeDrawer } from '@/components/employee-drawer';
 import { useMe } from '@/lib/me';
 
@@ -15,6 +16,9 @@ export default function AbsencesPage() {
   const [f, setF] = useState({ from: daysAgoISO(7), to: todayISO(), workplaceId: '', employeeId: '', status: '', prolongedOnly: '' });
   const [emp, setEmp] = useState<string | null>(null);
   const { isOwner } = useMe();
+  // Owners' CSV only: in-house or contract staff, and one agency of the contract staff.
+  const [csvType, setCsvType] = useState('');
+  const [csvAgency, setCsvAgency] = useState('');
   const [offset, setOffset] = useState(0);
   const list = useQuery({ queryKey: ['absences', f, offset], queryFn: () => get(`/absence-intervals${qs({ ...f, limit: PAGE, offset })}`), refetchInterval: 60_000, placeholderData: (p) => p });
   const set = (k: keyof typeof f) => (v: string) => {
@@ -46,7 +50,12 @@ export default function AbsencesPage() {
           </label>
           {/* The detailed exports are owner-only on the server. */}
           {isOwner && (
-            <LinkButton className="sm:ml-auto" href={`/api/v1/reports/absences.csv${qs({ from: f.from, to: f.to, workplaceId: f.workplaceId, employeeId: f.employeeId, includeSimulated: 'true' })}`} size="sm" variant="ghost" title="Every status in this date range, for the workplace and employee chosen. The status filters do not apply to the file."><Download className="h-4 w-4" aria-hidden /> CSV, all statuses</LinkButton>
+            <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+              {/* Applies to the file only: the list above is not split by employment type. */}
+              <EmploymentTypeSelect value={csvType} onChange={(v) => { setCsvType(v); if (v !== 'CONTRACT') setCsvAgency(''); }} label="Staff in the CSV" allLabel="CSV: all staff" />
+              {csvType === 'CONTRACT' && <AgencySelect value={csvAgency} onChange={setCsvAgency} label="Agency in the CSV" />}
+              <LinkButton href={`/api/v1/reports/absences.csv${qs({ from: f.from, to: f.to, workplaceId: f.workplaceId, employeeId: f.employeeId, includeSimulated: 'true', ...employmentQs(csvType, csvAgency) })}`} size="sm" variant="ghost" title="Every status in this date range, for the workplace and employee chosen, and the staff chosen beside it. The status filters do not apply to the file."><Download className="h-4 w-4" aria-hidden /> CSV, all statuses</LinkButton>
+            </div>
           )}
         </Toolbar>
         <QueryState query={list} isEmpty={(d: any) => d.items.length === 0} empty={<EmptyState title="No absences in this range" />}>

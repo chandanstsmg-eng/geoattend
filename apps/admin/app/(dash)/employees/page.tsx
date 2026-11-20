@@ -11,8 +11,9 @@ import { get, post, qs } from '@/lib/api';
 import { ago } from '@/lib/format';
 import { Badge, Button, Card, cx, DemoTag, EmptyState, Field, InlineError, Input, Modal, PageHeader, Pagination, QueryState, rowKeys, rowLink, SearchInput, Select, SortTh, Table, Td, Th, Toolbar, type SortDir } from '@/components/ui';
 import { DeliveryChoice, InvitationResult, type Delivery, type Invitation } from '@/components/invitation';
-import { StateBadge } from '@/components/state-badge';
-import { SupervisorSelect, WorkplaceSelect, useEmployees, useWorkplaces } from '@/components/filters';
+import { EmploymentBadge, StateBadge } from '@/components/state-badge';
+import { AgencyDatalist, AgencySelect, EmploymentTypeSelect, SupervisorSelect, WorkplaceSelect, useEmployees, useWorkplaces } from '@/components/filters';
+import { EMPLOYMENT_OPTIONS, employmentBody, employmentQs } from '@/lib/employment';
 import { EmployeeDrawer } from '@/components/employee-drawer';
 
 export default function EmployeesPage() {
@@ -25,12 +26,15 @@ export default function EmployeesPage() {
   const [workplaceId, setWorkplaceId] = useState('');
   const [status, setStatus] = useState('active');
   const [supervisorId, setSupervisorId] = useState('');
+  const [employmentType, setEmploymentType] = useState('');
+  const [agency, setAgency] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [importing, setImporting] = useState(false);
   const { isOwner } = useMe();
   const term = useDebounced(search);
-  const list = useQuery({ queryKey: ['employees', term, workplaceId, status, supervisorId], queryFn: () => get<any[]>(`/employees${qs({ search: term, workplaceId, status, supervisorId })}`), placeholderData: (p) => p });
+  const employment = employmentQs(employmentType, agency);
+  const list = useQuery({ queryKey: ['employees', term, workplaceId, status, supervisorId, employment], queryFn: () => get<any[]>(`/employees${qs({ search: term, workplaceId, status, supervisorId, ...employment })}`), placeholderData: (p) => p });
   // Directory figures over everyone the caller may see (independent of the table filters).
   const everyone = useEmployees();
   const all = everyone.data ?? [];
@@ -53,7 +57,7 @@ export default function EmployeesPage() {
     const val = (e: any) => (sort.key === 'name' ? e.full_name.toLowerCase() : sort.key === 'code' ? String(e.employee_code ?? '') : sort.key === 'workplace' ? (e.workplace_name ?? '~').toLowerCase() : e.last_login_at ?? '');
     return keep.sort((a, b) => (val(a) < val(b) ? -1 : val(a) > val(b) ? 1 : 0) * (sort.dir === 'asc' ? 1 : -1));
   }, [list.data, gap, sort]);
-  useEffect(() => setOffset(0), [term, workplaceId, status, supervisorId, gap]);
+  useEffect(() => setOffset(0), [term, workplaceId, status, supervisorId, employmentType, agency, gap]);
   const quick = (key: typeof gap) => () => setGap(gap === key ? '' : key);
 
   return (
@@ -96,6 +100,8 @@ export default function EmployeesPage() {
           {isOwner && (
             <label className="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" checked={supervisorId === 'none'} onChange={(e) => setSupervisorId(e.target.checked ? 'none' : '')} /> No supervisor</label>
           )}
+          <EmploymentTypeSelect value={employmentType} onChange={(v) => { setEmploymentType(v); if (v === 'IN_HOUSE') setAgency(''); }} />
+          {employmentType !== 'IN_HOUSE' && <AgencySelect value={agency} onChange={setAgency} />}
           <Select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)} className="w-auto">
             <option value="active">Active</option>
             <option value="inactive">Deactivated</option>
@@ -110,6 +116,7 @@ export default function EmployeesPage() {
                 <tr>
                   <SortTh k="name" sort={sort} onSort={setSort}>Employee</SortTh>
                   <SortTh k="code" sort={sort} onSort={setSort}>Employee ID</SortTh>
+                  <Th>Type</Th>
                   <SortTh k="workplace" sort={sort} onSort={setSort}>Workplace &amp; shifts</SortTh>
                   <Th>Supervisor</Th>
                   <Th>Right now</Th>
@@ -127,6 +134,10 @@ export default function EmployeesPage() {
                       <div className="text-xs text-gray-500">{e.email}</div>
                     </Td>
                     <Td className="tabular">{e.employee_code}</Td>
+                    <Td>
+                      <EmploymentBadge type={e.employment_type} />
+                      {e.contractor_agency && <div className="text-xs text-gray-500">{e.contractor_agency}</div>}
+                    </Td>
                     <Td>
                       {e.workplace_name ?? <span className="text-gray-500">No workplace</span>}
                       <div className="text-xs text-gray-500">{(e.shifts ?? []).map((s: any) => s.name).join(', ') || 'No shift assigned'}</div>
@@ -155,12 +166,12 @@ export default function EmployeesPage() {
 function CreateEmployee({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: (id: string) => void }) {
   const qc = useQueryClient();
   const wps = useWorkplaces();
-  const empty = { fullName: '', email: '', employeeCode: '', phone: '', department: '', designation: '', workplaceId: '' };
+  const empty = { fullName: '', email: '', employeeCode: '', phone: '', department: '', designation: '', workplaceId: '', employmentType: 'IN_HOUSE', contractorAgency: '' };
   const [f, setF] = useState(empty);
   const [delivery, setDelivery] = useState<Delivery>('temporary-password');
   const [result, setResult] = useState<{ id: string; pw?: string; invitation?: Invitation } | null>(null);
   const create = useMutation({
-    mutationFn: () => post('/employees', { ...f, phone: f.phone || null, department: f.department || null, designation: f.designation || null, workplaceId: f.workplaceId || undefined, delivery }),
+    mutationFn: () => post('/employees', { ...f, phone: f.phone || null, department: f.department || null, designation: f.designation || null, workplaceId: f.workplaceId || undefined, ...employmentBody(f.employmentType, f.contractorAgency), delivery }),
     onSuccess: (r: any) => {
       qc.invalidateQueries({ queryKey: ['employees'] });
       setResult({ id: r.employee.id, pw: r.temporaryPassword, invitation: r.invitation });
@@ -203,6 +214,17 @@ function CreateEmployee({ open, onClose, onCreated }: { open: boolean; onClose: 
           <Field label="Phone"><Input value={f.phone} onChange={set('phone')} /></Field>
           <Field label="Department"><Input value={f.department} onChange={set('department')} /></Field>
           <Field label="Designation"><Input value={f.designation} onChange={set('designation')} /></Field>
+          <Field label="Employment type">
+            <Select value={f.employmentType} onChange={set('employmentType')}>
+              {EMPLOYMENT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </Select>
+          </Field>
+          {f.employmentType === 'CONTRACT' && (
+            <Field label="Contractor / agency" hint="Optional. Pick an existing one so reports group them together.">
+              <Input list="new-employee-agencies" value={f.contractorAgency} onChange={set('contractorAgency')} maxLength={200} autoComplete="off" />
+              <AgencyDatalist id="new-employee-agencies" />
+            </Field>
+          )}
           <div className="sm:col-span-2">
             <Field label="Workplace">
               <Select value={f.workplaceId} onChange={set('workplaceId')}>
@@ -222,3 +244,4 @@ function CreateEmployee({ open, onClose, onCreated }: { open: boolean; onClose: 
     </Modal>
   );
 }
+

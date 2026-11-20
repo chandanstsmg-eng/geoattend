@@ -61,3 +61,8 @@ export const FACE_RESULT: Record<string, { tone: 'green' | 'red' | 'amber' | 'gr
   NO_PHOTO: { tone: 'gray', label: 'No photo' },
   ERROR: { tone: 'amber', label: 'Face check failed' },
 };
+
+/** In-house or contract staff, as a small badge (employee list and drawer). */
+export function EmploymentBadge({ type }: { type?: string | null }) {
+  return type === 'CONTRACT' ? <Badge tone="orange">Contract</Badge> : <Badge tone="gray">In-house</Badge>;
+}

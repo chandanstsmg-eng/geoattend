@@ -229,13 +229,14 @@ export function useOverview({ range, workplaceId, supervisorId = '', employeeId 
   const previous = d?.previous?.expected ? d.previous : null; // no comparison against an empty period
   // Days with nobody rostered (weekly off, holidays) have no rate: they are left out rather than drawn as 0%.
   const trend = useMemo(() => (d?.trend ?? []).map((t: any) => ({ ...t, rate: t.expected ? Math.round((t.present / t.expected) * 100) : 0 })), [d]);
-  const download = (path: string) => window.location.assign(`/api/v1/reports/${path}${qs({ from: range.from, to: range.to, workplaceId, supervisorId, employeeId, includeSimulated: String(sim.include) })}`);
+  // `employment`: in-house or contract staff only (lib/employment.ts employmentQs); nothing = everyone.
+  const download = (path: string, employment: { employmentType?: string; agency?: string } = {}) => window.location.assign(`/api/v1/reports/${path}${qs({ from: range.from, to: range.to, workplaceId, supervisorId, employeeId, includeSimulated: String(sim.include), ...employment })}`);
   const refresh = () => { dash.refetch(); live.refetch(); today.refetch(); approvals.refetch(); };
   return { dash, live, today, d, sessions, now, previous, trend, download, refresh, waiting: approvals.data?.total ?? null, waitingFailed: approvals.isError, prevLabel: d?.previous ? `${fmtDate(d.previous.from)} – ${fmtDate(d.previous.to)}` : '' };
 }
 
 /** Same export for both roles; the API decides what each may download. */
-export function ExportMenu({ range, workplaceId, supervisorId = '', employeeId = '', download }: { range: DateRangeValue; workplaceId: string; supervisorId?: string; employeeId?: string; download: (path: string) => void }) {
+export function ExportMenu({ range, workplaceId, supervisorId = '', employeeId = '', download }: { range: DateRangeValue; workplaceId: string; supervisorId?: string; employeeId?: string; download: (path: string, employment?: { employmentType?: string; agency?: string }) => void }) {
   return (
     <Menu
       label="Export report"
@@ -245,6 +246,10 @@ export function ExportMenu({ range, workplaceId, supervisorId = '', employeeId =
         { heading: `${fmtDate(range.from)} – ${fmtDate(range.to)}${workplaceId ? ' · selected workplace' : ''}${supervisorId ? ' · selected supervisor' : ''}${employeeId ? ' · selected employee' : ''}` },
         { label: 'Hours summary (CSV)', icon: <Download />, onSelect: () => download('hours.csv') },
         { label: 'Overtime (CSV)', icon: <Download />, onSelect: () => download('overtime.csv') },
+        'separator',
+        { heading: 'Hours summary by employment type' },
+        { label: 'In-house staff (CSV)', icon: <Download />, onSelect: () => download('hours.csv', { employmentType: 'IN_HOUSE' }) },
+        { label: 'Contract staff (CSV)', icon: <Download />, onSelect: () => download('hours.csv', { employmentType: 'CONTRACT' }) },
         'separator',
         { label: 'Open reports', icon: <ArrowRight />, href: '/reports' },
       ]}
