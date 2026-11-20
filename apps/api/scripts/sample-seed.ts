@@ -280,9 +280,15 @@ const EMPS: Emp[] = STAFF.map((p, i) => {
   };
 });
 await insert('users', EMPS.map((e) => ({ id: e.id, email: e.email, password_hash: hash, role: 'EMPLOYEE', full_name: e.name, org_id: ORG, created_at: js(e.joined) })));
+// In-house and contract staff (migration 033): housekeeping is outsourced to a facility-services firm, and every fourth
+// field executive comes through a manpower agency — 14 of 42, a third. Fixed by position (no random draw), so every
+// other figure of the sample stays exactly as it was.
+const feOrder = new Map(EMPS.filter((e) => e.role === 'Field Executive').map((e, n) => [e.id, n]));
+const agencyOf = (e: Emp) => (e.role === 'Housekeeping' ? 'Sri Sai Facility Services' : (feOrder.get(e.id) ?? 0) % 4 === 3 ? 'Prime Manpower Services' : null);
 await insert('employee_profiles', EMPS.map((e) => ({
   user_id: e.id, employee_code: e.code, phone: `+91 90000 ${String(10000 + e.i * 37).slice(-5)}`, department: e.role === 'Housekeeping' ? 'Facilities' : e.role === 'Technician' ? 'Maintenance' : 'Field operations',
   designation: e.role, org_id: ORG, supervisor_id: e.supervisorId, created_at: js(e.joined),
+  employment_type: agencyOf(e) ? 'CONTRACT' : 'IN_HOUSE', contractor_agency: agencyOf(e),
 })));
 await insert('workplace_assignments', EMPS.map((e) => ({ id: uuid(), employee_id: e.id, workplace_id: wpOf(e.wp).id, effective_from: iso(e.joined), created_by: ownerId })));
 await insert('employee_pay', EMPS.map((e) => ({ employee_id: e.id, pay_type: 'MONTHLY', amount: e.salary, ot_multiplier: e.wp === 'PE' ? 2 : 1.5, hours_per_day: 8, updated_by: ownerId })));
