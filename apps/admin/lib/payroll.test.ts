@@ -1,0 +1,98 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { describeSettings, formToSettings, nextMonth, parseAmount, payslipLines, settingsToForm, STATUTORY_DEFAULTS } from './payroll.ts';
+
+test('settings round-trip through the form unchanged', () => {
+  const s = { ...STATUTORY_DEFAULTS, pfEnabled: true, esiEnabled: true, ptEnabled: true, ptMonthlyAmount: 150 };
+  assert.deepEqual(formToSettings(settingsToForm(s)), { value: s, errors: {} });
+});
+
+test('a never-saved company gets the defaults, all off', () => {
+  const f = settingsToForm(null);
+  assert.equal(f.pfEnabled, false);
+  assert.equal(f.pfEmployeeRate, '12');
+  assert.equal(f.esiGrossThreshold, '21000');
+});
+
+test('numbers are checked only for deductions that are on', () => {
+  const f = { ...settingsToForm(null), pfEmployeeRate: '', esiEmployeeRate: 'abc' };
+  const off = formToSettings(f);
+  assert.deepEqual(off.errors, {});
+  assert.equal(off.value!.pfEmployeeRate, 12); // unreadable while off: the default is sent
+  const on = formToSettings({ ...f, pfEnabled: true, esiEnabled: true });
+  assert.equal(on.value, null);
+  assert.ok(on.errors.pfEmployeeRate && on.errors.esiEmployeeRate);
+});
+
+test('the PF ceiling is checked only while it applies; basic share must be above 0', () => {
+  const f = { ...settingsToForm(null), pfEnabled: true, pfApplyWageCeiling: false, pfWageCeiling: '-1' };
+  assert.deepEqual(formToSettings(f).errors, {});
+  assert.ok(formToSettings({ ...f, pfApplyWageCeiling: true }).errors.pfWageCeiling);
+  assert.ok(formToSettings({ ...f, pfBasicSharePercent: '0' }).errors.pfBasicSharePercent);
+  assert.ok(formToSettings({ ...f, pfEmployeeRate: '101' }).errors.pfEmployeeRate);
+});
+
+test('the confirmation lists only the deductions that are on', () => {
+  assert.deepEqual(describeSettings(STATUTORY_DEFAULTS), []);
+  const lines = describeSettings({ ...STATUTORY_DEFAULTS, pfEnabled: true, ptEnabled: true });
+  assert.equal(lines.length, 2);
+  assert.match(lines[0]!, /PF 12%.*capped at ₹15,000/);
+  assert.match(lines[1]!, /Professional tax ₹200/);
+});
+
+test('payslip lines include statutory and carried-forward deductions', () => {
+  const result = { basic: 30000, lossOfPay: 1000, lossOfPayDays: 1, overtimePay: 500, overtimeHours: 2, carriedForwardIn: 700, pf: 1740, esi: 0, professionalTax: 200, tds: 1000 };
+  const adjustments = [
+    { id: 'a', kind: 'BONUS' as const, amount: 2000, note: 'Diwali', source: 'MANUAL' as const },
+    { id: 'b', kind: 'ADVANCE' as const, amount: 3000, source: 'MANUAL' as const },
+    { id: 'c', kind: 'DEDUCTION' as const, amount: 700, note: 'Carried forward from Oct 2026', source: 'CARRY_FORWARD' as const },
+  ];
+  const l = payslipLines(result, adjustments, '₹30,000 per month');
+  assert.deepEqual(l.earnings.map((x) => x.key), ['basic', 'lop', 'overtime', 'a']);
+  assert.equal(l.earnings[0]!.label, 'Basic pay (₹30,000 per month)');
+  assert.deepEqual(l.deductions.map((x) => x.key), ['pf', 'pt', 'tds', 'b', 'carried']); // ESI 0: left out
+  assert.equal(l.deductions.find((x) => x.key === 'carried')!.label, 'Carried forward from Oct 2026');
+  assert.equal(l.totalEarnings, 30000 - 1000 + 500 + 2000); // = gross
+  assert.equal(l.totalDeductions, 1740 + 200 + 1000 + 3000 + 700);
+});
+
+test("the API's own lines are used when present", () => {
+  const server = {
+    earnings: [
+      { code: 'BASIC', label: 'Basic pay', amount: 20000 },
+      { code: 'LOSS_OF_PAY', label: 'Loss of pay', amount: -1333.33, note: '2 days' },
+    ],
+    deductions: [
+      { code: 'PF', label: 'Provident Fund (employee)', amount: 1120 },
+      { code: 'CARRIED_FORWARD', label: 'Carried forward', amount: 300, note: 'Carried forward from Sep 2026' },
+    ],
+  };
+  const l = payslipLines({ basic: 1 }, [], '₹20,000 per month', server);
+  assert.deepEqual(l.earnings.map((x) => x.label), ['Basic pay (₹20,000 per month)', 'Loss of pay (2 days)']);
+  assert.deepEqual(l.deductions.map((x) => x.label), ['Provident Fund (employee)', 'Carried forward from Sep 2026']);
+  assert.equal(l.totalEarnings, 18666.67);
+  assert.equal(l.totalDeductions, 1420);
+});
+
+test('a payslip approved before the statutory breakdown still shows its lines', () => {
+  const old = { basic: 20000, lossOfPay: 0, lossOfPayDays: 0, overtimePay: 0, overtimeHours: 0, deductions: 500, net: 19500 };
+  const l = payslipLines(old, [{ kind: 'DEDUCTION', amount: 500, note: null }]);
+  assert.deepEqual(l.earnings.map((x) => x.key), ['basic']);
+  assert.deepEqual(l.deductions.map((x) => [x.label, x.amount]), [['Deduction', 500]]);
+  assert.equal(l.totalEarnings - l.totalDeductions, old.net);
+});
+
+test('a carried-forward amount without its adjustment list still shows', () => {
+  const l = payslipLines({ basic: 100, carriedForwardIn: 40 }, undefined);
+  assert.deepEqual(l.deductions, [{ key: 'carried', label: 'Carried forward from last month', amount: 40 }]);
+  assert.deepEqual(payslipLines(null).earnings, [{ key: 'basic', label: 'Basic pay', amount: 0 }]);
+});
+
+test('month and amount helpers', () => {
+  assert.equal(nextMonth('2026-12'), '2027-01');
+  assert.equal(nextMonth('2026-09'), '2026-10');
+  assert.equal(parseAmount(''), 0);
+  assert.equal(parseAmount(' 1500 '), 1500);
+  assert.equal(parseAmount('-1'), null);
+  assert.equal(parseAmount('x'), null);
+});

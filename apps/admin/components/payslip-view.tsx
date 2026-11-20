@@ -1,21 +1,22 @@
+import { payslipLines, type Line } from '@/lib/payroll';
 import { inr, PAY_TYPE_LABEL } from './pay-form';
 
-const KIND = { ADVANCE: 'Advance recovered', BONUS: 'Bonus', ALLOWANCE: 'Allowance', DEDUCTION: 'Deduction' } as const;
 const monthName = (m: string) => new Date(`${m}-15T12:00:00`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
 
-/** A printable payslip from the snapshot frozen when the month was approved. */
+/**
+ * A printable payslip from the snapshot frozen when the month was approved. `slip.lines`: the API's
+ * earnings and deductions lines (rebuilt here from the snapshot when missing). Statutory deductions (PF, ESI,
+ * professional tax, TDS) and amounts carried forward from last month are lines of their own; payslips
+ * frozen before those existed simply have none.
+ */
 export function PayslipView({ slip }: { slip: any }) {
   const { employee: e, pay, attendance: a, result: r, adjustments = [] } = slip;
-  const earnings: Array<[string, number]> = [
-    [`Basic (${inr(pay.amount)} ${PAY_TYPE_LABEL[pay.payType as keyof typeof PAY_TYPE_LABEL]})`, r.basic],
-    ...(r.overtimePay ? ([[`Overtime (${r.overtimeHours} h × ${pay.otMultiplier})`, r.overtimePay]] as Array<[string, number]>) : []),
-    ...adjustments.filter((x: any) => x.kind === 'BONUS' || x.kind === 'ALLOWANCE').map((x: any) => [`${KIND[x.kind as keyof typeof KIND]}${x.note ? ` — ${x.note}` : ''}`, x.amount] as [string, number]),
+  const lines = payslipLines(r, adjustments, `${inr(pay.amount)} ${PAY_TYPE_LABEL[pay.payType as keyof typeof PAY_TYPE_LABEL]}`, slip.lines);
+  const columns: Array<[string, Line[], number]> = [
+    ['Earnings', lines.earnings, lines.totalEarnings],
+    ['Deductions', lines.deductions, lines.totalDeductions],
   ];
-  const deductions: Array<[string, number]> = [
-    ...(r.lossOfPay ? ([[`Loss of pay (${r.lossOfPayDays} day${r.lossOfPayDays === 1 ? '' : 's'})`, r.lossOfPay]] as Array<[string, number]>) : []),
-    ...adjustments.filter((x: any) => x.kind === 'ADVANCE' || x.kind === 'DEDUCTION').map((x: any) => [`${KIND[x.kind as keyof typeof KIND]}${x.note ? ` — ${x.note}` : ''}`, x.amount] as [string, number]),
-  ];
-  const sum = (l: Array<[string, number]>) => l.reduce((n, [, v]) => n + v, 0);
+  const statutory = [r.pf, r.esi, r.professionalTax, r.tds].some((v) => Number(v) > 0);
 
   return (
     <article className="mx-auto max-w-2xl rounded-lg border border-gray-200 bg-white p-6 text-sm text-gray-800 shadow-sm print:border-0 print:shadow-none sm:p-8">
@@ -54,16 +55,16 @@ export function PayslipView({ slip }: { slip: any }) {
       </section>
 
       <section className="grid gap-6 py-4 sm:grid-cols-2">
-        {[['Earnings', earnings], ['Deductions', deductions]].map(([title, lines]) => (
-          <div key={title as string}>
-            <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">{title as string}</h2>
+        {columns.map(([title, list, total]) => (
+          <div key={title}>
+            <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">{title}</h2>
             <table className="w-full">
               <tbody>
-                {(lines as Array<[string, number]>).length === 0 && <tr><td className="py-1 text-gray-500">None</td></tr>}
-                {(lines as Array<[string, number]>).map(([l, v]) => (
-                  <tr key={l}><td className="py-1 pr-2">{l}</td><td className="py-1 text-right tabular">{inr(v)}</td></tr>
+                {list.length === 0 && <tr><td className="py-1 text-gray-500">None</td></tr>}
+                {list.map((l) => (
+                  <tr key={l.key}><td className="py-1 pr-2">{l.label}</td><td className="py-1 text-right tabular">{inr(l.amount)}</td></tr>
                 ))}
-                <tr className="border-t border-gray-200 font-semibold"><td className="py-1">Total</td><td className="py-1 text-right tabular">{inr(sum(lines as Array<[string, number]>))}</td></tr>
+                <tr className="border-t border-gray-200 font-semibold"><td className="py-1">Total</td><td className="py-1 text-right tabular">{inr(total)}</td></tr>
               </tbody>
             </table>
           </div>
@@ -74,7 +75,8 @@ export function PayslipView({ slip }: { slip: any }) {
         <span className="font-semibold text-gray-900">Net pay</span>
         <span className="text-xl font-bold tabular text-gray-900">{inr(r.net)}</span>
       </footer>
-      {r.carryForward > 0 && <p className="mt-2 text-xs text-amber-700">{inr(r.carryForward)} of the advance is still to be recovered next month.</p>}
+      {r.carryForward > 0 && <p className="mt-2 text-xs text-amber-700">{inr(r.carryForward)} of the deductions could not be recovered from this month’s pay and is carried forward to next month.</p>}
+      {statutory && <p className="mt-2 text-caption text-gray-500">PF, ESI, professional tax and TDS are the employee’s share, deducted as set up by the employer. This payslip is not a statutory return or challan.</p>}
       <p className="mt-4 text-caption text-gray-500">Hours worked {(a.workedMinutes / 60).toFixed(1)} · overtime {(a.overtimeMinutes / 60).toFixed(1)} h · late {a.late ?? 0} · computer-generated from GeoAttend attendance records.</p>
     </article>
   );
