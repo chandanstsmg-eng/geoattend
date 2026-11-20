@@ -1,0 +1,4 @@
+node_modules/
+.stack/
+results/
+*.log
