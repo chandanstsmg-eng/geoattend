@@ -18,7 +18,9 @@ import { useIncludeSimulated } from '@/lib/sim-pref';
 import { hm, isMonth, monthLabel, shiftMonth, statusMeta, type Statement, type StatementDay } from '@/lib/employee-month';
 import { Badge, Button, Callout, Card, cx, EmptyState, Input, KeyValue, PageHeader, QueryState, Spinner, Table, Td, Th } from '@/components/ui';
 import { Kpi, StatStrip } from '@/components/charts';
-import { EmployeeSelect, SupervisorSelect, WorkplaceSelect } from '@/components/filters';
+import { AgencySelect, EmployeeSelect, EmploymentTypeSelect, SupervisorSelect, WorkplaceSelect } from '@/components/filters';
+import { employmentFilterLabel, employmentQs } from '@/lib/employment';
+import { EmploymentBadge } from '@/components/state-badge';
 import { ExportMenu } from '@/components/export-menu';
 
 export default function EmployeeMonthPage() {
@@ -119,6 +121,8 @@ function StatementView({ d }: { d: Statement }) {
           items={[
             ['Designation', e.designation || '—'],
             ['Department', e.department || '—'],
+            ['Employment type', <EmploymentBadge key="type" type={e.employmentType} />],
+            ...(e.employmentType === 'CONTRACT' ? [['Agency', e.contractorAgency || '—'] as [string, string]] : []),
             ['Home workplace', e.workplace?.name ?? '—'],
             ['Supervisor', e.supervisor?.fullName ?? '—'],
           ]}
@@ -229,7 +233,10 @@ function BulkExport({ month, includeSimulated }: { month: string; includeSimulat
   const { isOwner } = useMe();
   const [workplaceId, setWorkplaceId] = useState('');
   const [supervisorId, setSupervisorId] = useState('');
-  const params = { month, workplaceId, supervisorId: isOwner ? supervisorId : '', includeSimulated };
+  const [employmentType, setEmploymentType] = useState('');
+  const [agency, setAgency] = useState('');
+  const params = { month, workplaceId, supervisorId: isOwner ? supervisorId : '', includeSimulated, ...employmentQs(employmentType, agency) };
+  const staff = employmentFilterLabel(employmentType, agency);
   return (
     <Card
       className="mt-5"
@@ -239,9 +246,11 @@ function BulkExport({ month, includeSimulated }: { month: string; includeSimulat
       <div className="grid grid-cols-1 items-center gap-2 sm:flex sm:flex-wrap">
         <WorkplaceSelect value={workplaceId} onChange={setWorkplaceId} />
         {isOwner && <SupervisorSelect value={supervisorId} onChange={setSupervisorId} />}
+        <EmploymentTypeSelect value={employmentType} onChange={(v) => { setEmploymentType(v); if (v === 'IN_HOUSE') setAgency(''); }} />
+        {employmentType !== 'IN_HOUSE' && <AgencySelect value={agency} onChange={setAgency} />}
         <ExportMenu
           label="All employees (PDF / Excel)"
-          heading={`${monthLabel(month)}${workplaceId ? ' · selected workplace' : ''}${params.supervisorId ? ' · selected supervisor' : ''}`}
+          heading={`${monthLabel(month)}${workplaceId ? ' · selected workplace' : ''}${params.supervisorId ? ' · selected supervisor' : ''}${staff ? ` · ${staff.toLowerCase()}` : ''}`}
           reports={[{ name: `statements_${month}`, formats: ['pdf', 'xlsx'], url: (fmt) => exportUrl('/reports/employee-month/all', params, fmt) }]}
         />
         <span className="flex items-center gap-3 text-xs text-gray-500 sm:ml-2">

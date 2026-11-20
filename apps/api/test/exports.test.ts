@@ -213,10 +213,12 @@ describe('report exports in Excel and PDF', () => {
   it('monthly, daily summary, attendance, absences and shift roster in xlsx and pdf', async () => {
     const m = await workbook((await bytes(owner.agent.get(`/api/v1/reports/monthly.csv?month=${month}&includeSimulated=true&format=xlsx`)).expect(200)).body);
     const mt = table(m.worksheets[0]!, 'Month');
-    expect(mt.header).toHaveLength(15);
+    expect(mt.header).toHaveLength(17);
+    expect(mt.header.slice(3, 5)).toEqual(['Employment type', 'Agency']); // the in-house / contract columns, as in the CSV
     const ashaRow = mt.body.find((r) => r[2] === 'Asha Rao')!;
     expect(ashaRow[0]).toBe(month); // the month stays text, not a number
-    expect(ashaRow[5]).toBe(3); // present
+    expect(ashaRow[3]).toBe('In-house');
+    expect(ashaRow[7]).toBe(3); // present
 
     const ds = await owner.agent.get(`/api/v1/reports/daily-summary?${range}`).expect(200);
     expect(Array.isArray(ds.body)).toBe(true); // JSON unchanged by default
@@ -228,7 +230,8 @@ describe('report exports in Excel and PDF', () => {
 
     const att = await workbook((await bytes(owner.agent.get(`/api/v1/reports/attendance.csv?${range}&format=xlsx`)).expect(200)).body);
     const at = table(att.worksheets[0]!, 'Date');
-    expect(at.header).toHaveLength(25);
+    expect(at.header).toHaveLength(27);
+    expect(at.header.slice(3, 5)).toEqual(['Employment type', 'Agency']);
     expect(at.body).toHaveLength(6); // Asha 4 (pending one included, as in the CSV), the "=" employee 1, Ben 1
     expect(at.body[0]![0]).toBeInstanceOf(Date);
     const attPdf = await bytes(owner.agent.get(`/api/v1/reports/attendance.csv?${range}&format=pdf`)).expect(200);
@@ -249,7 +252,7 @@ describe('report exports in Excel and PDF', () => {
 
     const s = await workbook((await bytes(owner.agent.get(`/api/v1/payroll/${month}/salary.csv?format=xlsx`)).expect(200)).body);
     const st = table(s.worksheets[0]!, 'Month');
-    expect(st.header).toHaveLength(16);
+    expect(st.header).toHaveLength(25); // the 16 earlier columns, then the statutory breakdown
     const net = st.header.indexOf('Net pay');
     const row = s.worksheets[0]!.getRow(st.headerRow + 1);
     expect(row.getCell(net + 1).numFmt).toContain('₹');
@@ -366,13 +369,43 @@ describe('monthly statement per employee', () => {
     expect(names).toHaveLength(5); // Asha, the "=" employee, Ben, Cy
     expect(names.some((n) => n.includes('Asha Rao'))).toBe(true);
     const sum = table(x.worksheets[0]!, 'Employee ID').body;
-    expect(sum.find((r) => r[1] === 'Asha Rao')![3]).toBe(3);
+    const ashaSum = sum.find((r) => r[1] === 'Asha Rao')!;
+    expect(ashaSum[2]).toBe('In-house'); // Employment type, then Agency (empty for in-house staff)
+    expect(ashaSum[5]).toBe(3); // present
 
     const p = await bytes(owner.agent.get(`/api/v1/reports/employee-month/all?month=${month}&format=pdf`)).expect(200);
     expect(pageCount(p.body)).toBeGreaterThanOrEqual(5); // summary + a new page per employee
 
     const mine = await workbook((await bytes(sup.agent.get(`/api/v1/reports/employee-month/all?month=${month}`)).expect(200)).body);
     expect(mine.worksheets).toHaveLength(2); // Summary + Ben
+  });
+
+  it('shows the employment type and agency, and the bulk file takes the employment filters', async () => {
+    await q(`UPDATE employee_profiles SET employment_type = 'CONTRACT', contractor_agency = 'Acme Guards' WHERE user_id = $1`, [ben.id]);
+    try {
+      const s = (await owner.agent.get(`/api/v1/reports/employee-month/${ben.id}?month=${month}`).expect(200)).body;
+      expect(s.employee).toMatchObject({ employmentType: 'CONTRACT', contractorAgency: 'Acme Guards' });
+      expect((await owner.agent.get(`/api/v1/reports/employee-month/${asha.id}?month=${month}`).expect(200)).body.employee).toMatchObject({ employmentType: 'IN_HOUSE', contractorAgency: null });
+      const csv = await owner.agent.get(`/api/v1/reports/employee-month/${ben.id}?month=${month}&format=csv`).expect(200);
+      expect(csv.text).toContain('Employment type: Contract · Agency: Acme Guards');
+
+      const contract = await workbook((await bytes(owner.agent.get(`/api/v1/reports/employee-month/all?month=${month}&employmentType=CONTRACT`)).expect(200)).body);
+      expect(contract.worksheets).toHaveLength(2); // Summary + Ben
+      const sum = table(contract.worksheets[0]!, 'Employee ID');
+      expect(sum.header.slice(1, 5)).toEqual(['Employee', 'Employment type', 'Agency', 'Workplace']);
+      expect(sum.body.map((r) => r.slice(1, 4))).toEqual([[expect.any(String), 'Contract', 'Acme Guards']]);
+      // The agency matches whatever its case; the file header names the filters.
+      const byAgency = await workbook((await bytes(owner.agent.get(`/api/v1/reports/employee-month/all?month=${month}&agency=acme%20guards`)).expect(200)).body);
+      expect(byAgency.worksheets).toHaveLength(2);
+      const lines: string[] = [];
+      byAgency.worksheets[0]!.eachRow((r) => lines.push(String(r.getCell(1).value)));
+      expect(lines).toContain('Agency: acme guards');
+      const inHouse = await workbook((await bytes(owner.agent.get(`/api/v1/reports/employee-month/all?month=${month}&employmentType=IN_HOUSE`)).expect(200)).body);
+      expect(inHouse.worksheets).toHaveLength(4); // Summary + Asha, the "=" employee, Cy
+      await owner.agent.get(`/api/v1/reports/employee-month/all?month=${month}&employmentType=FREELANCE`).expect(400);
+    } finally {
+      await q(`UPDATE employee_profiles SET employment_type = 'IN_HOUSE', contractor_agency = NULL WHERE user_id = $1`, [ben.id]);
+    }
   });
 
   it("employees get their own statement (JSON and PDF) and nobody else's", async () => {

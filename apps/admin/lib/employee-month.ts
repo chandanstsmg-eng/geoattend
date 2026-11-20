@@ -34,6 +34,9 @@ export type Statement = {
     employeeCode: string | null;
     department: string | null;
     designation: string | null;
+    /** In-house or contract staff; the agency of contract staff, if any. */
+    employmentType: 'IN_HOUSE' | 'CONTRACT';
+    contractorAgency: string | null;
     workplace: { id: string; name: string } | null;
     supervisor: { id: string; fullName: string } | null;
   };

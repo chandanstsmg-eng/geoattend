@@ -30,6 +30,7 @@ import { getSettings } from '../settings/settings.service.js';
 import { attended, defaultDate, isPending, monthlySummary, roster, withLeaveAndNoShow } from './reports.routes.js';
 import { loadWorkRecords, splitRecords } from './hours.js';
 import { companyName, filterLines } from './report-files.js';
+import { employmentQuery, employmentTypeLabel, type EmploymentFilter, type EmploymentType } from '../../lib/employment.js';
 
 /** Most employees in one bulk file (one sheet or PDF section each). Narrow by workplace or supervisor beyond it. */
 export const STATEMENT_MAX_EMPLOYEES = 300;
@@ -66,6 +67,9 @@ export interface Statement {
     employeeCode: string | null;
     department: string | null;
     designation: string | null;
+    /** In-house or contract staff (current profile); `contractorAgency`: the agency of contract staff, if any. */
+    employmentType: EmploymentType;
+    contractorAgency: string | null;
     workplace: { id: string; name: string } | null;
     supervisor: { id: string; fullName: string } | null;
   };
@@ -98,6 +102,8 @@ export interface StatementScope {
   /** The supervisor whose sites and team limit the statement (a supervisor's own requests, or an owner's filter). */
   supervisorId?: string | null;
   includeSimulated: boolean;
+  /** In-house or contract staff only, and/or one agency (the bulk statements' filters). */
+  employment?: EmploymentFilter;
 }
 
 const words = (s: string) => s.toLowerCase().replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
@@ -116,7 +122,8 @@ export async function buildStatements(s: StatementScope): Promise<Statement[]> {
   for (let d = first; d <= monthEnd; d = d.plus({ days: 1 })) dates.push(d.toISODate()!);
   const today = await defaultDate(s.orgId, s.workplaceId ?? null);
   const workplaceId = s.workplaceId ?? null;
-  const scope = { supervisorId: s.supervisorId ?? null, employeeId: s.employeeId };
+  const employment = { employmentType: s.employment?.employmentType ?? null, agency: s.employment?.agency ?? null };
+  const scope = { supervisorId: s.supervisorId ?? null, employeeId: s.employeeId, ...employment };
 
   // The monthly report's figures (its own function), so the totals cannot differ from GET /reports/monthly.
   const summary = await monthlySummary(s.orgId, s.month, workplaceId, s.includeSimulated, scope);
@@ -127,7 +134,7 @@ export async function buildStatements(s: StatementScope): Promise<Statement[]> {
   const asThem = <T,>(fn: () => Promise<T>) => (scope.supervisorId ? asSupervisor(scope.supervisorId, fn) : fn());
   const byDay = await mapLimit(dates, DAY_LOOKUPS_AT_ONCE, async (date) =>
     asThem(async () => {
-      const rows = (await roster(s.orgId, date, workplaceId, s.includeSimulated, sites)).filter((r) => !s.employeeId || r.employee_id === s.employeeId);
+      const rows = (await roster(s.orgId, date, workplaceId, s.includeSimulated, sites, employment)).filter((r) => !s.employeeId || r.employee_id === s.employeeId);
       return rows.length ? withLeaveAndNoShow(s.orgId, date, rows) : [];
     }),
   );
@@ -136,7 +143,7 @@ export async function buildStatements(s: StatementScope): Promise<Statement[]> {
   const work = new Map<string, { regular: number; overtime: number; incomplete: boolean }>();
   if (summary.to) {
     const { workforce } = await getSettings(s.orgId);
-    const records = await loadWorkRecords({ orgId: s.orgId, sites: null }, { from: first.toISODate()!, to: summary.to, workplaceId, includeSimulated: s.includeSimulated, supervisorId: scope.supervisorId, employeeId: s.employeeId });
+    const records = await loadWorkRecords({ orgId: s.orgId, sites: null }, { from: first.toISODate()!, to: summary.to, workplaceId, includeSimulated: s.includeSimulated, supervisorId: scope.supervisorId, employeeId: s.employeeId, ...employment });
     for (const r of splitRecords(records, workforce, first.toISODate()!, summary.to)) {
       const key = `${r.employee_id}|${r.shift_date}`;
       const w = work.get(key) ?? { regular: 0, overtime: 0, incomplete: false };
@@ -152,7 +159,7 @@ export async function buildStatements(s: StatementScope): Promise<Statement[]> {
   if (s.employeeId) ids.add(s.employeeId);
   if (!ids.size) return [];
   const people = await q(
-    `SELECT u.id, u.full_name, ep.employee_code, ep.department, ep.designation, to_char(ep.joined_on, 'YYYY-MM-DD') AS joined_on, to_char(ep.left_on, 'YYYY-MM-DD') AS left_on,
+    `SELECT u.id, u.full_name, ep.employee_code, ep.department, ep.designation, ep.employment_type, ep.contractor_agency, to_char(ep.joined_on, 'YYYY-MM-DD') AS joined_on, to_char(ep.left_on, 'YYYY-MM-DD') AS left_on,
             w.id AS workplace_id, w.name AS workplace_name, su.id AS supervisor_id, su.full_name AS supervisor_name
      FROM users u LEFT JOIN employee_profiles ep ON ep.user_id = u.id
      LEFT JOIN workplaces w ON w.id = ${employeeSite('u.id')}
@@ -178,6 +185,8 @@ export async function buildStatements(s: StatementScope): Promise<Statement[]> {
           employeeCode: p.employee_code ?? null,
           department: p.department ?? null,
           designation: p.designation ?? null,
+          employmentType: (p.employment_type as EmploymentType | null) ?? 'IN_HOUSE',
+          contractorAgency: p.contractor_agency ?? null,
           workplace: p.workplace_id ? { id: p.workplace_id, name: p.workplace_name } : null,
           supervisor: p.supervisor_id ? { id: p.supervisor_id, fullName: p.supervisor_name } : null,
         },
@@ -318,6 +327,7 @@ const employeeLines = (s: Statement) => {
   return [
     `Employee: ${e.fullName}${e.employeeCode ? ` (${e.employeeCode})` : ''}`,
     `Department: ${e.department ?? '—'} · Designation: ${e.designation ?? '—'}`,
+    `Employment type: ${employmentTypeLabel(e.employmentType)}${e.employmentType === 'CONTRACT' ? ` · Agency: ${e.contractorAgency ?? '—'}` : ''}`,
     `Workplace: ${e.workplace?.name ?? '—'} · Supervisor: ${e.supervisor?.fullName ?? '—'}`,
     `Month: ${DateTime.fromISO(`${s.month}-01`).toFormat('LLLL yyyy')}${s.countedUntil && s.countedUntil < s.to ? ` (counted up to ${DateTime.fromISO(s.countedUntil).toFormat('d LLL')})` : ''}`,
     `Present ${t.present} · Absent ${t.absent} · Leave ${t.leave} · Holidays ${t.holidays} · Week offs ${t.weekOffs} · Pending ${t.pendingDays} (not counted) · Late ${t.lateDays} · Left early ${t.leftEarlyDays} · Attendance ${t.attendancePercent == null ? '—' : `${t.attendancePercent}%`}`,
@@ -363,6 +373,8 @@ export async function sendStatement(w: Who, s: Statement, format: 'csv' | 'xlsx'
 const SUMMARY_COLUMNS: Column[] = [
   { header: 'Employee ID', type: 'text' },
   { header: 'Employee', type: 'text' },
+  { header: 'Employment type', type: 'text' },
+  { header: 'Agency', type: 'text' },
   { header: 'Workplace', type: 'text' },
   { header: 'Present', type: 'number' },
   { header: 'Absent', type: 'number' },
@@ -383,7 +395,7 @@ export async function sendAllStatements(w: Who, list: Statement[], format: 'xlsx
   const summary: Section = {
     title: 'Summary',
     columns: SUMMARY_COLUMNS,
-    rows: list.map((s) => [s.employee.employeeCode ?? '', s.employee.fullName, s.employee.workplace?.name ?? '', s.totals.present, s.totals.absent, s.totals.leave, s.totals.holidays, s.totals.weekOffs, s.totals.pendingDays, s.totals.lateDays, hrs(s.totals.workedMinutes), hrs(s.totals.overtimeMinutes), s.totals.attendancePercent ?? '']),
+    rows: list.map((s) => [s.employee.employeeCode ?? '', s.employee.fullName, employmentTypeLabel(s.employee.employmentType), s.employee.contractorAgency ?? '', s.employee.workplace?.name ?? '', s.totals.present, s.totals.absent, s.totals.leave, s.totals.holidays, s.totals.weekOffs, s.totals.pendingDays, s.totals.lateDays, hrs(s.totals.workedMinutes), hrs(s.totals.overtimeMinutes), s.totals.attendancePercent ?? '']),
   };
   return sendReport(w.res, {
     format,
@@ -407,12 +419,12 @@ mount(statementRouter, '/api/v1/reports', 'reports', [
   route({
     method: 'get',
     path: '/employee-month/all',
-    summary: 'Monthly statements of every employee in scope: one XLSX sheet or one PDF section per employee (at most 300)',
+    summary: 'Monthly statements of every employee in scope (optionally in-house or contract staff, or one agency): one XLSX sheet or one PDF section per employee (at most 300)',
     access: 'admin',
     raw: true,
-    query: z.object({ month, workplaceId: z.uuid().optional(), supervisorId: z.uuid().optional(), includeSimulated: z.enum(['true', 'false']).default('true'), format: z.enum(['xlsx', 'pdf']).default('xlsx') }),
+    query: z.object({ month, workplaceId: z.uuid().optional(), supervisorId: z.uuid().optional(), ...employmentQuery, includeSimulated: z.enum(['true', 'false']).default('true'), format: z.enum(['xlsx', 'pdf']).default('xlsx') }),
     handler: async ({ query, user, req, res }) => {
-      const list = await buildStatements({ orgId: user.orgId, month: query.month, employeeId: null, workplaceId: query.workplaceId ?? null, supervisorId: supervisorOf(user, query.supervisorId), includeSimulated: query.includeSimulated === 'true' });
+      const list = await buildStatements({ orgId: user.orgId, month: query.month, employeeId: null, workplaceId: query.workplaceId ?? null, supervisorId: supervisorOf(user, query.supervisorId), includeSimulated: query.includeSimulated === 'true', employment: { employmentType: query.employmentType, agency: query.agency } });
       await sendAllStatements({ user, req, res }, list, query.format, query);
     },
   }),
