@@ -14,11 +14,12 @@ import { assertWithinLimit } from '../../lib/company.js';
 import { issueAccountToken, revokeAccountTokens, sendInvitation, unusablePassword } from '../../lib/account-tokens.js';
 import { endSession } from '../tracking/tracking.service.js';
 import { addRosterEntry, rosterEntryBody } from '../roster/roster.js';
+import { EMPLOYMENT_TYPES, employmentMatch, employmentQuery, parseEmploymentType, resolveEmployment } from '../../lib/employment.js';
 import { defaultDate } from '../reports/reports.routes.js';
 
 const SELECT_EMPLOYEE = `
   SELECT u.id, u.email, u.full_name, u.is_active, u.is_demo, u.last_login_at, u.created_at,
-         ep.employee_code, ep.phone, ep.department, ep.designation, ep.joined_on, ep.left_on,
+         ep.employee_code, ep.phone, ep.department, ep.designation, ep.joined_on, ep.left_on, ep.employment_type, ep.contractor_agency,
          wa.workplace_id, w.name AS workplace_name, ep.supervisor_id, su.full_name AS supervisor_name,
          (SELECT json_agg(json_build_object('assignmentId', esa.id, 'shiftId', sh.id, 'name', sh.name, 'startTime', sh.start_time, 'endTime', sh.end_time,
                                             'daysOfWeek', sh.days_of_week, 'effectiveFrom', esa.effective_from, 'effectiveTo', esa.effective_to,
@@ -72,6 +73,10 @@ const employeeBody = z.object({
   designation: z.string().trim().max(100).nullable().optional(),
   joinedOn: isoDate.nullable().optional(),
   leftOn: isoDate.nullable().optional(),
+  /** IN_HOUSE (default) or CONTRACT. */
+  employmentType: z.enum(EMPLOYMENT_TYPES).optional(),
+  /** Contract staff only: their contractor or agency (optional). Blank = none. */
+  contractorAgency: z.string().trim().max(200).nullable().optional(),
 });
 
 async function loadEmployee(id: string) {
@@ -103,12 +108,17 @@ async function createEmployee(
   if (await emailTaken(body.email)) throw conflict('EMAIL_TAKEN', 'An account with this email already exists.');
   if (await one('SELECT 1 FROM employee_profiles WHERE employee_code = $1 AND org_id = $2', [body.employeeCode, actor.orgId], db)) throw conflict('CODE_TAKEN', 'This employee ID is already in use.');
   if (body.workplaceId) await assertInOrg('workplace', body.workplaceId, actor.orgId);
+  const employment = await resolveEmployment(db, actor.orgId, body.employmentType ?? 'IN_HOUSE', body.contractorAgency);
   const u = await one(
     `INSERT INTO users (email, password_hash, role, full_name, must_change_password, org_id) VALUES ($1,$2,'EMPLOYEE',$3,$4,$5) RETURNING id`,
     [body.email, await hashPassword(password), body.fullName, !body.password && !invite, actor.orgId],
     db,
   );
-  await q(`INSERT INTO employee_profiles (user_id, employee_code, phone, department, designation, joined_on) VALUES ($1,$2,$3,$4,$5,$6)`, [u.id, body.employeeCode, body.phone ?? null, body.department ?? null, body.designation ?? null, body.joinedOn ?? null], db);
+  await q(
+    `INSERT INTO employee_profiles (user_id, employee_code, phone, department, designation, joined_on, employment_type, contractor_agency) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+    [u.id, body.employeeCode, body.phone ?? null, body.department ?? null, body.designation ?? null, body.joinedOn ?? null, employment.employmentType, employment.contractorAgency],
+    db,
+  );
   if (body.workplaceId) await q(`INSERT INTO workplace_assignments (employee_id, workplace_id, created_by, effective_from) VALUES ($1,$2,$3,(SELECT ${localDaySql('w.timezone')} FROM workplaces w WHERE w.id = $2))`, [u.id, body.workplaceId, actor.id], db);
   if (body.shiftId) await q(`INSERT INTO employee_shift_assignments (employee_id, shift_id, created_by, effective_from) VALUES ($1,$2,$3,(SELECT ${localDaySql('sh.timezone')} FROM shifts sh WHERE sh.id = $2))`, [u.id, body.shiftId, actor.id], db);
   await audit({ actor, action, resourceType: 'user', resourceId: u.id, after: { ...body, password: undefined }, req }, db);
@@ -129,6 +139,8 @@ mount(employeesRouter, '/api/v1/employees', 'employees', [
       /** A supervisor's id, or "none" for workers nobody supervises yet. */
       supervisorId: z.union([z.uuid(), z.literal('none')]).optional(),
       status: z.enum(['active', 'inactive', 'all']).default('active'),
+      /** In-house or contract staff; `agency`: contract staff of one agency (any case). */
+      ...employmentQuery,
       /** Optional: without it the whole list comes back, as the dashboard's pickers expect. */
       limit: z.coerce.number().int().min(1).max(500).optional(),
       offset: z.coerce.number().int().min(0).default(0),
@@ -141,8 +153,28 @@ mount(employeesRouter, '/api/v1/employees', 'employees', [
            AND ($2::uuid IS NULL OR wa.workplace_id = $2)
            AND ($3 = 'all' OR ($3 = 'active') = u.is_active)
            AND ($6::text IS NULL OR ($6 = 'none' AND ep.supervisor_id IS NULL) OR ep.supervisor_id::text = $6)
+           AND ${employmentMatch('ep', '$9', '$10')}
          ORDER BY u.full_name, u.id LIMIT $7 OFFSET $8`,
-        [query.search?.trim() || null, query.workplaceId ?? null, query.status, user.orgId, user.sites, query.supervisorId ?? null, query.limit ?? null, query.offset],
+        [query.search?.trim() || null, query.workplaceId ?? null, query.status, user.orgId, user.sites, query.supervisorId ?? null, query.limit ?? null, query.offset, query.employmentType ?? null, query.agency ?? null],
+      ),
+  }),
+  route({
+    method: 'get',
+    path: '/agencies',
+    summary: 'Contractors / agencies of the company’s contract staff, with how many employees each has (for pickers)',
+    access: 'admin',
+    query: z.object({ status: z.enum(['active', 'inactive', 'all']).default('all') }),
+    // Supervisors see the agencies of the employees they can see (their workplaces and team), like the list above.
+    handler: async ({ query, user }) =>
+      q(
+        `SELECT ep.contractor_agency AS agency, count(*)::int AS employees, count(*) FILTER (WHERE u.is_active)::int AS active
+         FROM employee_profiles ep JOIN users u ON u.id = ep.user_id
+         LEFT JOIN workplace_assignments wa ON wa.employee_id = u.id AND wa.effective_to IS NULL
+         WHERE u.role = 'EMPLOYEE' AND u.org_id = $1 AND ${siteFilter('wa.workplace_id', '$2', 'u.id')}
+           AND ep.employment_type = 'CONTRACT' AND ep.contractor_agency IS NOT NULL
+           AND ($3 = 'all' OR ($3 = 'active') = u.is_active)
+         GROUP BY ep.contractor_agency ORDER BY lower(ep.contractor_agency), ep.contractor_agency`,
+        [user.orgId, user.sites, query.status],
       ),
   }),
   route({
@@ -173,7 +205,17 @@ mount(employeesRouter, '/api/v1/employees', 'employees', [
     access: 'admin',
     ownerOnly: true,
     body: z.object({
-      rows: z.array(z.object({ fullName: z.string(), email: z.string(), employeeCode: z.string(), phone: z.string().optional(), department: z.string().optional(), designation: z.string().optional() })).min(1).max(500),
+      rows: z
+        .array(
+          z.object({
+            fullName: z.string(), email: z.string(), employeeCode: z.string(), phone: z.string().optional(), department: z.string().optional(), designation: z.string().optional(),
+            /** IN_HOUSE or CONTRACT; empty = IN_HOUSE. The dashboard's import turns "In-house" / "Contract" into these. */
+            employmentType: z.string().optional(),
+            contractorAgency: z.string().optional(),
+          }),
+        )
+        .min(1)
+        .max(500),
       workplaceId: z.uuid().optional(),
       shiftId: z.uuid().optional(),
     }),
@@ -187,7 +229,15 @@ mount(employeesRouter, '/api/v1/employees', 'employees', [
       const results = [];
       for (const [i, raw] of body.rows.entries()) {
         const blank = (v?: string) => (v?.trim() ? v.trim() : null);
-        const parsed = employeeBody.safeParse({ ...raw, phone: blank(raw.phone), department: blank(raw.department), designation: blank(raw.designation) });
+        const parsed = employeeBody.safeParse({
+          ...raw,
+          phone: blank(raw.phone),
+          department: blank(raw.department),
+          designation: blank(raw.designation),
+          // "In-house", "contract"… as the stored value; a value that is neither fails this row.
+          employmentType: blank(raw.employmentType) === null ? undefined : (parseEmploymentType(raw.employmentType) ?? raw.employmentType),
+          contractorAgency: blank(raw.contractorAgency),
+        });
         if (!parsed.success) {
           const fields = Object.keys(z.flattenError(parsed.error).fieldErrors);
           results.push({ row: i + 1, email: raw.email, ok: false, error: `Check ${fields.join(', ') || 'this row'}` });
@@ -226,7 +276,11 @@ mount(employeesRouter, '/api/v1/employees', 'employees', [
       const joined = 'joinedOn' in body ? body.joinedOn : before.joined_on;
       const left = 'leftOn' in body ? body.leftOn : before.left_on;
       if (joined && left && left < joined) throw badRequest('BAD_DATES', 'The last working day cannot be before the joining date.');
+      // Type and agency are checked together: changing to in-house clears the agency; an agency needs contract staff.
+      const type = body.employmentType ?? before.employment_type;
+      const agencyIn = 'contractorAgency' in body ? body.contractorAgency : type === 'IN_HOUSE' ? null : before.contractor_agency;
       await tx(async (db) => {
+        const employment = await resolveEmployment(db, user.orgId, type, agencyIn, params.id);
         if (body.email && (await emailTaken(body.email, params.id))) throw conflict('EMAIL_TAKEN', 'An account with this email already exists.');
         if (body.employeeCode && (await one('SELECT 1 FROM employee_profiles WHERE employee_code = $1 AND user_id <> $2 AND org_id = $3', [body.employeeCode, params.id, user.orgId], db))) throw conflict('CODE_TAKEN', 'This employee ID is already in use.');
         await q(`UPDATE users SET full_name = COALESCE($2, full_name), email = COALESCE($3, email), updated_at = now() WHERE id = $1`, [params.id, body.fullName ?? null, body.email ?? null], db);
@@ -237,9 +291,10 @@ mount(employeesRouter, '/api/v1/employees', 'employees', [
              phone = CASE WHEN $3::boolean THEN $4 ELSE phone END,
              department = CASE WHEN $5::boolean THEN $6 ELSE department END,
              designation = CASE WHEN $7::boolean THEN $8 ELSE designation END,
-             joined_on = $9, left_on = $10
+             joined_on = $9, left_on = $10,
+             employment_type = $11, contractor_agency = $12
            WHERE user_id = $1`,
-          [params.id, body.employeeCode ?? null, 'phone' in body, body.phone ?? null, 'department' in body, body.department ?? null, 'designation' in body, body.designation ?? null, joined ?? null, left ?? null],
+          [params.id, body.employeeCode ?? null, 'phone' in body, body.phone ?? null, 'department' in body, body.department ?? null, 'designation' in body, body.designation ?? null, joined ?? null, left ?? null, employment.employmentType, employment.contractorAgency],
           db,
         );
       });

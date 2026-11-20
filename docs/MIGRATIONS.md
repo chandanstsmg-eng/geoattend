@@ -4,6 +4,21 @@ Migrations are the numbered files in `apps/api/src/db/migrations`. Each runs onc
 
 Before applying one to a database that matters, follow "Before any risky migration" in [RUNBOOK.md](RUNBOOK.md).
 
+## 033_employment_type
+
+In-house and contract staff, so reports can be split by type and contract staff grouped by their contractor or agency. Additive: two columns on `employee_profiles`; no existing row changes meaning.
+
+| Table | Change | Existing rows |
+|---|---|---|
+| `employee_profiles` | Adds `employment_type` (`IN_HOUSE` or `CONTRACT`, not null, default `IN_HOUSE`) | All become `IN_HOUSE` (the default; the table is not rewritten) |
+| `employee_profiles` | Adds `contractor_agency` (text, optional) and a check: empty for in-house staff; when given, trimmed, not blank, at most 200 characters | Empty |
+| `employee_profiles` | Index on `(org_id, employment_type)` | None |
+
+- The agency is optional for contract staff: it may not be known when the person is added. Reports show such people under "No agency".
+- Row-level security on `employee_profiles` (025) is unchanged; its policy covers the new columns.
+- Code that inserts profiles without the new columns (seeds, tests, older imports) gets `IN_HOUSE`.
+- Rollback: [migrations/033_rollback.sql](migrations/033_rollback.sql). It drops both columns, so the type and agency of every employee are lost.
+
 ## 032_platform_and_subscriptions
 
 Platform administrators, editions, company status and subscriptions, invitations and password resets ([PLATFORM-ADMIN.md](PLATFORM-ADMIN.md)). Additive: new tables and new defaulted columns on `organizations`; no existing row changes meaning.
