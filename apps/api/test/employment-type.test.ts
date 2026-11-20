@@ -335,6 +335,27 @@ describe('reports honour the employment filters', () => {
     expect((await dash(`agency=${P}`)).present).toBe(2);
   });
 
+  it('/attendance and /absence-intervals lists: filtered, each item says its type; a supervisor sees only their team', async () => {
+    const att = async (a: Agent, qs: string) => (await a.agent.get(`/api/v1/attendance?${range}&limit=100&${qs}`).expect(200)).body;
+    const c = await att(owner, 'employmentType=CONTRACT');
+    expect(c.total).toBe(5);
+    expect(c.summary.late).toBe(1);
+    expect(new Set(c.items.map((r: any) => r.employment_type))).toEqual(new Set(['CONTRACT']));
+    expect((await att(owner, 'employmentType=IN_HOUSE')).total).toBe(3);
+    const p = await att(owner, `agency=${P}`);
+    expect(p.items.map((r: any) => [r.employee_id, r.contractor_agency])).toEqual([[E.cP1!.id, PRIME], [E.cP1!.id, PRIME]]);
+    expect((await att(sup, 'employmentType=CONTRACT')).items.map((r: any) => r.employee_id)).toEqual([E.cP1!.id, E.cP1!.id]);
+    expect((await att(sup, 'employmentType=IN_HOUSE')).total).toBe(2); // inA1 only
+    const abs = async (a: Agent, qs: string) => (await a.agent.get(`/api/v1/absence-intervals?${range}&${qs}`).expect(200)).body;
+    const ab = await abs(owner, `agency=${P}`);
+    expect([ab.total, ab.items[0].employee_id, ab.items[0].employment_type, ab.items[0].contractor_agency]).toEqual([1, E.cP1!.id, 'CONTRACT', PRIME]);
+    expect((await abs(owner, 'employmentType=IN_HOUSE')).total).toBe(0);
+    expect((await abs(sup, 'employmentType=CONTRACT')).total).toBe(1);
+    expect((await abs(ownerB, 'employmentType=CONTRACT')).total).toBe(0);
+    await owner.agent.get('/api/v1/attendance?employmentType=TEMP').expect(400);
+    await owner.agent.get('/api/v1/absence-intervals?employmentType=TEMP').expect(400);
+  });
+
   it('refuses an unknown type', async () => {
     await owner.agent.get(`/api/v1/reports/hours?${range}&employmentType=TEMP`).expect(400);
     await owner.agent.get(`/api/v1/reports/workforce-split?${range}&employmentType=TEMP`).expect(400);
