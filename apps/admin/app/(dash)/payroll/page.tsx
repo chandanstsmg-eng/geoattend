@@ -5,7 +5,7 @@ import { CheckCircle2, Lock, Plus, Settings2, Trash2, Unlock, Wallet } from 'luc
 import { ApiError, del, get, post, put } from '@/lib/api';
 import { fmtDateTime, todayISO } from '@/lib/format';
 import { useMe } from '@/lib/me';
-import { ADJUSTMENT_LABEL, describeSettings, formToSettings, isCarry, monthLabel, nextMonth, settingsToForm, STATUS, type SettingsForm, type StatutorySettings } from '@/lib/payroll';
+import { ADJUSTMENT_LABEL, approvalNotYet, describeSettings, formToSettings, isCarry, monthLabel, nextMonth, settingsToForm, STATUS, type SettingsForm, type StatutorySettings } from '@/lib/payroll';
 import { LinkButton, Badge, Button, Callout, Card, ConfirmButton, EmptyState, Field, InlineError, Input, KeyValue, Modal, PageHeader, QueryState, Select, Table, Td, Textarea, Th } from '@/components/ui';
 import { ExportMenu } from '@/components/export-menu';
 import { exportUrl } from '@/lib/download';
@@ -53,6 +53,8 @@ function Payroll() {
   const unconfirmed = useQuery({ queryKey: ['unconfirmed', month], queryFn: () => get(`/insights/unconfirmed?month=${month}`), enabled: !run });
   const openDays: string[] = (unconfirmed.data as any)?.days ?? [];
   const period = monthLabel(month);
+  // The server approves only a month that has ended in the company's time zone; it tells us which.
+  const notYet = approvalNotYet(month, data.data?.approval);
   const carried = totals?.carryForwardToNextMonth ?? 0;
   const carriedPeople = reg?.rows.filter((r: any) => r.carryForwardToNextMonth > 0).length ?? 0;
 
@@ -88,9 +90,12 @@ function Payroll() {
           </p>
         </div>
         {!run && (
-          <Button variant="primary" disabled={!payable || openDays.length > 0 || unconfirmed.isLoading || !totals} onClick={() => setApproving(true)}>
-            <Lock className="h-4 w-4" aria-hidden /> Approve month
-          </Button>
+          <div className="flex flex-col items-end gap-1">
+            <Button variant="primary" disabled={!payable || openDays.length > 0 || unconfirmed.isLoading || !totals || !!notYet} aria-describedby={notYet ? 'approve-not-yet' : undefined} onClick={() => setApproving(true)}>
+              <Lock className="h-4 w-4" aria-hidden /> Approve month
+            </Button>
+            {notYet && <p id="approve-not-yet" className="text-xs text-gray-600">{notYet}</p>}
+          </div>
         )}
         {run?.status === 'APPROVED' && (
           <ConfirmButton variant="primary" loading={paid.isPending} title={`Mark ${period} as paid?`} description={`${run.employees} payslips · total ${inr(Number(run.total_net))}. Record this only after the salaries have left your bank.`} confirmLabel="Mark as paid" onConfirm={() => paid.mutate()}>
@@ -141,7 +146,7 @@ function Payroll() {
                   <Th className="text-right">Deductions</Th>
                   <Th className="text-right">Net pay</Th>
                   <Th>Status</Th>
-                  <Th><span className="sr-only">Actions</span></Th>
+                  <Th label="Actions" />
                 </tr>
               </thead>
               <tbody>

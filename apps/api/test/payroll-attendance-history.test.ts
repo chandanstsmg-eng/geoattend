@@ -12,6 +12,8 @@ import { one, q } from '../src/db/pool.js';
 import { createApp } from '../src/app.js';
 import { endSession } from '../src/modules/tracking/tracking.service.js';
 import { calculatePay } from '../src/modules/payroll/calc.js';
+import { monthEnded } from '../src/modules/payroll/payroll.routes.js';
+import { orgToday } from '../src/lib/dates.js';
 import { DEFAULT_SETTINGS, saveSettingsSection } from '../src/modules/settings/settings.service.js';
 import { DEFAULT_ORG_ID } from '../src/lib/tenancy.js';
 import { adminAgent, createEmployee, createTestDatabase, mobileLogin, seedBase } from './helpers.js';
@@ -156,6 +158,18 @@ describe('approving a month', () => {
   it('refuses a month that has not ended', async () => {
     const res = await post(`/payroll/${ym(DateTime.utc())}/approve`).expect(409);
     expect(res.body.error.code).toBe('MONTH_NOT_ENDED');
+  });
+
+  it('tells the payroll page when a month can be approved, by the same rule and time zone as approval', async () => {
+    const today = await orgToday(DEFAULT_ORG_ID);
+    const current = today.slice(0, 7);
+    const now = (await get(`/payroll/${current}`).expect(200)).body.approval;
+    expect(now).toEqual({ ended: false, today, approvableFrom: `${DateTime.fromISO(`${current}-01`).plus({ months: 1 }).toFormat('yyyy-MM')}-01` });
+    expect((await post(`/payroll/${current}/approve`).expect(409)).body.error.code).toBe('MONTH_NOT_ENDED');
+    const last = DateTime.fromISO(`${current}-01`).minus({ months: 1 }).toFormat('yyyy-MM');
+    expect((await get(`/payroll/${last}`).expect(200)).body.approval).toMatchObject({ ended: true, approvableFrom: `${current}-01` });
+    expect(monthEnded('2026-10', '2026-10-31')).toBe(false);
+    expect(monthEnded('2026-10', '2026-11-01')).toBe(true);
   });
 
   it('still refuses while rostered days are unconfirmed', async () => {

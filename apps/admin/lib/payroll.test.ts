@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { describeSettings, formToSettings, nextMonth, parseAmount, payslipLines, settingsToForm, STATUTORY_DEFAULTS } from './payroll.ts';
+import { approvalNotYet, describeSettings, formToSettings, nextMonth, parseAmount, payslipLines, settingsToForm, STATUTORY_DEFAULTS } from './payroll.ts';
 
 test('settings round-trip through the form unchanged', () => {
   const s = { ...STATUTORY_DEFAULTS, pfEnabled: true, esiEnabled: true, ptEnabled: true, ptMonthlyAmount: 150 };
@@ -95,4 +95,11 @@ test('month and amount helpers', () => {
   assert.equal(parseAmount(' 1500 '), 1500);
   assert.equal(parseAmount('-1'), null);
   assert.equal(parseAmount('x'), null);
+});
+
+test('Approve month waits until the month has ended, saying when', () => {
+  assert.equal(approvalNotYet('2026-10', { ended: false, today: '2026-10-20', approvableFrom: '2026-11-01' }), 'You can approve October after it ends on 31 Oct.');
+  assert.equal(approvalNotYet('2028-02', { ended: false, today: '2028-02-10', approvableFrom: '2028-03-01' }), 'You can approve February after it ends on 29 Feb.');
+  assert.equal(approvalNotYet('2026-10', { ended: true, today: '2026-11-01', approvableFrom: '2026-11-01' }), null);
+  assert.equal(approvalNotYet('2026-10', undefined), null);
 });

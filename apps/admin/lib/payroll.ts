@@ -169,6 +169,24 @@ export const nextMonth = (month: string) => {
   return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
 };
 
+/** What the server says about approving a month (GET /payroll/:month → approval), judged in the company's time zone. */
+export interface ApprovalWindow { ended: boolean; today: string; approvableFrom: string }
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+/**
+ * Why "Approve month" is not offered yet, or null when it can be. The server refuses a month that has not ended;
+ * this repeats its answer so the button is never enabled only to fail. e.g. "You can approve October after it ends on 31 Oct."
+ */
+export const approvalNotYet = (month: string, approval: ApprovalWindow | null | undefined): string | null => {
+  if (!approval || approval.ended) return null;
+  const y = Number(month.slice(0, 4));
+  const m = Number(month.slice(5, 7));
+  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const name = MONTHS[m - 1]!;
+  return `You can approve ${name} after it ends on ${lastDay} ${name.slice(0, 3)}.`;
+};
+
 export const monthLabel = (month: string) => new Date(`${month}-15T12:00:00`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
 
 export const STATUS = {

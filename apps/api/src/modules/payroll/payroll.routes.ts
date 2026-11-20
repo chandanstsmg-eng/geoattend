@@ -35,6 +35,16 @@ const percent = z.number().min(0).max(100);
 
 const runFor = (orgId: string, month: string) => currentRun(orgId, month);
 
+/**
+ * Whether a month has ended in the company's time zone: the one rule for approval, also shown on the payroll page
+ * so the button is not offered before the server would accept it. `today` is the company's date (YYYY-MM-DD).
+ */
+export const monthEnded = (month: string, today: string) => month < today.slice(0, 7);
+async function approvalWindow(orgId: string, month: string) {
+  const today = await defaultDate(orgId);
+  return { ended: monthEnded(month, today), today, approvableFrom: `${nextMonth(month)}-01` };
+}
+
 const payColumns = `pay_type, amount::float AS amount, ot_multiplier::float AS ot_multiplier, hours_per_day::float AS hours_per_day,
   pf_opt_out, esi_opt_out, pt_opt_out, tds_monthly::float AS tds_monthly, basic_monthly::float AS basic_monthly, updated_at`;
 
@@ -227,10 +237,10 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
       const run = await runFor(user.orgId, params.month);
       if (run) {
         const slips = await q(`SELECT id, employee_id, net_amount::float AS net_amount, data FROM payslips WHERE run_id = $1 ORDER BY data->'employee'->>'fullName'`, [run.id]);
-        return { month: params.month, run, rows: slips.map((s) => ({ ...s.data, payslipId: s.id, lines: payslipLines(s.data) })) };
+        return { month: params.month, run, approval: await approvalWindow(user.orgId, params.month), rows: slips.map((s) => ({ ...s.data, payslipId: s.id, lines: payslipLines(s.data) })) };
       }
       const rows = await computeMonth(user.orgId, params.month);
-      return { month: params.month, run: null, rows: rows.map((r) => ({ ...r, lines: r.result ? payslipLines(r) : null })) };
+      return { month: params.month, run: null, approval: await approvalWindow(user.orgId, params.month), rows: rows.map((r) => ({ ...r, lines: r.result ? payslipLines(r) : null })) };
     },
   }),
   route({
@@ -260,7 +270,7 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
     handler: async ({ params, body, user, req }) => {
       assertPayrollEnabled();
       // An unfinished month would freeze full pay before its later absences happen.
-      if (params.month >= (await defaultDate(user.orgId)).slice(0, 7)) throw conflict('MONTH_NOT_ENDED', 'A month can be approved only after it has ended.');
+      if (!monthEnded(params.month, await defaultDate(user.orgId))) throw conflict('MONTH_NOT_ENDED', 'A month can be approved only after it has ended.');
       const org = await one('SELECT name FROM organizations WHERE id = $1', [user.orgId]);
       return tx(async (db) => {
         // Exclusive month lock first: changes already under way (attendance, leave, overtime, adjustments)
