@@ -16,6 +16,7 @@ import { SignJWT, jwtVerify } from 'jose';
 import { config } from '../config.js';
 import { asSystem, one, q, tx, type Queryable } from '../db/pool.js';
 import { HttpError, unauthorized } from './errors.js';
+import { getPlatformSettings } from './company.js';
 
 export interface PlatformAdmin {
   id: string;
@@ -61,8 +62,42 @@ export async function issuePlatformSession(adminId: string, req: Request) {
   return token;
 }
 
-/** Rotates a platform refresh token. A rotated token presented again ends that whole sign-in. */
-export async function rotatePlatformSession(token: string) {
+/** A rotated token presented again this soon is a second tab (or a retry after a lost answer), not theft. Same as company sign-ins (lib/auth.ts). */
+export const PLATFORM_REFRESH_GRACE_MS = 60_000;
+/** How long a lost refresh answer can be asked for again with the same request id: no longer than the idle limit. */
+const REDELIVERY_MS = PLATFORM_IDLE_HOURS * 3600_000;
+
+/**
+ * Re-delivery after a lost answer (the fix migration 030 made for company sign-ins; migration 035 here): a client may
+ * send a one-time request id with a refresh and repeat it only when retrying that same refresh. The new token is kept
+ * encrypted with a key derived from the OLD raw token and that id, so a copy of the database cannot open it.
+ */
+const boxKey = (oldToken: string, requestId: string) => crypto.createHash('sha256').update(`geoattend:platform-refresh-redelivery:${oldToken}:${requestId}`).digest();
+function sealSuccessor(fresh: string, oldToken: string, requestId: string) {
+  const iv = crypto.randomBytes(12);
+  const c = crypto.createCipheriv('aes-256-gcm', boxKey(oldToken, requestId), iv);
+  const body = Buffer.concat([c.update(fresh, 'utf8'), c.final()]);
+  return [iv, c.getAuthTag(), body].map((b) => b.toString('base64url')).join('.');
+}
+function openSuccessor(box: string, oldToken: string, requestId: string): string | null {
+  try {
+    const [iv, tag, body] = box.split('.').map((p) => Buffer.from(p, 'base64url'));
+    const d = crypto.createDecipheriv('aes-256-gcm', boxKey(oldToken, requestId), iv!);
+    d.setAuthTag(tag!);
+    return Buffer.concat([d.update(body!), d.final()]).toString('utf8');
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Rotates a platform refresh token under a row lock. A rotated token presented again ends that whole sign-in,
+ * except within PLATFORM_REFRESH_GRACE_MS while the sign-in is still alive: two console tabs that refresh at the
+ * same instant both send the same cookie, and the second must not be taken for a stolen token. The second gets
+ * a token of its own in the same sign-in (same absolute end); the browser keeps whichever cookie arrives last,
+ * and the other token simply idles out.
+ */
+export async function rotatePlatformSession(token: string, requestId?: string) {
   const out = await asSystem(() =>
     tx(async (db) => {
       const row = await one(
@@ -71,12 +106,24 @@ export async function rotatePlatformSession(token: string) {
         db,
       );
       if (!row) return null;
-      if (row.revoked_at) {
-        await q('UPDATE platform_sessions SET revoked_at = now() WHERE family_id = $1 AND revoked_at IS NULL', [row.family_id], db);
-        await q(`INSERT INTO platform_audit_logs (admin_id, action, target_type, target_id) VALUES ($1, 'platform.auth.refresh_reuse', 'platform_admin', $2)`, [row.admin_id, row.admin_id], db);
-        return null;
+      const ended = !row.is_active || new Date(row.family_expires_at) <= new Date();
+      // The same refresh repeated (same old token, same request id) while its new token is unused: the same answer again.
+      if (!ended && row.revoked_at && row.replaced_by && requestId && row.successor_box && row.rotation_key_hash === sha256(requestId) && Date.now() - new Date(row.revoked_at).getTime() < REDELIVERY_MS) {
+        const next = await one('SELECT token_hash, revoked_at, expires_at FROM platform_sessions WHERE id = $1 FOR UPDATE', [row.replaced_by], db);
+        const same = next && !next.revoked_at && new Date(next.expires_at) > new Date() ? openSuccessor(row.successor_box, token, requestId) : null;
+        if (same && sha256(same) === next.token_hash) return { adminId: row.admin_id as string, refreshToken: same, used: null };
       }
-      if (!row.is_active || new Date(row.expires_at) <= new Date() || new Date(row.family_expires_at) <= new Date()) return null;
+      if (row.revoked_at) {
+        // Only while the sign-in is alive: after a sign-out or a password change the newer token is revoked too,
+        // and the old one must not bring the sign-in back.
+        const alive = row.replaced_by ? await one('SELECT 1 FROM platform_sessions WHERE id = $1 AND revoked_at IS NULL', [row.replaced_by], db) : null;
+        if (!(alive && Date.now() - new Date(row.revoked_at).getTime() < PLATFORM_REFRESH_GRACE_MS)) {
+          await q('UPDATE platform_sessions SET revoked_at = now() WHERE family_id = $1 AND revoked_at IS NULL', [row.family_id], db);
+          if (row.replaced_by) await q(`INSERT INTO platform_audit_logs (admin_id, action, target_type, target_id) VALUES ($1, 'platform.auth.refresh_reuse', 'platform_admin', $2)`, [row.admin_id, row.admin_id], db);
+          return null;
+        }
+      } else if (new Date(row.expires_at) <= new Date()) return null;
+      if (ended) return null;
       const fresh = crypto.randomBytes(32).toString('base64url');
       const next = await one(
         `INSERT INTO platform_sessions (admin_id, token_hash, family_id, expires_at, family_expires_at, ip, user_agent)
@@ -84,12 +131,16 @@ export async function rotatePlatformSession(token: string) {
         [row.admin_id, sha256(fresh), row.family_id, PLATFORM_IDLE_HOURS, row.family_expires_at, row.ip, row.user_agent],
         db,
       );
-      await q('UPDATE platform_sessions SET revoked_at = now(), replaced_by = $2 WHERE id = $1', [row.id, next.id], db);
-      return { adminId: row.admin_id as string, refreshToken: fresh };
+      if (!row.revoked_at) {
+        await q('UPDATE platform_sessions SET revoked_at = now(), replaced_by = $2, rotation_key_hash = $3, successor_box = $4 WHERE id = $1', [row.id, next.id, requestId ? sha256(requestId) : null, requestId ? sealSuccessor(fresh, token, requestId) : null], db);
+      }
+      return { adminId: row.admin_id as string, refreshToken: fresh, used: row.id as string };
     }),
   );
   if (!out) throw unauthorized('Your platform session has ended. Please sign in again.');
-  return { ...out, accessToken: await signPlatformAccessToken(out.adminId) };
+  // This token is now in use, so the answer that delivered it is no longer needed. After the commit, as in lib/auth.ts.
+  if (out.used) await asSystem(() => q('UPDATE platform_sessions SET successor_box = NULL WHERE replaced_by = $1 AND successor_box IS NOT NULL', [out.used])).catch(() => undefined);
+  return { adminId: out.adminId, refreshToken: out.refreshToken, accessToken: await signPlatformAccessToken(out.adminId) };
 }
 
 export async function revokePlatformSession(token: string) {
@@ -120,8 +171,8 @@ export function clearPlatformCookies(res: Response) {
 }
 
 const SAFE = new Set(['GET', 'HEAD', 'OPTIONS']);
-/** On a temporary password: sign-in, sign-out, the session and changing it only. */
-const allowedOnTemporaryPassword = (url: string) => url.startsWith('/api/v1/platform/auth/');
+/** On a temporary password, or before setting up a required second factor: sign-in and out, the session, the password and the second factor only. */
+const allowedAuthOnly = (url: string) => url.startsWith('/api/v1/platform/auth/');
 
 /** Guard for platform routes. Re-reads the administrator each time, so deactivation takes effect at once. */
 export function requirePlatform() {
@@ -144,15 +195,19 @@ export function requirePlatform() {
       } catch {
         throw new HttpError(401, 'TOKEN_EXPIRED', 'Access token expired or invalid');
       }
-      const a = await asSystem(() => one('SELECT id, email, full_name, is_active, must_change_password FROM platform_admins WHERE id = $1', [sub]));
+      const a = await asSystem(() => one('SELECT id, email, full_name, is_active, must_change_password, totp_enabled_at FROM platform_admins WHERE id = $1', [sub]));
       if (!a || !a.is_active) throw unauthorized('Account is inactive');
       if (via === 'cookie' && !SAFE.has(req.method)) {
         const h = req.headers['x-csrf-token'];
         const c = req.cookies?.[PLATFORM_CSRF_COOKIE];
         if (!c || typeof h !== 'string' || h.length !== c.length || !crypto.timingSafeEqual(Buffer.from(h), Buffer.from(c))) throw new HttpError(403, 'CSRF_FAILED', 'Missing or invalid CSRF token');
       }
-      if (a.must_change_password && !SAFE.has(req.method) && !allowedOnTemporaryPassword(req.originalUrl)) {
+      if (a.must_change_password && !SAFE.has(req.method) && !allowedAuthOnly(req.originalUrl)) {
         throw new HttpError(403, 'PASSWORD_CHANGE_REQUIRED', 'Change your temporary password first.');
+      }
+      // A required second factor not set up yet: nothing else, not even reading companies, until it is.
+      if (!a.totp_enabled_at && !allowedAuthOnly(req.originalUrl) && (await getPlatformSettings()).security.requireTwoFactor) {
+        throw new HttpError(403, 'TWO_FACTOR_SETUP_REQUIRED', 'Set up two-step sign-in with an authenticator app to continue.');
       }
       (req as any).platformAdmin = { id: a.id, email: a.email, fullName: a.full_name, mustChangePassword: a.must_change_password, via } satisfies PlatformAdmin;
       next();

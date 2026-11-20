@@ -26,7 +26,7 @@ let B: Company;
 
 /** Tables with no company in them, which requests must not be able to touch at all. */
 // Platform data (migration 032) is not any company's: the restricted login has no rights on it at all.
-const NOT_TENANT_DATA = ['schema_migrations', 'job_state', 'job_failures', 'job_runs', 'ops_alerts', 'editions', 'platform_admins', 'platform_sessions', 'platform_settings', 'platform_audit_logs'];
+const NOT_TENANT_DATA = ['schema_migrations', 'job_state', 'job_failures', 'job_runs', 'ops_alerts', 'editions', 'platform_admins', 'platform_sessions', 'platform_settings', 'platform_audit_logs', 'platform_admin_recovery_codes', 'platform_login_challenges'];
 
 async function company(name: string, orgId?: string) {
   const org = orgId ?? (await one(`INSERT INTO organizations (name) VALUES ($1) RETURNING id`, [name])).id;
@@ -331,6 +331,8 @@ describe('every route', () => {
       '/api/v1/auth/signup',
       // Platform administrators sign in separately (lib/platform-auth.ts).
       '/api/v1/platform/auth/login',
+      // The code step of a platform sign-in: needs the single-use ticket the correct password gave (migration 035).
+      '/api/v1/platform/auth/login/verify',
       '/api/v1/platform/auth/logout',
       '/api/v1/platform/auth/refresh',
     ]);

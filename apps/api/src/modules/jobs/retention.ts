@@ -19,11 +19,13 @@ export async function runRetention(actor: AuthUser | null = null, orgId?: string
   try {
     await eachCompany(async (id) => {
       last = await runForOrg(id, actor, now);
-    });
+    }, undefined, 'upkeep');
   } finally {
     // Platform-wide housekeeping: expired refresh tokens, and the job records.
     await asSystem(async () => {
       await q(`DELETE FROM refresh_tokens WHERE expires_at < $1::timestamptz - interval '7 days'`, [now]);
+      await q(`DELETE FROM platform_sessions WHERE family_expires_at < $1::timestamptz - interval '7 days'`, [now]);
+      await q(`DELETE FROM platform_login_challenges WHERE expires_at < $1::timestamptz - interval '1 day'`, [now]);
       await q(`DELETE FROM job_failures WHERE at < $1::timestamptz - interval '30 days'`, [now]);
       await q(`DELETE FROM job_runs WHERE started_at < $1::timestamptz - CASE WHEN status = 'OK' THEN interval '3 days' ELSE interval '30 days' END`, [now]);
       await q(`DELETE FROM ops_alerts WHERE closed_at < $1::timestamptz - interval '90 days'`, [now]);

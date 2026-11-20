@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Copy, Check } from 'lucide-react';
 import { fmtDate, fmtDateTime } from '@/lib/format';
 import type { Company, SubState } from '@/lib/platform-api';
+import { CONSOLE_STATUS, consoleStatus, type CompanyLike } from '@/lib/platform-status';
 import { Badge, Button, Callout } from './ui';
 
 const SUB: Record<SubState, { label: string; tone: 'green' | 'blue' | 'amber' | 'orange' | 'red' }> = {
@@ -16,6 +17,12 @@ const SUB: Record<SubState, { label: string; tone: 'green' | 'blue' | 'amber' | 
 export function SubscriptionBadge({ state }: { state: SubState }) {
   const s = SUB[state] ?? SUB.ACTIVE;
   return <Badge tone={s.tone} dot>{s.label}</Badge>;
+}
+
+/** The one status that matters for a company: Active, Trial, Ending soon, Grace period, Expired (read-only) or Suspended. */
+export function CompanyStateBadge({ company }: { company: CompanyLike }) {
+  const s = CONSOLE_STATUS[consoleStatus(company)];
+  return <Badge tone={s.tone} dot title={s.hint}>{s.label}</Badge>;
 }
 
 export function StatusBadge({ status }: { status: Company['status'] }) {

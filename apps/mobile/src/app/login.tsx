@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ApiError } from '../lib/api/client';
+import { ApiError, api } from '../lib/api/client';
 import { useAuth } from '../lib/auth';
 import { API_URL, API_URL_CONFIGURED } from '../lib/config';
 import { useTrackingSnapshot } from '../lib/hooks';
@@ -33,6 +33,32 @@ export default function LoginScreen() {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // "Forgot password?": the same one-time e-mailed link as the web sign-in page (POST /auth/forgot-password).
+  const [forgot, setForgot] = useState(false);
+  const [sent, setSent] = useState<string | null>(null);
+
+  const requestReset = async () => {
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) {
+      setError('Enter your work email address.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api<{ message: string }>('/auth/forgot-password', { method: 'POST', body: { email: email.trim() }, auth: false });
+      setSent(r.message);
+    } catch (e) {
+      setError(e instanceof ApiError && (e.isNetwork || e.code === 'RATE_LIMITED') ? loginMessage(e) : 'Could not ask for a reset link. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const showForgot = (on: boolean) => {
+    setForgot(on);
+    setSent(null);
+    setError(null);
+  };
 
   const submit = async () => {
     if (!email.trim() || !password) {
@@ -68,11 +94,29 @@ export default function LoginScreen() {
               <Banner tone="danger" title="Server address not configured" message="Set EXPO_PUBLIC_API_URL in apps/mobile/.env to your API (LAN IP for development) and restart Metro." />
             ) : null}
             <Field label="Work email" value={email} onChangeText={setEmail} autoCapitalize="none" autoComplete="email" keyboardType="email-address" textContentType="username" placeholder="name@company.com" />
-            <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="password" textContentType="password" onSubmitEditing={submit} returnKeyType="go" />
-            {error ? <Text style={s.error} accessibilityLiveRegion="polite">{error}</Text> : null}
-            <Button title="Sign in" onPress={submit} loading={busy} />
-            <Gap size={space.sm} />
-            <Muted center>Administrators sign in to the web dashboard. Forgot your password? Contact your administrator.</Muted>
+            {forgot ? (
+              <>
+                {sent ? (
+                  <Banner tone="success" title="Check your e-mail" message={`${sent} Open the link on this phone or any computer, choose a new password, then come back here and sign in.`} />
+                ) : (
+                  <Muted>We will e-mail you a one-time link to choose a new password.</Muted>
+                )}
+                <Gap size={space.sm} />
+                {error ? <Text style={s.error} accessibilityLiveRegion="polite">{error}</Text> : null}
+                {sent ? null : <Button title="Send reset link" onPress={requestReset} loading={busy} />}
+                <Gap size={space.sm} />
+                <Button title="Back to sign in" variant="ghost" onPress={() => showForgot(false)} disabled={busy} />
+              </>
+            ) : (
+              <>
+                <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="password" textContentType="password" onSubmitEditing={submit} returnKeyType="go" />
+                {error ? <Text style={s.error} accessibilityLiveRegion="polite">{error}</Text> : null}
+                <Button title="Sign in" onPress={submit} loading={busy} />
+                <Gap size={space.sm} />
+                <Button title="Forgot password?" variant="ghost" onPress={() => showForgot(true)} disabled={busy} accessibilityHint="E-mails you a link to choose a new password" />
+                <Muted center>Administrators sign in to the web dashboard.</Muted>
+              </>
+            )}
           </Card>
           <Text style={s.footer}>Location is only collected during a shift you start.</Text>
         </ScrollView>

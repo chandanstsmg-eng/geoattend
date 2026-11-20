@@ -4,6 +4,15 @@ Migrations are the numbered files in `apps/api/src/db/migrations`. Each runs onc
 
 Before applying one to a database that matters, follow "Before any risky migration" in [RUNBOOK.md](RUNBOOK.md).
 
+## 035_platform_sessions_and_two_factor
+
+Platform console sign-in: two tabs refreshing at once no longer end the sign-in, and platform administrators get a second factor ([PLATFORM-ADMIN.md](PLATFORM-ADMIN.md#two-step-sign-in-for-platform-administrators)). Needs 032. Numbers 033 and 034 are reserved for other work in this release; the runner applies files in name order and none of the three depends on another.
+
+- Additive only: `platform_sessions` gets `rotation_key_hash`, `successor_box` (as `refresh_tokens` did in 030); `platform_admins` gets `totp_secret_box`, `totp_enabled_at`, `totp_pending_box`, `totp_pending_at`, `totp_last_step` and a check that the secret and its date go together. New tables `platform_admin_recovery_codes` (hashes only) and `platform_login_challenges` (the step between password and code). New platform setting `security` = `{"requireTwoFactor": false}`.
+- No existing row changes meaning: every administrator signs in as before until they set up a second factor or the setting is switched on. No company data is touched. Like every platform table, no rights for the restricted login (`test/isolation.test.ts`).
+- Rollback: [migrations/035_rollback.sql](migrations/035_rollback.sql) (loses second factors and recovery codes; administrators sign in with the password alone again).
+- **Rehearsed 20 Nov 2026** on a throw-away embedded database: apply, roll back (an existing platform administrator kept), apply again; the column list of every table was identical before and after. Not applied to `geoattend` or `geoattend_demo`.
+
 ## 032_platform_and_subscriptions
 
 Platform administrators, editions, company status and subscriptions, invitations and password resets ([PLATFORM-ADMIN.md](PLATFORM-ADMIN.md)). Additive: new tables and new defaulted columns on `organizations`; no existing row changes meaning.

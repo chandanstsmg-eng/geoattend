@@ -216,7 +216,7 @@ export async function finalizeOvertimeSession(db: pg.PoolClient, outbox: Outbox,
  *  - at a shift's scheduled end, ask the employee (once) whether they are still working;
  *  - end overtime whose phone has sent nothing for OVERTIME_LOST_AFTER_MIN, at the last location.
  */
-export const sweepOvertime = (realNow = new Date()) => eachCompany(() => overtimeForCompany(realNow));
+export const sweepOvertime = (realNow = new Date()) => eachCompany(() => overtimeForCompany(realNow), undefined, 'upkeep');
 
 async function overtimeForCompany(realNow: Date) {
   const outbox = new Outbox();

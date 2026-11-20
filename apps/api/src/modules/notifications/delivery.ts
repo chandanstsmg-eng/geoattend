@@ -8,7 +8,7 @@
 import webpush from 'web-push';
 import { config } from '../../config.js';
 import { q } from '../../db/pool.js';
-import { eachCompany } from '../jobs/runner.js';
+import { companiesInScope, eachCompany } from '../jobs/runner.js';
 import { logger } from '../../lib/logger.js';
 import { mailer } from '../../lib/mailer.js';
 import { errorText, redact } from '../../lib/redact.js';
@@ -75,7 +75,29 @@ async function sendOne(d: any) {
 const companiesWithDeliveries = async () =>
   (await q(`SELECT DISTINCT n.org_id FROM notification_deliveries d JOIN notifications n ON n.id = d.notification_id WHERE d.status IN ('PENDING', 'FAILED') AND d.next_attempt_at <= now()`)).map((r) => r.org_id as string);
 
-export const processDeliveries = (limit = 25) => eachCompany(() => deliveriesForCompany(limit), companiesWithDeliveries);
+export const processDeliveries = (limit = 25) =>
+  eachCompany(
+    async (orgId) => {
+      // A suspended company, or one past its subscription's grace period, is sent nothing (runner.ts, CompanyScope).
+      // Its messages are dropped rather than kept, so they do not all go out late after a reactivation or a renewal.
+      // The notifications themselves stay in the company's inbox.
+      // Exception: an SOS from a read-only company is still sent. Its employees keep recording attendance there,
+      // and a safety alert must never depend on whether an invoice was paid. (A suspended company's people
+      // cannot sign in, so it raises none; one raised just before a suspension is still sent.)
+      if (!(await companiesInScope([orgId], 'messaging')).length) await dropUndeliverable(orgId);
+      return deliveriesForCompany(limit);
+    },
+    companiesWithDeliveries,
+    'upkeep',
+  );
+
+async function dropUndeliverable(orgId: string) {
+  await q(
+    `UPDATE notification_deliveries d SET status = 'GAVE_UP', last_error = 'Not sent: the company is suspended or its subscription has ended'
+     FROM notifications n WHERE n.id = d.notification_id AND n.org_id = $1 AND d.status IN ('PENDING', 'FAILED') AND n.type <> 'SOS'`,
+    [orgId],
+  );
+}
 
 async function deliveriesForCompany(limit: number) {
   const due = await q(

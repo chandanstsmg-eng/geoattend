@@ -478,14 +478,13 @@ export function SortTh<K extends string>({ children, k, sort, onSort, className 
 }
 
 /** "21–40 of 112" with previous / next. */
-export function Pagination({ offset, limit, total, onChange, noun = 'record' }: { offset: number; limit: number; total: number; onChange: (offset: number) => void; noun?: string }) {
+export function Pagination({ offset, limit, total, onChange, noun = 'record', plural }: { offset: number; limit: number; total: number; onChange: (offset: number) => void; noun?: string; plural?: string }) {
   const from = total ? offset + 1 : 0;
   const to = Math.min(offset + limit, total);
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-body-sm text-gray-500">
       <span className="tabular">
-        {total > limit ? `${from}–${to} of ${total}` : total} {noun}
-        {total === 1 ? '' : 's'}
+        {total > limit ? `${from}–${to} of ${total}` : total} {total === 1 ? noun : (plural ?? `${noun}s`)}
       </span>
       {total > limit && (
         <div className="flex gap-1">
