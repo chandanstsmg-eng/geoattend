@@ -458,3 +458,71 @@ describe('a rejected face check', () => {
     expect(mine[0]).toMatchObject({ verification_status: 'VOIDED', face_review: 'REJECTED', face_review_note: 'Not the same person' });
   });
 });
+
+describe('"Mark present" when the shift already has a record (approvals inbox)', () => {
+  const askToBeMarked = (a: { token: string; sessionId: string }) =>
+    request(app).post(`/api/v1/tracking/sessions/${a.sessionId}/review-request`).set(auth(a.token)).send({ reason: 'GPS will not settle inside the building' });
+  const openReview = async (sessionId: string) => (await one(`SELECT * FROM review_requests WHERE session_id = $1 AND kind = 'MANUAL_REVIEW' AND status = 'OPEN'`, [sessionId])).id as string;
+  const decideReview = (id: string, decision: string, note = 'Checked with the gate register') =>
+    owner.agent.post(`/api/v1/attendance/reviews/${id}/resolve`).set('X-CSRF-Token', owner.csrf).send({ decision, note });
+
+  it('a check-in sent late from the phone after the request: approving clears that pending record, keeping the original', async () => {
+    const a = await onShift();
+    await askToBeMarked(a).expect(200);
+    const reviewId = await openReview(a.sessionId);
+    expect((await send(a, ago(100))).status).toBe(201);
+    const pending = await record(a.sessionId);
+    expect(pending.verification_status).toBe('PENDING_VERIFICATION');
+
+    const res = await decideReview(reviewId, 'APPROVE').expect(200);
+    expect(res.body).toMatchObject({ status: 'APPROVED', attendanceId: pending.id });
+    const after = await record(a.sessionId);
+    expect(after).toMatchObject({ id: pending.id, verification_status: 'MANUAL_APPROVED' });
+    expect(after.approved_by).toBeTruthy();
+    expect(after.risk_flags).toEqual(expect.arrayContaining(['OFFLINE_CAPTURE', 'MANUAL_REVIEW']));
+    expect(await q(`SELECT 1 FROM attendance_records WHERE employee_id = $1`, [a.emp.id])).toHaveLength(1);
+    const history = await one(`SELECT * FROM review_requests WHERE attendance_id = $1 AND kind = 'ADMIN_CORRECTION'`, [pending.id]);
+    expect(history).toMatchObject({ status: 'APPLIED' });
+    expect(history.before_data.verification_status).toBe('PENDING_VERIFICATION');
+    expect(await q(`SELECT 1 FROM audit_logs WHERE action = 'attendance.verify' AND resource_id = $1`, [pending.id])).toHaveLength(1);
+    expect((await one(`SELECT status, attendance_id FROM review_requests WHERE id = $1`, [reviewId]))).toMatchObject({ status: 'APPROVED', attendance_id: pending.id });
+  });
+
+  it('a record that already counts: the request closes as already recorded and the record is left as it is', async () => {
+    const a = await onShift();
+    await askToBeMarked(a).expect(200);
+    const reviewId = await openReview(a.sessionId);
+    expect((await send(a, ago(100))).status).toBe(201);
+    const rec = await record(a.sessionId);
+    await q(`UPDATE attendance_records SET verification_status = 'MANUAL_APPROVED' WHERE id = $1`, [rec.id]);
+    const before = await record(a.sessionId);
+
+    const res = await decideReview(reviewId, 'APPROVE').expect(200);
+    expect(res.body).toMatchObject({ status: 'APPROVED', attendanceId: rec.id, alreadyRecorded: true });
+    const after = await record(a.sessionId);
+    expect(after.verification_status).toBe('MANUAL_APPROVED');
+    expect(after.updated_at).toEqual(before.updated_at);
+    expect((await one(`SELECT status FROM review_requests WHERE id = $1`, [reviewId])).status).toBe('APPROVED');
+    expect((await session(a.sessionId)).state).toBe('PRESENT');
+  });
+
+  it('a voided record stays voided: no new request, approval is refused with what to do, rejecting closes it', async () => {
+    const a = await onShift();
+    await askToBeMarked(a).expect(200);
+    const reviewId = await openReview(a.sessionId);
+    expect((await send(a, ago(100))).status).toBe(201);
+    const rec = await record(a.sessionId);
+    await q(`UPDATE attendance_records SET verification_status = 'VOIDED' WHERE id = $1`, [rec.id]);
+
+    const refused = await decideReview(reviewId, 'APPROVE').expect(409);
+    expect(refused.body.error.code).toBe('ATTENDANCE_VOIDED');
+    expect(refused.body.error.message).toMatch(/Reject this request/);
+    expect((await record(a.sessionId)).verification_status).toBe('VOIDED');
+    await decideReview(reviewId, 'REJECT', 'Record was voided after the site check').expect(200);
+    expect((await one(`SELECT status FROM review_requests WHERE id = $1`, [reviewId])).status).toBe('REJECTED');
+
+    const again = await askToBeMarked(a);
+    expect(again.status).toBe(409);
+    expect(again.body.error.code).toBe('ATTENDANCE_VOIDED');
+  });
+});

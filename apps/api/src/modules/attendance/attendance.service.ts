@@ -331,6 +331,10 @@ export async function requestManualReview(employeeId: string, sessionId: string,
     if (s.employee_id !== employeeId) throw forbidden();
     if (s.ended_at) throw conflict('SESSION_CLOSED', 'This shift session has ended.');
     if (s.has_attendance) throw conflict('ALREADY_RECORDED', 'Attendance is already recorded. Use a dispute instead.');
+    // A voided record is final and blocks a second record for the shift: asking to be marked present could never be approved.
+    if (await one(`SELECT 1 FROM attendance_records WHERE employee_id = $1 AND shift_id = $2 AND shift_date = $3 AND verification_status = 'VOIDED'`, [s.employee_id, s.shift_id, s.shift_date], db)) {
+      throw conflict('ATTENDANCE_VOIDED', 'Your attendance for this shift was voided and cannot be marked again. Speak to your administrator.');
+    }
     const open = await one(`SELECT id FROM review_requests WHERE session_id = $1 AND kind = 'MANUAL_REVIEW' AND status = 'OPEN'`, [sessionId], db);
     if (open) throw conflict('REVIEW_ALREADY_OPEN', 'A manual review request is already open.');
     const review = await one(
@@ -425,15 +429,27 @@ export async function resolveReview(admin: AuthUser, reviewId: string, decision:
     if (!r) throw notFound('Review request');
     if (r.status !== 'OPEN') throw conflict('REVIEW_CLOSED', 'This request has already been resolved.');
     if (r.kind === 'ADMIN_CORRECTION') return decideCorrection(db, outbox, admin, r, decision, note, req);
-    let attendanceId: string | null = r.attendance_id;
+    let attendanceId: string | null = r.kind === 'MANUAL_REVIEW' ? null : r.attendance_id;
     let arrivalAt: Date | null = null;
+    let alreadyRecorded = false;
 
     if (r.kind === 'MANUAL_REVIEW') {
       if (decision === 'ACKNOWLEDGE') throw new HttpError(400, 'BAD_DECISION', 'Approve or reject a manual review.');
       const s = r.session_id ? await lockSession(db, r.session_id) : null;
       if (decision === 'APPROVE') {
         if (!s) throw conflict('SESSION_REQUIRED', 'The related session no longer exists.');
-        if (s.has_attendance) throw conflict('ALREADY_RECORDED', 'Attendance is already recorded for this shift.');
+        // A record for this shift can exist next to the request: a check-in saved offline that arrived after the
+        // request was raised, an entry made by hand meanwhile, or a record voided earlier. Decide on that record
+        // instead of trying to create a second one (one record per employee, shift and day).
+        const existing = await one('SELECT * FROM attendance_records WHERE employee_id = $1 AND shift_id = $2 AND shift_date = $3 FOR UPDATE', [s.employee_id, s.shift_id, s.shift_date], db);
+        if (existing) {
+          const handled = await approveOverExisting(db, outbox, admin, r, s, existing, note, req);
+          attendanceId = existing.id;
+          alreadyRecorded = handled === 'ALREADY_COUNTS';
+          if (!s.ended_at && s.state === 'MANUAL_REVIEW_REQUIRED') await transition(db, outbox, s, 'PRESENT', 'manual review approved by administrator (attendance already recorded)', 'ADMIN', admin.id);
+        }
+      }
+      if (decision === 'APPROVE' && s && !attendanceId) {
         await assertPayrollMonthOpen(admin.orgId, s.shift_date, db);
         // Arrival is when the employee asked to be marked present, not when someone got to the request.
         // The approver's name and time are stored separately. No location at that moment: flagged for anyone reading the record.
@@ -454,8 +470,9 @@ export async function resolveReview(admin: AuthUser, reviewId: string, decision:
         s.has_attendance = true;
         if (!s.ended_at) await transition(db, outbox, s, 'PRESENT', 'manual review approved by administrator', 'ADMIN', admin.id);
         outbox.push({ type: 'attendance.recorded', attendanceId: rec.id, employeeId: s.employee_id });
-      } else if (s && !s.ended_at && s.state === 'MANUAL_REVIEW_REQUIRED') {
-        const back = s.resume_state && s.resume_state !== 'ATTENDANCE_SUBMISSION_PENDING' && s.resume_state !== 'ARRIVAL_CANDIDATE' ? s.resume_state : 'TRACKING_ACTIVE';
+      } else if (decision === 'REJECT' && s && !s.ended_at && s.state === 'MANUAL_REVIEW_REQUIRED') {
+        // A record that arrived meanwhile (e.g. sent late from the phone) still stands: the employee is back to present.
+        const back = s.has_attendance ? 'PRESENT' : s.resume_state && s.resume_state !== 'ATTENDANCE_SUBMISSION_PENDING' && s.resume_state !== 'ARRIVAL_CANDIDATE' ? s.resume_state : 'TRACKING_ACTIVE';
         await transition(db, outbox, s, back, 'manual review rejected by administrator', 'ADMIN', admin.id);
       }
     } else if (r.kind === 'DISPUTE' && r.attendance_id) {
@@ -464,13 +481,48 @@ export async function resolveReview(admin: AuthUser, reviewId: string, decision:
       if (decision !== 'APPROVE') await q(`UPDATE attendance_records SET verification_status = $2, updated_at = now() WHERE id = $1 AND verification_status = 'DISPUTED'`, [r.attendance_id, prevStatus], db);
     }
 
+    if (r.kind === 'MANUAL_REVIEW' && !attendanceId) attendanceId = r.attendance_id;
     const status = decision === 'APPROVE' ? 'APPROVED' : decision === 'REJECT' ? 'REJECTED' : 'ACKNOWLEDGED';
     await q(`UPDATE review_requests SET status = $2, resolved_by = $3, resolved_at = now(), resolution_note = $4, attendance_id = COALESCE(attendance_id, $5) WHERE id = $1`, [reviewId, status, admin.id, note, attendanceId], db);
-    await audit({ actor: admin, action: `review.${decision.toLowerCase()}`, resourceType: 'review_request', resourceId: reviewId, before: { status: r.status }, after: { status, attendanceId, ...(arrivalAt ? { arrivalAt, approvedAt: new Date() } : {}) }, reason: note, req }, db);
-    return { status, attendanceId };
+    await audit({ actor: admin, action: `review.${decision.toLowerCase()}`, resourceType: 'review_request', resourceId: reviewId, before: { status: r.status }, after: { status, attendanceId, ...(alreadyRecorded ? { alreadyRecorded } : {}), ...(arrivalAt ? { arrivalAt, approvedAt: new Date() } : {}) }, reason: note, req }, db);
+    return { status, attendanceId, ...(alreadyRecorded ? { alreadyRecorded } : {}) };
   });
   outbox.flush();
   return result;
+}
+
+/**
+ * "Mark present" when the shift already has a record. A voided record stays voided (it is final and never counts),
+ * so the request must be rejected. A record sent late from the phone (pending) is cleared by this decision:
+ * it becomes approved by a manager, with the record before and after kept in review history and the audit log.
+ * A record that already counts is left exactly as it is and the request is closed as already recorded.
+ */
+async function approveOverExisting(db: Queryable, outbox: Outbox, admin: AuthUser, r: any, s: any, existing: any, note: string, req?: any): Promise<'VERIFIED_PENDING' | 'ALREADY_COUNTS'> {
+  if (existing.verification_status === 'VOIDED') {
+    throw conflict('ATTENDANCE_VOIDED', 'This shift\'s attendance record was voided and stays voided, so it cannot be marked present. Reject this request with a note for the employee.');
+  }
+  if (existing.verification_status !== 'PENDING_VERIFICATION') return 'ALREADY_COUNTS';
+  if ((existing.risk_flags ?? []).includes('SUPERVISOR_ENTERED') && admin.access !== 'OWNER') {
+    throw new HttpError(403, 'OWNER_ONLY', 'A record entered by a supervisor is approved or rejected by the company owner.');
+  }
+  await assertPayrollMonthOpen(admin.orgId, existing.shift_date, db);
+  const after = await one(
+    `UPDATE attendance_records SET verification_status = 'MANUAL_APPROVED', approved_by = $2, approved_at = now(),
+       risk_flags = CASE WHEN 'MANUAL_REVIEW' = ANY (risk_flags) THEN risk_flags ELSE array_append(risk_flags, 'MANUAL_REVIEW') END, updated_at = now()
+     WHERE id = $1 RETURNING *`,
+    [existing.id, admin.id],
+    db,
+  );
+  const reason = `Pending record approved with the employee's request to be marked present: ${note}`;
+  await q(
+    `INSERT INTO review_requests (kind, employee_id, session_id, attendance_id, reason, status, before_data, after_data, requested_by, resolved_by, resolved_at, resolution_note, is_simulated)
+     VALUES ('ADMIN_CORRECTION', $1, $2, $3, $4, 'APPLIED', $5, $6, $7, $7, now(), $8, $9)`,
+    [existing.employee_id, existing.session_id ?? s.id, existing.id, reason, JSON.stringify(existing), JSON.stringify(after), admin.id, note, existing.is_simulated],
+    db,
+  );
+  await audit({ actor: admin, action: 'attendance.verify', resourceType: 'attendance_record', resourceId: existing.id, before: existing, after, reason: `${reason} (review ${r.id})`, req }, db);
+  outbox.push({ type: 'attendance.recorded', attendanceId: existing.id, employeeId: existing.employee_id });
+  return 'VERIFIED_PENDING';
 }
 
 /**
