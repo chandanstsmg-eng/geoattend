@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { get } from '@/lib/api';
 import { Select } from './ui';
 import { daysAgoISO, todayISO } from '@/lib/format';
+import { EMPLOYMENT_OPTIONS } from '@/lib/employment';
 
 export function useWorkplaces() {
   return useQuery({ queryKey: ['workplaces'], queryFn: () => get<any[]>('/workplaces') });
@@ -84,6 +85,48 @@ export function WorkplaceSelect({ value, onChange, allLabel = 'All workplaces' }
         </option>
       ))}
     </Select>
+  );
+}
+
+/** Contractors / agencies of the contract staff the caller may see, with how many employees each has. */
+export function useAgencies() {
+  return useQuery({ queryKey: ['employees', 'agencies'], queryFn: () => get<Array<{ agency: string; employees: number; active: number }>>('/employees/agencies'), staleTime: 60_000 });
+}
+
+/** In-house or contract staff ('' = everyone). */
+export function EmploymentTypeSelect({ value, onChange, allLabel = 'In-house & contract', label = 'Employment type' }: { value: string; onChange: (v: string) => void; allLabel?: string; label?: string }) {
+  return (
+    <Select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} className="w-auto min-w-40">
+      <option value="">{allLabel}</option>
+      {EMPLOYMENT_OPTIONS.map((o) => (
+        <option key={o.value} value={o.value}>{o.label} only</option>
+      ))}
+    </Select>
+  );
+}
+
+/** One contractor / agency ('' = any). Shown by callers only when in-house staff are not chosen. */
+export function AgencySelect({ value, onChange, allLabel = 'All agencies', label = 'Agency' }: { value: string; onChange: (v: string) => void; allLabel?: string; label?: string }) {
+  const agencies = useAgencies();
+  const list = agencies.data ?? [];
+  return (
+    <Select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} className="w-auto min-w-44" disabled={!list.length && !value}>
+      <option value="">{list.length || value ? allLabel : 'No agencies yet'}</option>
+      {list.map((a) => (
+        <option key={a.agency} value={a.agency}>{a.agency}</option>
+      ))}
+      {value && !list.some((a) => a.agency.toLowerCase() === value.toLowerCase()) && <option value={value}>{value}</option>}
+    </Select>
+  );
+}
+
+/** Suggestions for an agency text box: `<Input list={id} />` plus this, so one agency is not typed two ways. */
+export function AgencyDatalist({ id }: { id: string }) {
+  const agencies = useAgencies();
+  return (
+    <datalist id={id}>
+      {agencies.data?.map((a) => <option key={a.agency} value={a.agency} />)}
+    </datalist>
   );
 }
 

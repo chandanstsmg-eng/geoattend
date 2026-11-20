@@ -9,6 +9,7 @@ import { assertInOrg, employeeSite, siteFilter, attendanceCounts, pendingMinutes
 import { createDownloadUrl, deleteObject, detectImageType, readLocalObject, requestOrigin, verifyToken, writeLocalObject } from '../../lib/storage.js';
 import { readingSchema } from '../tracking/tracking.routes.js';
 import { assertApprovedDevice } from '../devices/devices.routes.js';
+import { employmentFilter, employmentParams, employmentQuery } from '../../lib/employment.js';
 import { correctAttendance, requestCorrection, createIntent, createManualAttendance, resolveReview, submitAttendance, verifyOfflineRecord } from './attendance.service.js';
 
 export const attendanceRouter = Router();
@@ -67,22 +68,24 @@ mount(attendanceRouter, '/api/v1/attendance', 'attendance', [
       shiftId: z.uuid().optional(),
       status: z.enum(['VERIFIED', 'MANUAL_APPROVED', 'CORRECTED', 'DISPUTED', 'VOIDED', 'PENDING_VERIFICATION']).optional(),
       late: z.enum(['true', 'false']).optional(),
+      /** In-house or contract staff; `agency`: contract staff of one agency (any case), as in the reports. */
+      ...employmentQuery,
       ...paging,
     }),
     handler: async ({ query, user }) => {
-      // $8 = company, $9 = supervisor's sites (null for owners); limit/offset follow.
+      // $8 = company, $9 = supervisor's sites (null for owners), $10 / $11 = employment filter; limit/offset follow.
       const where = `ar.employee_id IN (SELECT id FROM users WHERE org_id = $8) AND ${siteFilter('ar.workplace_id', '$9', 'ar.employee_id')}
         AND ($1::date IS NULL OR ar.shift_date >= $1) AND ($2::date IS NULL OR ar.shift_date <= $2) AND ($3::uuid IS NULL OR ar.workplace_id = $3)
         AND ($4::uuid IS NULL OR ar.employee_id = $4) AND ($5::uuid IS NULL OR ar.shift_id = $5) AND ($6::text IS NULL OR ar.verification_status = $6)
-        AND ($7::boolean IS NULL OR ar.is_late = $7)`;
-      const params = [query.from ?? null, query.to ?? null, query.workplaceId ?? null, query.employeeId ?? null, query.shiftId ?? null, query.status ?? null, query.late === undefined ? null : query.late === 'true', user.orgId, user.sites];
+        AND ($7::boolean IS NULL OR ar.is_late = $7) AND ${employmentFilter('ar.employee_id', '$10', '$11')}`;
+      const params = [query.from ?? null, query.to ?? null, query.workplaceId ?? null, query.employeeId ?? null, query.shiftId ?? null, query.status ?? null, query.late === undefined ? null : query.late === 'true', user.orgId, user.sites, ...employmentParams(query)];
       const rows = await q(
         // Check-out, worked time and approved overtime come from the same attendance_work view the
         // hours reports use, so the list and the exports always agree.
         // The page is chosen first, so worked time is only computed for the rows on it. The id breaks ties,
         // so a record can never appear on two pages or on none.
-        `WITH page AS (SELECT ar.id FROM attendance_records ar WHERE ${where} ORDER BY ar.shift_date DESC, ar.recorded_at DESC, ar.id DESC LIMIT $10 OFFSET $11)
-         SELECT ar.*, u.full_name, ep.employee_code, w.name AS workplace_name, sh.name AS shift_name,
+        `WITH page AS (SELECT ar.id FROM attendance_records ar WHERE ${where} ORDER BY ar.shift_date DESC, ar.recorded_at DESC, ar.id DESC LIMIT $12 OFFSET $13)
+         SELECT ar.*, u.full_name, ep.employee_code, ep.employment_type, ep.contractor_agency, w.name AS workplace_name, sh.name AS shift_name,
                 p.status AS photo_status, p.deleted_at AS photo_deleted_at,
                 s.ended_at AS checked_out_at, aw.worked_minutes, aw.overtime_minutes, aw.overtime_status, aw.in_progress, aw.break_minutes, ${pendingMinutes()} AS pending_minutes,
                 (s.authorization_status = 'EXPIRED' OR (s.ended_at IS NULL AND s.state <> 'ON_OVERTIME' AND s.scheduled_end_at < now())) AS incomplete

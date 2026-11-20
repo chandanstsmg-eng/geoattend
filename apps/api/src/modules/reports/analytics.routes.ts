@@ -40,6 +40,7 @@ import { getSettings } from '../settings/settings.service.js';
 import { attended, defaultDate, isPending, roster, rosterDayCounts, withLeaveAndNoShow, type DayCountRow } from './reports.routes.js';
 import { hoursFromSplit, loadPendingHours, loadWorkRecords, splitRecords, weekOf, withNames } from './hours.js';
 import { dayEndSql } from '../../lib/dates.js';
+import { employmentFilter, employmentParams, employmentQuery } from '../../lib/employment.js';
 
 /** Longest range the dashboard answers. Attendance and hours always cover the same days; longer asks are refused. */
 export const MAX_RANGE_DAYS = 366;
@@ -58,6 +59,8 @@ export const dashboardQuery = z.object({
   employeeId: z.uuid().optional(),
   includeSimulated: z.enum(['true', 'false']).default('true'),
   compare: z.enum(['true', 'false']).default('false'),
+  /** In-house or contract staff; `agency`: contract staff of one agency. Narrows every section, like the other filters. */
+  ...employmentQuery,
 });
 
 type DayOutcome = { date: string; scheduled: number; expected: number; present: number; pending: number; late: number; absent: number; leave: number; incomplete: number };
@@ -149,37 +152,42 @@ async function dashboardFor(user: AuthUser, query: z.infer<typeof dashboardQuery
   const wp = query.workplaceId ?? null;
   const sup = query.supervisorId ?? null;
   const emp = query.employeeId ?? null;
-  // $1 company, $2 caller's sites (null = owner), $3 workplace filter, $4 supervisor filter, $5 include simulated
+  const employment = { employmentType: query.employmentType ?? null, agency: query.agency ?? null };
+  // $1 company, $2 caller's sites (null = owner), $3 workplace filter, $4 supervisor filter, $5 include simulated,
+  // and in the queries about employees, the in-house / contract filter in the two placeholders after the query's own.
   const P = [user.orgId, user.sites, wp, sup, includeSim];
+  const E = employmentParams(employment);
+  /** The employee in `expr` is in-house / contract staff as asked; `t`, `a`: placeholders holding E. Rows about no employee stay. */
+  const ofType = (expr: string, t: string, a: string) => `(${expr} IS NULL OR ${employmentFilter(expr, t, a)})`;
   // Workplace scope, and (when the rows are about an employee) the supervisor's team: the signed-in supervisor's, or the
   // one an owner filters by (the whole dashboard then runs as that supervisor sees it, below).
   const inScope = (expr: string, employeeExpr?: string) => `${siteFilter(expr, '$2', employeeExpr)} AND ($3::uuid IS NULL OR ${expr} = $3) AND ($4::uuid IS NULL OR ${expr} = ANY(${SUPERVISOR_SITES('$4')}))`;
   const supSites = sup ? new Set<string>((await one(`SELECT ${SUPERVISOR_SITES('$1')} AS s`, [sup])).s) : null;
   const keep = (wpId: string) => !supSites || supSites.has(wpId);
   const keepRow = (r: { workplace_id: string; employee_id: string }) => keep(r.workplace_id) && (!emp || r.employee_id === emp);
-  const dayRows = async (date: string) => (await withLeaveAndNoShow(user.orgId, date, await roster(user.orgId, date, wp, includeSim, user.sites))).filter(keepRow);
+  const dayRows = async (date: string) => (await withLeaveAndNoShow(user.orgId, date, await roster(user.orgId, date, wp, includeSim, user.sites, employment))).filter(keepRow);
   // Rows per date for a run of days: days before today come from one range lookup (the same rows, reduced to
   // what the counts read); today keeps the full per-day roster, since its rows are listed and depend on the clock.
   const rowsForDays = async (dates: string[]) => {
     const past = dates.filter((d) => d < today);
-    const ranged = past.length ? await rosterDayCounts(user.orgId, past[0]!, past[past.length - 1]!, wp, includeSim, user.sites) : new Map<string, DayCountRow[]>();
+    const ranged = past.length ? await rosterDayCounts(user.orgId, past[0]!, past[past.length - 1]!, wp, includeSim, user.sites, undefined, employment) : new Map<string, DayCountRow[]>();
     return Promise.all(dates.map(async (d) => (d < today ? (ranged.get(d) ?? []).filter(keepRow) : dayRows(d))));
   };
-  const workFor = (f: string, t: string) => loadWorkRecords(user, { from: f, to: t, workplaceId: wp, supervisorId: sup, employeeId: emp, includeSimulated: includeSim }, { names: false });
+  const workFor = (f: string, t: string) => loadWorkRecords(user, { from: f, to: t, workplaceId: wp, supervisorId: sup, employeeId: emp, includeSimulated: includeSim, ...employment }, { names: false });
 
   // ── workplaces and workers in scope ──
   const workplaces = await q(
     `SELECT w.id, w.name, w.min_staff, w.latitude, w.longitude, w.radius_m::float AS radius_m,
             (SELECT count(*)::int FROM workplace_assignments wa JOIN users u ON u.id = wa.employee_id
-              WHERE wa.workplace_id = w.id AND wa.effective_to IS NULL AND u.is_active AND u.role = 'EMPLOYEE' AND ($5 OR NOT u.is_demo) AND ${teamFilter('u.id')}) AS home_workers
+              WHERE wa.workplace_id = w.id AND wa.effective_to IS NULL AND u.is_active AND u.role = 'EMPLOYEE' AND ($5 OR NOT u.is_demo) AND ${teamFilter('u.id')} AND ${ofType('u.id', '$6', '$7')}) AS home_workers
      FROM workplaces w WHERE w.org_id = $1 AND w.is_active AND ${inScope('w.id')} ORDER BY w.name`,
-    P,
+    [...P, ...E],
   );
   const workers = await one(
     `SELECT count(*) FILTER (WHERE u.is_active)::int AS n, count(*)::int AS all_workers FROM users u LEFT JOIN workplace_assignments wa ON wa.employee_id = u.id AND wa.effective_to IS NULL
-     WHERE u.org_id = $1 AND u.role = 'EMPLOYEE' AND ($5 OR NOT u.is_demo) AND ($6::uuid IS NULL OR u.id = $6) AND ${teamFilter('u.id')}
+     WHERE u.org_id = $1 AND u.role = 'EMPLOYEE' AND ($5 OR NOT u.is_demo) AND ($6::uuid IS NULL OR u.id = $6) AND ${teamFilter('u.id')} AND ${ofType('u.id', '$7', '$8')}
        AND (($2::uuid[] IS NULL AND $3::uuid IS NULL AND $4::uuid IS NULL) OR (wa.workplace_id IS NOT NULL AND ${inScope('wa.workplace_id')}))`,
-    [...P, emp],
+    [...P, emp, ...E],
   );
 
   // ── live, right now ──
@@ -187,8 +195,9 @@ async function dashboardFor(user: AuthUser, query: z.infer<typeof dashboardQuery
     `SELECT s.id, s.employee_id, u.full_name, s.state, s.workplace_id, s.last_location_at, s.last_classification, s.sim_clock_offset_sec, (ar.id IS NOT NULL) AS checked_in
      FROM tracking_sessions s JOIN users u ON u.id = s.employee_id
      LEFT JOIN attendance_records ar ON ar.session_id = s.id AND ar.verification_status <> 'VOIDED'
-     WHERE s.ended_at IS NULL AND u.org_id = $1 AND ${inScope('s.workplace_id', 's.employee_id')} AND ($5 OR NOT s.is_simulated) AND ($6::uuid IS NULL OR s.employee_id = $6)`,
-    [...P, emp],
+     WHERE s.ended_at IS NULL AND u.org_id = $1 AND ${inScope('s.workplace_id', 's.employee_id')} AND ($5 OR NOT s.is_simulated) AND ($6::uuid IS NULL OR s.employee_id = $6)
+       AND ${ofType('s.employee_id', '$7', '$8')}`,
+    [...P, emp, ...E],
   );
   const nowMs = Date.now();
   const fresh = (s: any) => !!s.last_location_at && nowMs + s.sim_clock_offset_sec * 1000 - new Date(s.last_location_at).getTime() <= settings.tracking.staleAfterSec * 1000;
@@ -261,17 +270,18 @@ async function dashboardFor(user: AuthUser, query: z.infer<typeof dashboardQuery
         `WITH t AS (
            SELECT s.workplace_id, x.to_state, x.at, LEAD(x.at) OVER (PARTITION BY x.session_id ORDER BY x.at, x.id) AS next_at, s.ended_at
            FROM session_state_transitions x JOIN tracking_sessions s ON s.id = x.session_id JOIN users u ON u.id = s.employee_id
-           WHERE u.org_id = $1 AND ${inScope('s.workplace_id', 's.employee_id')} AND ($5 OR NOT s.is_simulated) AND s.shift_date BETWEEN $6::date AND $7::date)
+           WHERE u.org_id = $1 AND ${inScope('s.workplace_id', 's.employee_id')} AND ($5 OR NOT s.is_simulated) AND s.shift_date BETWEEN $6::date AND $7::date
+             AND ${ofType('s.employee_id', '$8', '$9')})
          SELECT workplace_id, COALESCE(ROUND(SUM(EXTRACT(EPOCH FROM (COALESCE(next_at, ended_at, now()) - at))) / 60), 0)::int AS minutes
          FROM t WHERE to_state IN ('TRACKING_INTERRUPTED', 'TRACKING_PERMISSION_REQUIRED') GROUP BY workplace_id`,
-        [...P, from, to],
+        [...P, from, to, ...E],
       )
     ).map((r) => [r.workplace_id, r.minutes]),
   );
 
   const totalMinutes = split.reduce((n, r) => n + r.total, 0);
   const overtimeMinutes = split.reduce((n, r) => n + r.overtime, 0);
-  const pendingMinutes = (await loadPendingHours(user, { from, to, workplaceId: wp, supervisorId: sup, employeeId: emp, includeSimulated: includeSim })).reduce((n, p) => n + p.minutes, 0);
+  const pendingMinutes = (await loadPendingHours(user, { from, to, workplaceId: wp, supervisorId: sup, employeeId: emp, includeSimulated: includeSim, ...employment })).reduce((n, p) => n + p.minutes, 0);
   const summary = { from: days[0] ?? from, to: trendTo, ...summarize(trend, split), pendingMinutes };
 
   // The equally long period just before, judged by exactly the same rules (opt-in: it doubles the work).
@@ -282,7 +292,7 @@ async function dashboardFor(user: AuthUser, query: z.infer<typeof dashboardQuery
     const pFrom = DateTime.fromISO(pTo).minus({ days: len - 1 }).toISODate()!;
     const pDates = isoDays(pFrom, pTo);
     const pDays: DayOutcome[] = (await rowsForDays(pDates)).map((rows, i) => dayOutcome(rows, pDates[i]!, today));
-    const pPending = (await loadPendingHours(user, { from: pFrom, to: pTo, workplaceId: wp, supervisorId: sup, employeeId: emp, includeSimulated: includeSim })).reduce((n, p) => n + p.minutes, 0);
+    const pPending = (await loadPendingHours(user, { from: pFrom, to: pTo, workplaceId: wp, supervisorId: sup, employeeId: emp, includeSimulated: includeSim, ...employment })).reduce((n, p) => n + p.minutes, 0);
     previous = { from: pFrom, to: pTo, ...summarize(pDays, splitRecords(await workFor(pFrom, pTo), settings.workforce, pFrom, pTo)), pendingMinutes: pPending };
   }
 
@@ -307,9 +317,9 @@ async function dashboardFor(user: AuthUser, query: z.infer<typeof dashboardQuery
             COALESCE(SUM(o.approved_minutes) FILTER (WHERE o.status = 'APPROVED'), 0)::int AS approved
      FROM overtime_entries o JOIN users u ON u.id = o.employee_id JOIN tracking_sessions s ON s.id = o.session_id
      WHERE u.org_id = $1 AND ${inScope('o.workplace_id', 'o.employee_id')} AND ($5 OR NOT o.is_simulated) AND ($6::uuid IS NULL OR o.employee_id = $6)
-       AND s.shift_date BETWEEN $7::date AND $8::date AND ${overtimeCounts()}
+       AND s.shift_date BETWEEN $7::date AND $8::date AND ${overtimeCounts()} AND ${ofType('o.employee_id', '$9', '$10')}
      GROUP BY 1`,
-    [...P, emp, from, to],
+    [...P, emp, from, to, ...E],
   );
   const otOf = (k: string) => {
     const r = otStatus.find((x) => x.status === k);
@@ -361,10 +371,10 @@ async function dashboardFor(user: AuthUser, query: z.infer<typeof dashboardQuery
   if (!user.sites) {
     const sups = await q(
       `SELECT u.id, u.full_name, ap.site_ids,
-              (SELECT count(*)::int FROM employee_profiles ep JOIN users e ON e.id = ep.user_id WHERE ep.supervisor_id = u.id AND e.is_active) AS reports
+              (SELECT count(*)::int FROM employee_profiles ep JOIN users e ON e.id = ep.user_id WHERE ep.supervisor_id = u.id AND e.is_active AND ${ofType('e.id', '$3', '$4')}) AS reports
        FROM users u JOIN administrator_profiles ap ON ap.user_id = u.id
        WHERE u.org_id = $1 AND u.role = 'ADMIN' AND u.is_active AND ap.access = 'SUPERVISOR' AND ($2::uuid IS NULL OR u.id = $2) ORDER BY u.full_name`,
-      [user.orgId, sup],
+      [user.orgId, sup, ...E],
     );
     supervisors = sups.map((s) => {
       const sites = byWorkspace.filter((w) => s.site_ids.includes(w.id));
@@ -388,22 +398,23 @@ async function dashboardFor(user: AuthUser, query: z.infer<typeof dashboardQuery
   const pendingCorrections = await one(
     `SELECT count(*)::int AS n FROM review_requests r JOIN users u ON u.id = r.employee_id
      WHERE r.status = 'OPEN' AND (r.kind IN ('MANUAL_REVIEW', 'DISPUTE', 'TECHNICAL_ISSUE') OR (r.kind = 'ADMIN_CORRECTION' AND $2::uuid[] IS NULL))
-       AND u.org_id = $1 AND ${inScope(employeeSite('u.id'), 'u.id')} AND ($5::uuid IS NULL OR r.employee_id = $5)`, // supervisors' corrections wait for an owner, as in Approvals
-    [...P.slice(0, 4), emp],
+       AND u.org_id = $1 AND ${inScope(employeeSite('u.id'), 'u.id')} AND ($5::uuid IS NULL OR r.employee_id = $5) AND ${ofType('r.employee_id', '$6', '$7')}`, // supervisors' corrections wait for an owner, as in Approvals
+    [...P.slice(0, 4), emp, ...E],
   );
   const overtimePending = await one(
     `SELECT count(*)::int AS n FROM overtime_entries o JOIN users u ON u.id = o.employee_id
      WHERE o.status = 'PENDING' AND o.ended_at IS NOT NULL AND u.org_id = $1 AND ${inScope('o.workplace_id', 'o.employee_id')} AND ($5 OR NOT o.is_simulated) AND ${overtimeCounts()}
-       AND ($6::uuid IS NULL OR o.employee_id = $6)`,
-    [...P, emp],
+       AND ($6::uuid IS NULL OR o.employee_id = $6) AND ${ofType('o.employee_id', '$7', '$8')}`,
+    [...P, emp, ...E],
   );
   const activity = await q(
     `SELECT n.id, n.type, n.severity, n.title, n.body, n.created_at, n.employee_id, u.full_name AS employee_name, w.name AS workplace_name, n.is_simulated
      FROM notifications n LEFT JOIN users u ON u.id = n.employee_id LEFT JOIN workplaces w ON w.id = n.workplace_id
      WHERE n.audience = 'ADMIN' AND n.org_id = $1 AND n.type = ANY($6::text[]) AND ${inScope(`COALESCE(n.workplace_id, ${employeeSite('n.employee_id')})`, 'n.employee_id')}
        AND ($5 OR NOT n.is_simulated) AND n.created_at < ${dayEndSql('$7', '$1')} AND ($8::uuid IS NULL OR n.employee_id = $8)
+       AND ${ofType('n.employee_id', '$9', '$10')}
      ORDER BY n.created_at DESC LIMIT 25`,
-    [...P, ACTIVITY_TYPES, to, emp],
+    [...P, ACTIVITY_TYPES, to, emp, ...E],
   );
   const name = (id: string) => records.find((r) => r.employee_id === id)?.full_name ?? open.find((s) => s.employee_id === id)?.full_name ?? '';
   const incompleteList = split.filter((r) => r.incomplete).map((r) => ({ employeeId: r.employee_id, name: r.full_name, date: r.shift_date, workplace: r.workplace_name }));

@@ -5,6 +5,7 @@ import { one, q } from '../../db/pool.js';
 import { dayEndSql, dayStartSql } from '../../lib/dates.js';
 import { isoDate, mount, paging, route } from '../../lib/http.js';
 import { siteFilter } from '../../lib/tenancy.js';
+import { employmentFilter, employmentParams, employmentQuery } from '../../lib/employment.js';
 
 export const geofenceEventsRouter = Router();
 mount(geofenceEventsRouter, '/api/v1/geofence-events', 'geofence-events', [
@@ -48,19 +49,21 @@ mount(absenceRouter, '/api/v1/absence-intervals', 'absence', [
       workplaceId: z.uuid().optional(),
       status: z.enum(['OPEN', 'RETURNED', 'SHIFT_ENDED']).optional(),
       prolongedOnly: z.enum(['true', 'false']).optional(),
+      /** In-house or contract staff; `agency`: contract staff of one agency (any case), as in the reports. */
+      ...employmentQuery,
       ...paging,
     }),
     handler: async ({ query, user }) => {
       const where = `a.employee_id IN (SELECT id FROM users WHERE org_id = $7) AND ${siteFilter('a.workplace_id', '$8', 'a.employee_id')}
            AND ($1::date IS NULL OR a.started_at >= ${dayStartSql('$1', '$7')}) AND ($2::date IS NULL OR a.started_at < ${dayEndSql('$2', '$7')})
            AND ($3::uuid IS NULL OR a.employee_id = $3) AND ($4::uuid IS NULL OR a.workplace_id = $4) AND ($5::text IS NULL OR a.status = $5)
-           AND ($6::boolean IS NOT TRUE OR a.prolonged_at IS NOT NULL)`;
-      const params = [query.from ?? null, query.to ?? null, query.employeeId ?? null, query.workplaceId ?? null, query.status ?? null, query.prolongedOnly === 'true', user.orgId, user.sites];
+           AND ($6::boolean IS NOT TRUE OR a.prolonged_at IS NOT NULL) AND ${employmentFilter('a.employee_id', '$9', '$10')}`;
+      const params = [query.from ?? null, query.to ?? null, query.employeeId ?? null, query.workplaceId ?? null, query.status ?? null, query.prolongedOnly === 'true', user.orgId, user.sites, ...employmentParams(query)];
       const items = await q(
-        `SELECT a.*, u.full_name, ep.employee_code, w.name AS workplace_name,
+        `SELECT a.*, u.full_name, ep.employee_code, ep.employment_type, ep.contractor_agency, w.name AS workplace_name,
                 ROUND(EXTRACT(EPOCH FROM (COALESCE(a.ended_at, now()) - a.started_at)) / 60)::int AS duration_minutes
          FROM absence_intervals a JOIN users u ON u.id = a.employee_id LEFT JOIN employee_profiles ep ON ep.user_id = u.id JOIN workplaces w ON w.id = a.workplace_id
-         WHERE ${where} ORDER BY a.started_at DESC LIMIT $9 OFFSET $10`,
+         WHERE ${where} ORDER BY a.started_at DESC LIMIT $11 OFFSET $12`,
         [...params, query.limit, query.offset],
       );
       const total = await one(`SELECT count(*)::int AS n FROM absence_intervals a WHERE ${where}`, params);

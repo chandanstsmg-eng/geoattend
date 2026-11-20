@@ -29,7 +29,7 @@ mount(meRouter, '/api/v1/me', 'me', [
       const settings = await getSettings(user.orgId);
       const { workplace: home, shifts } = await employeeAssignment(user.id);
       const profile = await one(
-        `SELECT ep.employee_code, ep.department, ep.designation, su.id AS supervisor_id, su.full_name AS supervisor_name, sp.phone AS supervisor_phone
+        `SELECT ep.employee_code, ep.department, ep.designation, ep.employment_type, ep.contractor_agency, su.id AS supervisor_id, su.full_name AS supervisor_name, sp.phone AS supervisor_phone
          FROM employee_profiles ep LEFT JOIN users su ON su.id = ep.supervisor_id AND su.is_active LEFT JOIN administrator_profiles sp ON sp.user_id = su.id
          WHERE ep.user_id = $1`,
         [user.id],
@@ -77,7 +77,7 @@ mount(meRouter, '/api/v1/me', 'me', [
         .sort((a, b) => a.next!.startsAt.getTime() - b.next!.startsAt.getTime())[0]?.sh;
       const workplace = live ? siteOf(live) : home;
       return {
-        employee: { id: user.id, fullName: user.fullName, email: user.email, isDemo: user.isDemo, ...(profile ? { employeeCode: profile.employee_code, department: profile.department, designation: profile.designation } : {}) },
+        employee: { id: user.id, fullName: user.fullName, email: user.email, isDemo: user.isDemo, ...(profile ? { employeeCode: profile.employee_code, department: profile.department, designation: profile.designation, employmentType: profile.employment_type, contractorAgency: profile.contractor_agency } : {}) },
         supervisor: profile?.supervisor_id ? { id: profile.supervisor_id, fullName: profile.supervisor_name, phone: profile.supervisor_phone ?? null } : null,
         workplace: workplace && {
           id: workplace.id,

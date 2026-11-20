@@ -6,8 +6,9 @@ import { Download, ImageOff, Plus } from 'lucide-react';
 import { get, post, qs, errorMessage } from '@/lib/api';
 import { businessInstant, localDateTime, daysAgoISO, fmtClock, fmtDate, fmtDateTime, metres, minutes, todayISO } from '@/lib/format';
 import { rowKeys, LinkButton, Badge, Button, Callout, Card, Drawer, EmptyState, Field, InlineError, Input, KeyValue, Modal, PageHeader, Pagination, QueryState, rowLink, Select, SimBadge, Spinner, Table, Tabs, Td, Textarea, Th, Toolbar } from '@/components/ui';
-import { FACE_RESULT, VerificationBadge } from '@/components/state-badge';
-import { EmployeeSelect, WorkplaceSelect, useEmployees } from '@/components/filters';
+import { EmploymentBadge, FACE_RESULT, VerificationBadge } from '@/components/state-badge';
+import { AgencySelect, EmployeeSelect, EmploymentTypeSelect, WorkplaceSelect, useEmployees } from '@/components/filters';
+import { employmentQs } from '@/lib/employment';
 import { useMe } from '@/lib/me';
 import { Kpi, StatStrip, StatStripSkeleton } from '@/components/charts';
 import { SchematicMap } from '@/components/maps/schematic';
@@ -135,15 +136,17 @@ function Attendance() {
 
 /** Filters can be preset from links elsewhere (overview row menu, "late today"). */
 function Records({ employeeId, late, record }: { employeeId: string; late: string; record: string | null }) {
-  const [f, setF] = useState({ from: daysAgoISO(7), to: todayISO(), workplaceId: '', employeeId, status: '', late: late === 'true' || late === 'false' ? late : '' });
+  const [f, setF] = useState({ from: daysAgoISO(7), to: todayISO(), workplaceId: '', employeeId, status: '', late: late === 'true' || late === 'false' ? late : '', employmentType: '', agency: '' });
   const [offset, setOffset] = useState(0);
   const [selected, setSelected] = useState<string | null>(record);
   const { isOwner } = useMe();
   const limit = 50;
-  const list = useQuery({ queryKey: ['attendance', f, offset], queryFn: () => get(`/attendance${qs({ ...f, limit, offset })}`) });
+  // In-house or contract staff (and one agency of the contract staff) narrow the list, the summary and the CSV alike.
+  const staff = employmentQs(f.employmentType, f.agency);
+  const list = useQuery({ queryKey: ['attendance', f, offset], queryFn: () => get(`/attendance${qs({ ...f, employmentType: undefined, agency: undefined, ...staff, limit, offset })}`) });
   const set = (k: keyof typeof f) => (v: string) => {
     setOffset(0);
-    setF({ ...f, [k]: v });
+    setF({ ...f, [k]: v, ...(k === 'employmentType' && v === 'IN_HOUSE' ? { agency: '' } : {}) });
   };
 
   // One audited request per page for the thumbnails (signed links that expire shortly).
@@ -195,9 +198,11 @@ function Records({ employeeId, late, record }: { employeeId: string; late: strin
           <option value="true">Late only</option>
           <option value="false">On time only</option>
         </Select>
+        <EmploymentTypeSelect value={f.employmentType} onChange={set('employmentType')} />
+        {f.employmentType !== 'IN_HOUSE' && <AgencySelect value={f.agency} onChange={set('agency')} />}
         {/* The detailed export is owner-only on the server. */}
         {isOwner && (
-          <LinkButton className="sm:ml-auto" href={`/api/v1/reports/attendance.csv${qs({ from: f.from, to: f.to, workplaceId: f.workplaceId, employeeId: f.employeeId, includeSimulated: 'true' })}`} title="Every status in this date range, for the workplace and employee chosen. The other filters do not apply to the file. Simulated records are included and marked SIMULATED." size="sm" variant="ghost"><Download className="h-4 w-4" aria-hidden /> CSV, all statuses</LinkButton>
+          <LinkButton href={`/api/v1/reports/attendance.csv${qs({ from: f.from, to: f.to, workplaceId: f.workplaceId, employeeId: f.employeeId, includeSimulated: 'true', ...staff })}`} title="Every status in this date range, for the workplace, employee and staff chosen. The status and late filters do not apply to the file. Simulated records are included and marked SIMULATED." size="sm" variant="ghost" className="sm:ml-auto"><Download className="h-4 w-4" aria-hidden /> CSV, all statuses</LinkButton>
         )}
       </Toolbar>
       <QueryState query={list} isEmpty={(d: any) => d.items.length === 0} empty={<EmptyState title="No attendance records in this range">Widen the dates or clear a filter.</EmptyState>}>
@@ -231,9 +236,10 @@ function Records({ employeeId, late, record }: { employeeId: string; late: strin
                             <span className="flex flex-wrap items-center gap-1.5">
                               <span className="font-medium text-gray-900">{r.full_name}</span>
                               <span className="text-xs text-gray-500">{r.employee_code}</span>
+                              {r.employment_type === 'CONTRACT' && <EmploymentBadge type={r.employment_type} />}
                               {r.is_simulated && <SimBadge />}
                             </span>
-                            <div className="text-xs text-gray-500">{r.workplace_name} · {r.shift_name}</div>
+                            <div className="text-xs text-gray-500">{r.workplace_name} · {r.shift_name}{r.contractor_agency ? ` · ${r.contractor_agency}` : ''}</div>
                           </div>
                         </div>
                       </Td>

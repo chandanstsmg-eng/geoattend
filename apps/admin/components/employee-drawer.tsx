@@ -4,8 +4,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { get, patch, post, put, del, qs, errorMessage } from '@/lib/api';
 import { ago, fmtDate, fmtDateTime, fmtTime, metres, todayISO, businessInstant } from '@/lib/format';
 import { Badge, Button, Card, ConfirmButton, Drawer, Field, InlineError, Input, KeyValue, Modal, QueryState, Select, SimBadge, Table, Tabs, Td, Th, Textarea, EmptyState } from './ui';
-import { StateBadge, VerificationBadge } from './state-badge';
-import { useSupervisors, useWorkplaces } from './filters';
+import { EmploymentBadge, StateBadge, VerificationBadge } from './state-badge';
+import { AgencyDatalist, useSupervisors, useWorkplaces } from './filters';
+import { EMPLOYMENT_OPTIONS, employmentBody, employmentLabel } from '@/lib/employment';
 import { SessionTimeline } from './session-timeline';
 import { RosterEntryForm } from './roster-form';
 import { PayForm } from './pay-form';
@@ -38,6 +39,7 @@ function EmployeeDetail({ id }: { id: string }) {
           <div className="mb-4 flex flex-wrap items-center gap-2">
             <h3 className="text-lg font-semibold text-gray-900">{e.full_name}</h3>
             <Badge tone="navy">{e.employee_code}</Badge>
+            <EmploymentBadge type={e.employment_type} />
             {!e.is_active && <Badge tone="red">Deactivated</Badge>}
             {e.is_demo && <Badge tone="purple">Demo employee</Badge>}
             {e.open_session && <StateBadge state={e.open_session.state} />}
@@ -110,14 +112,14 @@ function ProfileTab({ e, onChanged }: { e: any; onChanged: () => void }) {
   const { me } = useMe();
   const wps = useWorkplaces();
   const sups = useSupervisors();
-  const [form, setForm] = useState({ fullName: e.full_name, email: e.email, employeeCode: e.employee_code, phone: e.phone ?? '', department: e.department ?? '', designation: e.designation ?? '', joinedOn: e.joined_on ?? '', leftOn: e.left_on ?? '' });
+  const [form, setForm] = useState({ fullName: e.full_name, email: e.email, employeeCode: e.employee_code, phone: e.phone ?? '', department: e.department ?? '', designation: e.designation ?? '', joinedOn: e.joined_on ?? '', leftOn: e.left_on ?? '', employmentType: e.employment_type ?? 'IN_HOUSE', contractorAgency: e.contractor_agency ?? '' });
   const assignSup = useMutation({ meta: { success: 'Supervisor changed', toastError: true }, mutationFn: (supervisorId: string | null) => put(`/employees/${e.id}/supervisor`, { supervisorId }), onSuccess: onChanged });
   const [reasonFor, setReasonFor] = useState<null | 'deactivate'>(null);
   const [reason, setReason] = useState('');
   const [tempPw, setTempPw] = useState<string | null>(null);
 
   const update = useMutation({ meta: { success: 'Employee saved' },
-    mutationFn: () => patch(`/employees/${e.id}`, { ...form, phone: form.phone || null, department: form.department || null, designation: form.designation || null, joinedOn: form.joinedOn || null, leftOn: form.leftOn || null }),
+    mutationFn: () => patch(`/employees/${e.id}`, { ...form, phone: form.phone || null, department: form.department || null, designation: form.designation || null, joinedOn: form.joinedOn || null, leftOn: form.leftOn || null, ...employmentBody(form.employmentType, form.contractorAgency) }),
     onSuccess: onChanged,
   });
   const assignWp = useMutation({ meta: { success: 'Workplace changed', toastError: true }, mutationFn: (workplaceId: string | null) => put(`/employees/${e.id}/workplace`, { workplaceId }), onSuccess: onChanged });
@@ -127,7 +129,7 @@ function ProfileTab({ e, onChanged }: { e: any; onChanged: () => void }) {
   const [invitation, setInvitation] = useState<Invitation | null>(null);
   const reinvite = useMutation({ mutationFn: () => post(`/employees/${e.id}/invitation`), onSuccess: (r: any) => setInvitation(r.invitation) });
 
-  const set = (k: keyof typeof form) => (ev: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: ev.target.value });
+  const set = (k: keyof typeof form) => (ev: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setForm({ ...form, [k]: ev.target.value });
 
   return (
     <div className="space-y-5">
@@ -147,6 +149,17 @@ function ProfileTab({ e, onChanged }: { e: any; onChanged: () => void }) {
           <Field label="Designation"><Input value={form.designation} onChange={set('designation')} /></Field>
           <Field label="Joining date"><Input type="date" value={form.joinedOn} onChange={set('joinedOn')} /></Field>
           <Field label="Last working day"><Input type="date" value={form.leftOn} onChange={set('leftOn')} /></Field>
+          <Field label="Employment type" hint={form.employmentType === 'IN_HOUSE' && e.contractor_agency ? `Saving as in-house removes the agency (${e.contractor_agency}).` : undefined}>
+            <Select value={form.employmentType} onChange={set('employmentType')}>
+              {EMPLOYMENT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </Select>
+          </Field>
+          {form.employmentType === 'CONTRACT' && (
+            <Field label="Contractor / agency" hint="Optional. Pick an existing one so reports group them together.">
+              <Input list={`agencies-${e.id}`} value={form.contractorAgency} onChange={set('contractorAgency')} maxLength={200} autoComplete="off" />
+              <AgencyDatalist id={`agencies-${e.id}`} />
+            </Field>
+          )}
           <div className="sm:col-span-2 flex items-center gap-2">
             <Button type="submit" variant="primary" loading={update.isPending}>Save profile</Button>
             {update.isSuccess && <span className="text-xs text-teal-700">Saved</span>}
@@ -233,6 +246,8 @@ function SupervisorProfile({ e, onChanged }: { e: any; onChanged: () => void }) 
             ['Phone', e.phone ?? '—'],
             ['Department', e.department ?? '—'],
             ['Designation', e.designation ?? '—'],
+            ['Employment type', employmentLabel(e.employment_type)],
+            ...(e.employment_type === 'CONTRACT' ? [['Contractor / agency', e.contractor_agency ?? '—'] as [string, string]] : []),
             ['Workplace', e.workplace_name ?? '—'],
             ['Supervisor', e.supervisor_name ?? '—'],
           ]}

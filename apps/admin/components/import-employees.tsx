@@ -5,61 +5,10 @@ import { Download, Upload } from 'lucide-react';
 import { get, post } from '@/lib/api';
 import { Badge, Button, Field, InlineError, Modal, Select, Textarea } from '@/components/ui';
 import { useWorkplaces } from '@/components/filters';
+// Reading the rows (columns, aliases, In-house / Contract) lives in lib/employee-import.ts, tested there.
+import { IMPORT_TEMPLATE as TEMPLATE, toImportRows } from '@/lib/employee-import';
 
-type Row = { fullName: string; email: string; employeeCode: string; phone?: string; department?: string; designation?: string };
 type Result = { row: number; ok: boolean; id?: string; fullName?: string; email: string; employeeCode?: string; temporaryPassword?: string; error?: string };
-
-const TEMPLATE = 'Full name,Email,Employee ID,Phone,Department,Designation\nRavi Kumar,ravi@example.com,EMP-101,9800000001,Stores,Helper\n';
-
-/** Minimal CSV reader: commas, quoted fields, doubled quotes, CRLF. */
-export function parseCsv(text: string): string[][] {
-  const out: string[][] = [];
-  let row: string[] = [];
-  let cell = '';
-  let quoted = false;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (quoted) {
-      if (ch === '"' && text[i + 1] === '"') (cell += '"'), i++;
-      else if (ch === '"') quoted = false;
-      else cell += ch;
-    } else if (ch === '"') quoted = true;
-    else if (ch === ',' || ch === '\t') (row.push(cell), (cell = ''));
-    else if (ch === '\n' || ch === '\r') {
-      if (ch === '\r' && text[i + 1] === '\n') i++;
-      row.push(cell);
-      if (row.some((c) => c.trim())) out.push(row);
-      row = [];
-      cell = '';
-    } else cell += ch;
-  }
-  row.push(cell);
-  if (row.some((c) => c.trim())) out.push(row);
-  return out;
-}
-
-// Header names people actually use, mapped to API fields.
-const HEADERS: Record<string, keyof Row> = {
-  'full name': 'fullName', name: 'fullName', 'employee name': 'fullName',
-  email: 'email', 'e-mail': 'email', 'email address': 'email',
-  'employee id': 'employeeCode', 'employee code': 'employeeCode', code: 'employeeCode', id: 'employeeCode', 'emp id': 'employeeCode',
-  phone: 'phone', mobile: 'phone', 'phone number': 'phone', 'mobile number': 'phone',
-  department: 'department', dept: 'department',
-  designation: 'designation', role: 'designation', title: 'designation',
-};
-
-function toRows(text: string): { rows: Row[]; missing: string[] } {
-  const [head, ...body] = parseCsv(text.trim());
-  if (!head) return { rows: [], missing: [] };
-  const cols = head.map((h) => HEADERS[h.trim().toLowerCase()]);
-  const missing = (['fullName', 'email', 'employeeCode'] as const).filter((k) => !cols.includes(k)).map((k) => ({ fullName: 'Full name', email: 'Email', employeeCode: 'Employee ID' })[k]);
-  const rows = body.map((cells) => {
-    const r: any = {};
-    cols.forEach((k, i) => k && (r[k] = (cells[i] ?? '').trim()));
-    return r as Row;
-  });
-  return { rows, missing };
-}
 
 function download(name: string, csv: string) {
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
@@ -81,7 +30,8 @@ export function ImportEmployees({ open, onClose }: { open: boolean; onClose: () 
   const [shiftId, setShiftId] = useState('');
   const [results, setResults] = useState<{ created: number; failed: number; results: Result[] } | null>(null);
   const shifts = useQuery({ queryKey: ['shifts', workplaceId], queryFn: () => get<any[]>(`/shifts?workplaceId=${workplaceId}`), enabled: !!workplaceId });
-  const parsed = useMemo(() => toRows(text), [text]);
+  const parsed = useMemo(() => toImportRows(text), [text]);
+  const contract = parsed.rows.filter((r) => r.employmentType === 'CONTRACT').length;
 
   const run = useMutation({
     mutationFn: () => post('/employees/import', { rows: parsed.rows, workplaceId: workplaceId || undefined, shiftId: shiftId || undefined }),
@@ -150,7 +100,7 @@ export function ImportEmployees({ open, onClose }: { open: boolean; onClose: () 
             </label>
             <button type="button" className="text-primary-700 underline" onClick={() => download('employees-template.csv', TEMPLATE)}>Download template</button>
           </div>
-          <Field label="Rows" hint="First line must be the column names: Full name, Email, Employee ID (required), Phone, Department, Designation.">
+          <Field label="Rows" hint="First line must be the column names: Full name, Email, Employee ID (required), Phone, Department, Designation, Employment type (In-house or Contract; blank = In-house), Agency (contract staff only).">
             <Textarea rows={7} value={text} onChange={(e) => setText(e.target.value)} placeholder={TEMPLATE} className="font-mono text-xs" />
           </Field>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -171,15 +121,23 @@ export function ImportEmployees({ open, onClose }: { open: boolean; onClose: () 
             <p className="text-sm text-gray-700">
               {parsed.missing.length ? (
                 <span className="text-red-700">Missing column{parsed.missing.length > 1 ? 's' : ''}: {parsed.missing.join(', ')}</span>
+              ) : parsed.problems.length ? (
+                <span role="alert" className="block text-red-700">
+                  Fix {parsed.problems.length === 1 ? 'this row' : `these ${parsed.problems.length} rows`} first:
+                  <span className="mt-1 block max-h-32 overflow-y-auto text-xs">
+                    {parsed.problems.slice(0, 20).map((p) => <span key={p.row} className="block">Row {p.row}: {p.message}</span>)}
+                    {parsed.problems.length > 20 && <span className="block">…and {parsed.problems.length - 20} more</span>}
+                  </span>
+                </span>
               ) : (
-                <>Ready to import <strong>{parsed.rows.length}</strong> employee{parsed.rows.length === 1 ? '' : 's'}{parsed.rows.length > 500 ? ' — at most 500 at a time' : ''}.</>
+                <>Ready to import <strong>{parsed.rows.length}</strong> employee{parsed.rows.length === 1 ? '' : 's'}{contract ? ` (${contract} contract)` : ''}{parsed.rows.length > 500 ? ' — at most 500 at a time' : ''}.</>
               )}
             </p>
           )}
           <InlineError error={run.error} />
           <div className="flex justify-end gap-2">
             <Button type="button" onClick={close}>Cancel</Button>
-            <Button type="submit" variant="primary" loading={run.isPending} disabled={!parsed.rows.length || parsed.missing.length > 0 || parsed.rows.length > 500}>
+            <Button type="submit" variant="primary" loading={run.isPending} disabled={!parsed.rows.length || parsed.missing.length > 0 || parsed.problems.length > 0 || parsed.rows.length > 500}>
               Import
             </Button>
           </div>
