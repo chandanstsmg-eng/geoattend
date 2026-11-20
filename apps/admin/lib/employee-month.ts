@@ -2,7 +2,7 @@
  * The employee monthly statement (GET /reports/employee-month/:id): its shape, and how each day's
  * status is shown. Every status has a text label, so colour is never the only signal.
  */
-export type DayStatus = 'PRESENT' | 'ABSENT' | 'LEAVE' | 'HALF_DAY_LEAVE' | 'HOLIDAY' | 'WEEK_OFF' | 'PENDING_VERIFICATION' | 'UPCOMING' | 'NOT_RECORDED';
+export type DayStatus = 'PRESENT' | 'ABSENT' | 'LEAVE' | 'HALF_DAY_LEAVE' | 'HOLIDAY' | 'WEEK_OFF' | 'PENDING_VERIFICATION' | 'UPCOMING' | 'NOT_RECORDED' | 'NOT_EMPLOYED';
 
 export type StatementDay = {
   date: string;
@@ -31,7 +31,7 @@ export type Statement = {
   employee: {
     id: string;
     fullName: string;
-    employeeCode: string;
+    employeeCode: string | null;
     department: string | null;
     designation: string | null;
     workplace: { id: string; name: string } | null;
@@ -70,6 +70,7 @@ export const STATUS_META: Record<DayStatus, { tone: StatusTone; label: string }>
   PENDING_VERIFICATION: { tone: 'amber', label: 'Pending verification' },
   UPCOMING: { tone: 'gray', label: 'Upcoming' },
   NOT_RECORDED: { tone: 'navy', label: 'Not recorded yet' },
+  NOT_EMPLOYED: { tone: 'gray', label: 'Not employed' },
 };
 
 export function statusMeta(d: Pick<StatementDay, 'status' | 'statusText'>): { tone: StatusTone; label: string } {

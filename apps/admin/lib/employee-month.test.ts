@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { hm, hoursDecimal, isMonth, shiftMonth, STATUS_META, statusMeta, type DayStatus } from './employee-month.ts';
 
 test('every day status has a text label and a tone, so colour is never the only signal', () => {
-  const all: DayStatus[] = ['PRESENT', 'ABSENT', 'LEAVE', 'HALF_DAY_LEAVE', 'HOLIDAY', 'WEEK_OFF', 'PENDING_VERIFICATION', 'UPCOMING', 'NOT_RECORDED'];
+  const all: DayStatus[] = ['PRESENT', 'ABSENT', 'LEAVE', 'HALF_DAY_LEAVE', 'HOLIDAY', 'WEEK_OFF', 'PENDING_VERIFICATION', 'UPCOMING', 'NOT_RECORDED', 'NOT_EMPLOYED'];
   for (const s of all) {
     assert.ok(STATUS_META[s].label.length > 0, s);
     assert.ok(STATUS_META[s].tone, s);

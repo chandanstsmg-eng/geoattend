@@ -4,7 +4,7 @@
  */
 import type { Tone } from './theme';
 
-export type MonthDayStatus = 'PRESENT' | 'ABSENT' | 'LEAVE' | 'HALF_DAY_LEAVE' | 'HOLIDAY' | 'WEEK_OFF' | 'PENDING_VERIFICATION' | 'UPCOMING' | 'NOT_RECORDED';
+export type MonthDayStatus = 'PRESENT' | 'ABSENT' | 'LEAVE' | 'HALF_DAY_LEAVE' | 'HOLIDAY' | 'WEEK_OFF' | 'PENDING_VERIFICATION' | 'UPCOMING' | 'NOT_RECORDED' | 'NOT_EMPLOYED';
 
 export interface MonthStatementDay {
   date: string;
@@ -30,7 +30,7 @@ export interface MonthStatement {
   from: string;
   to: string;
   countedUntil: string | null;
-  employee: { id: string; fullName: string; employeeCode: string; department: string | null; designation: string | null; workplace: { id: string; name: string } | null; supervisor: { id: string; fullName: string } | null };
+  employee: { id: string; fullName: string; employeeCode: string | null; department: string | null; designation: string | null; workplace: { id: string; name: string } | null; supervisor: { id: string; fullName: string } | null };
   days: MonthStatementDay[];
   totals: {
     scheduled: number;
@@ -61,6 +61,7 @@ const META: Record<MonthDayStatus, { label: string; tone: Tone }> = {
   PENDING_VERIFICATION: { label: 'Waiting for manager check', tone: 'warning' },
   UPCOMING: { label: 'Upcoming', tone: 'neutral' },
   NOT_RECORDED: { label: 'Not recorded yet', tone: 'neutral' },
+  NOT_EMPLOYED: { label: 'Not employed', tone: 'neutral' },
 };
 
 /** The server's wording first ("Leave (Sick)", "Holiday (Diwali)"); a pending day always says it is waiting. */
@@ -71,7 +72,7 @@ export function dayStatus(d: Pick<MonthStatementDay, 'status' | 'statusText'>): 
 }
 
 /** Days the employee is not expected to look at closely (no work was due). */
-export const isQuietDay = (s: MonthDayStatus) => s === 'WEEK_OFF' || s === 'UPCOMING';
+export const isQuietDay = (s: MonthDayStatus) => s === 'WEEK_OFF' || s === 'UPCOMING' || s === 'NOT_EMPLOYED';
 
 /** Minutes as "8 h 55 min" / "45 min"; zero or none as an em dash. */
 export function hoursText(m: number | null | undefined): string {

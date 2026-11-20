@@ -14,7 +14,7 @@ import { dayStatus, hoursText, isQuietDay, shiftMonth, statementFileName, type M
 import { colors, font, space, TOUCH } from '../../lib/theme';
 
 /** Saves the PDF in the app's cache and hands it to the phone's viewer (which can share or save it). */
-async function openPdf(month: string, code: string | undefined) {
+async function openPdf(month: string, code: string | null | undefined) {
   const { bytes, filename } = await apiFile(`/me/month-statement?month=${month}&format=pdf`);
   const file = new File(Paths.cache, filename && /\.pdf$/i.test(filename) ? filename.replace(/[^A-Za-z0-9._-]/g, '_') : statementFileName(month, code));
   file.create({ overwrite: true });
@@ -98,7 +98,7 @@ export default function MonthStatementScreen() {
     <Screen onRefresh={() => void q.refetch()} refreshing={q.isFetching}>
       {picker}
       <Card>
-        <Muted>{d.employee.fullName} · {d.employee.employeeCode}{d.employee.workplace ? ` · ${d.employee.workplace.name}` : ''}</Muted>
+        <Muted>{d.employee.fullName}{d.employee.employeeCode ? ` · ${d.employee.employeeCode}` : ''}{d.employee.workplace ? ` · ${d.employee.workplace.name}` : ''}</Muted>
         <View style={st.grid}>
           {[
             ['Present', t.present],

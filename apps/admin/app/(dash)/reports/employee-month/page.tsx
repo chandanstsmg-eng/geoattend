@@ -52,7 +52,7 @@ function EmployeeMonth() {
     enabled: !!employeeId && isMonth(month),
     placeholderData: (p, prev) => (prev?.queryKey[2] === employeeId ? p : undefined),
   });
-  const code = q.data?.employee.employeeCode ?? 'employee';
+  const code = q.data?.employee.employeeCode || 'employee';
 
   return (
     <>
@@ -112,7 +112,7 @@ function StatementView({ d }: { d: Statement }) {
       <Card>
         <div className="mb-4 flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <h2 className="text-lg font-semibold text-navy-900">{e.fullName}</h2>
-          <Badge tone="navy">{e.employeeCode}</Badge>
+          {e.employeeCode && <Badge tone="navy">{e.employeeCode}</Badge>}
           <span className="text-sm text-gray-500">{monthLabel(d.month)} · {fmtDate(d.from)} – {fmtDate(d.to)}</span>
         </div>
         <KeyValue
@@ -188,7 +188,7 @@ function StatementView({ d }: { d: Statement }) {
 
 function DayRow({ x }: { x: StatementDay }) {
   const s = statusMeta(x);
-  const quiet = x.status === 'WEEK_OFF' || x.status === 'UPCOMING';
+  const quiet = x.status === 'WEEK_OFF' || x.status === 'UPCOMING' || x.status === 'NOT_EMPLOYED';
   return (
     <tr className={cx(quiet && 'text-gray-500', x.status === 'PENDING_VERIFICATION' && 'bg-amber-50/50')}>
       <Td className="whitespace-nowrap">
