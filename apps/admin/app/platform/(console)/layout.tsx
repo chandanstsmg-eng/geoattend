@@ -7,6 +7,7 @@ import { LogOut } from 'lucide-react';
 import { ApiError, pget, ppost, type PlatformAdmin } from '@/lib/platform-api';
 import { Button, Card, cx, ErrorState, Field, InlineError, Input, Spinner } from '@/components/ui';
 import { Lockup } from '@/components/brand';
+import { TwoFactorEnrol } from '@/components/platform-two-factor';
 
 const NAV = [
   { href: '/platform', label: 'Overview' },
@@ -14,6 +15,7 @@ const NAV = [
   { href: '/platform/editions', label: 'Editions' },
   { href: '/platform/settings', label: 'Settings' },
   { href: '/platform/audit', label: 'Audit log' },
+  { href: '/platform/account', label: 'Account' },
 ];
 const active = (href: string, path: string) => (href === '/platform' ? path === '/platform' : path === href || path.startsWith(`${href}/`));
 
@@ -41,6 +43,18 @@ function ChangePassword() {
   );
 }
 
+/** The platform requires two-step sign-in and this administrator has none yet: nothing else works until it is set up. */
+function RequiredTwoFactor({ admin, onSignOut }: { admin: PlatformAdmin; onSignOut: () => void }) {
+  const qc = useQueryClient();
+  return (
+    <div className="mx-auto my-10 max-w-lg px-4 sm:mt-20">
+      <Card title="Set up two-step sign-in" description="GeoAttend requires every platform administrator to sign in with a code from an authenticator app as well as the password." actions={<Button size="sm" onClick={onSignOut}>Sign out</Button>}>
+        <TwoFactorEnrol email={admin.email} onFinished={() => qc.invalidateQueries({ queryKey: ['platform'] })} />
+      </Card>
+    </div>
+  );
+}
+
 export default function PlatformLayout({ children }: { children: ReactNode }) {
   const path = usePathname();
   const router = useRouter();
@@ -59,6 +73,7 @@ export default function PlatformLayout({ children }: { children: ReactNode }) {
     await ppost('/auth/logout').catch(() => undefined);
     router.replace('/platform/login');
   }
+  if (me.data.admin.twoFactor?.setupRequired) return <RequiredTwoFactor admin={me.data.admin} onSignOut={signOut} />;
 
   return (
     <div className="min-h-dvh bg-gray-50">

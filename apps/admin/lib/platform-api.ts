@@ -4,6 +4,7 @@
  * to the platform sign-in, never to a company's. Paths are relative to /api/v1/platform.
  */
 import { ApiError, REQUEST_TIMEOUT_MS, failureMessage } from './api';
+import { platformRefusal } from './platform-status';
 
 export { ApiError, errorMessage, qs } from './api';
 
@@ -55,7 +56,10 @@ export async function papi<T = any>(path: string, opts: { method?: Method; body?
   }
   if (res.status === 204) return undefined as T;
   const json = await res.json().catch(() => null);
-  if (!res.ok) throw new ApiError(res.status, json?.error?.code ?? 'HTTP_' + res.status, failureMessage({ status: res.status, apiMessage: json?.error?.message }), json?.error?.details);
+  if (!res.ok) {
+    const code = json?.error?.code ?? 'HTTP_' + res.status;
+    throw new ApiError(res.status, code, platformRefusal(res.status, code, failureMessage({ status: res.status, apiMessage: json?.error?.message })), json?.error?.details);
+  }
   return json as T;
 }
 
@@ -76,6 +80,29 @@ export interface PlatformAdmin {
   fullName: string;
   mustChangePassword: boolean;
   lastLoginAt: string | null;
+  /** Absent on an API without two-step sign-in. */
+  twoFactor?: { enabled: boolean; enabledAt: string | null; recoveryCodesLeft: number; required: boolean; setupRequired: boolean };
+}
+
+/** POST /auth/login: a session, or (second factor on) a ticket for /auth/login/verify. */
+export type LoginResult = { admin: PlatformAdmin; csrfToken: string; twoFactorRequired?: undefined } | { twoFactorRequired: true; challenge: string; expiresInSeconds: number };
+export interface TwoFactorSetup {
+  secret: string;
+  otpauthUrl: string;
+  qrSvg: string;
+}
+
+/** GET /companies/:id usage: counts and timestamps only. */
+export interface CompanyUsage {
+  employees: number;
+  supervisors: number;
+  owners: number;
+  workplaces: number;
+  inactiveEmployees: number;
+  lastSignInAt: string | null;
+  lastShiftStartedAt: string | null;
+  lastPhoneSeenAt: string | null;
+  lastActivityAt: string | null;
 }
 
 export interface Company {
@@ -114,6 +141,8 @@ export interface PlatformSettings {
   signup: { enabled: boolean; editionCode: string; trialDays: number };
   subscriptions: { graceDays: number; warningDays: number };
   support: { email: string | null; phone: string | null };
+  /** Absent on an API without two-step sign-in. */
+  security?: { requireTwoFactor: boolean };
 }
 
 export const REGISTRATION_FIELDS: Array<{ key: string; label: string; type?: string }> = [

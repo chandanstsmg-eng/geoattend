@@ -1,16 +1,60 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { pget, pput, type Edition, type PlatformSettings } from '@/lib/platform-api';
-import { Button, Card, Field, InlineError, Input, PageHeader, QueryState, Select } from '@/components/ui';
+import Link from 'next/link';
+import { pget, pput, type Edition, type PlatformAdmin, type PlatformSettings } from '@/lib/platform-api';
+import { Button, Callout, Card, Field, InlineError, Input, PageHeader, QueryState, Select } from '@/components/ui';
 
 export default function PlatformSettingsPage() {
   const q = useQuery({ queryKey: ['platform', 'settings'], queryFn: () => pget<PlatformSettings>('/settings') });
   return (
     <>
       <PageHeader title="Platform settings" description="Rules that apply to every company." />
-      <QueryState query={q}>{(s) => <SettingsForm settings={s} />}</QueryState>
+      <QueryState query={q}>
+        {(s) => (
+          <div className="grid max-w-3xl gap-5">
+            {s.security && <SecurityCard settings={s} />}
+            <SettingsForm settings={s} />
+          </div>
+        )}
+      </QueryState>
     </>
+  );
+}
+
+/** Saved on its own: switching it on is refused until your own two-step sign-in is set up. */
+function SecurityCard({ settings }: { settings: PlatformSettings }) {
+  const qc = useQueryClient();
+  const me = useQuery({ queryKey: ['platform', 'me'], queryFn: () => pget<{ admin: PlatformAdmin }>('/auth/me') });
+  const current = !!settings.security?.requireTwoFactor;
+  const [on, setOn] = useState(current);
+  useEffect(() => setOn(current), [current]);
+  const mine = me.data?.admin.twoFactor?.enabled;
+  const save = useMutation({
+    meta: { success: on ? 'Two-step sign-in is now required for every platform administrator' : 'Two-step sign-in is no longer required' },
+    mutationFn: () => pput<PlatformSettings>('/settings', { security: { requireTwoFactor: on } }),
+    onSuccess: (s) => {
+      qc.setQueryData(['platform', 'settings'], s);
+      qc.invalidateQueries({ queryKey: ['platform', 'me'] });
+    },
+  });
+  return (
+    <Card title="Security" description="Applies to every GeoAttend platform administrator.">
+      <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+        <label className="flex items-start gap-3 text-sm">
+          <input type="checkbox" className="mt-0.5 h-4 w-4" checked={on} onChange={(e) => setOn(e.target.checked)} />
+          <span>
+            <span className="font-medium text-gray-900">Require two-step sign-in for all platform administrators</span>
+            <span className="block text-gray-500">Anyone without an authenticator app set up must set one up at their next visit before they can use the console.</span>
+          </span>
+        </label>
+        {on && !current && mine === false && (
+          <Callout tone="warning">Set up two-step sign-in for your own account first (<Link href="/platform/account" className="underline">Account</Link>), then require it for everyone.</Callout>
+        )}
+        <InlineError error={save.error} />
+        <div className="flex justify-end"><Button type="submit" variant="primary" loading={save.isPending} disabled={on === current}>Save security</Button></div>
+      </form>
+    </Card>
   );
 }
 
@@ -39,7 +83,7 @@ function SettingsForm({ settings }: { settings: PlatformSettings }) {
     onSuccess: (s) => qc.setQueryData(['platform', 'settings'], s),
   });
   return (
-    <form className="grid max-w-3xl gap-5" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+    <form className="grid gap-5" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
       <Card title="Self sign-up" description="Whether businesses can create a company themselves from the sign-up page.">
         <div className="grid gap-3 sm:grid-cols-3">
           <Field label="Self sign-up">
