@@ -26,6 +26,7 @@ import { DateTime } from 'luxon';
 import { q } from '../../db/pool.js';
 import type { AuthUser } from '../../lib/auth.js';
 import { SUPERVISOR_SITES, siteFilter, supervisorTeam, workJoinForDays } from '../../lib/tenancy.js';
+import { employmentMatch, employmentParams, type EmploymentFilter } from '../../lib/employment.js';
 
 export interface WorkRecord {
   employee_id: string;
@@ -157,7 +158,8 @@ export function withPendingHours(rows: EmployeeHours[], pending: PendingHours[])
 /** Hours with two decimals, from minutes (for CSV and tables). */
 export const hoursText = (minutes: number) => (Math.round((minutes / 60) * 100) / 100).toFixed(2);
 
-export interface RecordFilter {
+/** `employmentType` / `agency`: in-house or contract staff, or contract staff of one agency (lib/employment.ts). */
+export interface RecordFilter extends EmploymentFilter {
   from: string;
   to: string;
   workplaceId?: string | null;
@@ -183,8 +185,9 @@ export async function loadPendingHours(user: Pick<AuthUser, 'orgId' | 'sites'>, 
        AND ($5::uuid IS NULL OR ar.workplace_id = $5) AND ($6::uuid IS NULL OR ar.employee_id = $6)
        AND ($7::uuid IS NULL OR ar.workplace_id = ANY(${SUPERVISOR_SITES('$7')})) AND ${supervisorTeam('$7', 'ar.employee_id')}
        AND ($8 OR (NOT ar.is_simulated AND NOT u.is_demo))
+       AND ${employmentMatch('ep', '$9', '$10')}
      GROUP BY ar.employee_id, u.full_name, ep.employee_code`,
-    [user.orgId, user.sites, f.from, f.to, f.workplaceId ?? null, f.employeeId ?? null, f.supervisorId ?? null, !!f.includeSimulated],
+    [user.orgId, user.sites, f.from, f.to, f.workplaceId ?? null, f.employeeId ?? null, f.supervisorId ?? null, !!f.includeSimulated, ...employmentParams(f)],
   );
 }
 
@@ -211,8 +214,9 @@ export async function loadWorkRecords(user: Pick<AuthUser, 'orgId' | 'sites'>, f
        AND ($7::uuid IS NULL OR ar.workplace_id = ANY(${SUPERVISOR_SITES('$7')})) AND ${supervisorTeam('$7', 'ar.employee_id')}
        -- Without simulated data, fictional demo employees are left out too — the same rule as the
        -- roster, so attendance rates and hours always describe the same people.
-       AND ($8 OR (NOT ar.is_simulated AND NOT u.is_demo))`,
-    [user.orgId, user.sites, start, f.to, f.workplaceId ?? null, f.employeeId ?? null, f.supervisorId ?? null, !!f.includeSimulated],
+       AND ($8 OR (NOT ar.is_simulated AND NOT u.is_demo))
+       AND ${employmentMatch('ep', '$9', '$10')}`,
+    [user.orgId, user.sites, start, f.to, f.workplaceId ?? null, f.employeeId ?? null, f.supervisorId ?? null, !!f.includeSimulated, ...employmentParams(f)],
   );
   return rows.map((r) => ({ ...r, incomplete: !!r.incomplete, in_progress: !!r.in_progress, overtime_minutes: r.overtime_minutes ?? 0 }));
 }

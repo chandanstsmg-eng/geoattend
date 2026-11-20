@@ -14,6 +14,7 @@ import { attendanceCounts, callerTeam, employeeSite, overtimeCounts, pendingMinu
 import { HttpError, badRequest } from '../../lib/errors.js';
 import type { AuthUser } from '../../lib/auth.js';
 import { computeHours, hoursText, loadPendingHours, loadWorkRecords, withPendingHours } from './hours.js';
+import { employmentFilter, employmentMatch, employmentParams, employmentQuery, employmentTypeLabel, type EmploymentFilter } from '../../lib/employment.js';
 
 /** Default "today": the business date of the workplace, or of the company (lib/dates.ts). */
 export const defaultDate = (orgId: string, workplaceId?: string | null) => orgToday(orgId, workplaceId ?? null);
@@ -28,11 +29,11 @@ export const attended = (r: { attendance_id?: string | null; verification_status
  * Past days use the facts of that day, not today's: the shift as it was then (shift_revisions), people
  * employed then (joined_on, left_on) and workspaces not yet disabled.
  */
-export async function roster(orgId: string, date: string, workplaceId: string | null, includeSimulated = true, sites: string[] | null = null) {
+export async function roster(orgId: string, date: string, workplaceId: string | null, includeSimulated = true, sites: string[] | null = null, employment: EmploymentFilter = {}) {
   // Prepared because a 30-day report runs this up to 60 times, and planning it took longer than running it.
   return qPrepared(
     'roster',
-    `SELECT u.id AS employee_id, u.full_name, ep.employee_code, u.is_demo,
+    `SELECT u.id AS employee_id, u.full_name, ep.employee_code, u.is_demo, ep.employment_type, ep.contractor_agency,
             w.id AS workplace_id, w.name AS workplace_name, sh.id AS shift_id, sh.name AS shift_name,
             COALESCE(rev.start_time, sh.start_time) AS start_time, COALESCE(rev.end_time, sh.end_time) AS end_time, COALESCE(rev.timezone, sh.timezone) AS timezone,
             ar.id AS attendance_id, ar.recorded_at, ar.late_by_minutes, ar.verification_status, ar.evidence_distance_m, ar.evidence_accuracy_m, ar.risk_flags,
@@ -61,8 +62,9 @@ export async function roster(orgId: string, date: string, workplaceId: string | 
        AND (CASE WHEN ep.left_on IS NOT NULL THEN $1::date <= ep.left_on ELSE u.is_active END)
        AND EXTRACT(ISODOW FROM $1::date)::smallint = ANY (COALESCE(rev.days_of_week, sh.days_of_week))
        AND ($2::uuid IS NULL OR w.id = $2) AND ($3 OR NOT u.is_demo) AND u.org_id = $4 AND ${siteFilter('w.id', '$5', 'u.id')}
+       AND ${employmentMatch('ep', '$6', '$7')}
      ORDER BY w.name, start_time, u.full_name`,
-    [date, workplaceId, includeSimulated, orgId, sites],
+    [date, workplaceId, includeSimulated, orgId, sites, ...employmentParams(employment)],
   );
 }
 
@@ -121,7 +123,7 @@ const DAY_COUNT_CHUNK_DAYS = 31;
  * instead of three or four queries per day. The rows, filters and rules are the roster's own:
  * test/report-speed.test.ts checks that both give the same rows for every date.
  */
-export async function rosterDayCounts(orgId: string, from: string, to: string, workplaceId: string | null, includeSimulated = true, sites: string[] | null = null, now = new Date()) {
+export async function rosterDayCounts(orgId: string, from: string, to: string, workplaceId: string | null, includeSimulated = true, sites: string[] | null = null, now = new Date(), employment: EmploymentFilter = {}) {
   const byDate = new Map<string, DayCountRow[]>();
   if (to < from) return byDate;
   const chunks: [string, string][] = [];
@@ -162,8 +164,9 @@ export async function rosterDayCounts(orgId: string, from: string, to: string, w
            AND (ep.joined_on IS NULL OR d.day >= ep.joined_on)
            AND (CASE WHEN ep.left_on IS NOT NULL THEN d.day <= ep.left_on ELSE u.is_active END)
            AND EXTRACT(ISODOW FROM d.day)::smallint = ANY (COALESCE(rev.days_of_week, sh.days_of_week))
-           AND ($3::uuid IS NULL OR w.id = $3) AND ($4 OR NOT u.is_demo) AND u.org_id = $5 AND ${siteFilter('w.id', '$6')}`,
-        [a, b, workplaceId, includeSimulated, orgId, sites],
+           AND ($3::uuid IS NULL OR w.id = $3) AND ($4 OR NOT u.is_demo) AND u.org_id = $5 AND ${siteFilter('w.id', '$6')}
+           AND ${employmentMatch('ep', '$7', '$8')}`,
+        [a, b, workplaceId, includeSimulated, orgId, sites, ...employmentParams(employment)],
       )),
     );
   }
@@ -242,8 +245,8 @@ export async function monthlySummary(orgId: string, month: string, workplaceId: 
   return { month, ...(await periodSummary(orgId, first.toISODate()!, first.endOf('month').toISODate()!, workplaceId, includeSimulated, scope)) };
 }
 
-/** Narrows a summary to one supervisor's workplaces and/or one employee, as the other reports do. */
-type SummaryScope = { supervisorId?: string | null; employeeId?: string | null };
+/** Narrows a summary to one supervisor's workplaces, one employee and/or in-house or contract staff, as the other reports do. */
+export type SummaryScope = EmploymentFilter & { supervisorId?: string | null; employeeId?: string | null };
 
 /** The same summary for any run of days. */
 export async function periodSummary(orgId: string, from: string, until: string, workplaceId: string | null, includeSimulated: boolean, scope: SummaryScope = {}) {
@@ -257,7 +260,8 @@ export async function periodSummary(orgId: string, from: string, until: string, 
   // Looked up a few days at a time, then counted in date order exactly as before.
   // Filtered by a supervisor: their workplaces and, as they see it, only their own team (approved policy, Phase I).
   const asThem = <T,>(fn: () => Promise<T>) => (scope.supervisorId ? asSupervisor(scope.supervisorId, fn) : fn());
-  const rowsByDay = await mapLimit(dates, DAY_LOOKUPS_AT_ONCE, async (date) => asThem(async () => withLeaveAndNoShow(orgId, date, await roster(orgId, date, workplaceId, includeSimulated, sites))));
+  const employment = { employmentType: scope.employmentType ?? null, agency: scope.agency ?? null };
+  const rowsByDay = await mapLimit(dates, DAY_LOOKUPS_AT_ONCE, async (date) => asThem(async () => withLeaveAndNoShow(orgId, date, await roster(orgId, date, workplaceId, includeSimulated, sites, employment))));
   for (const [i, date] of dates.entries()) {
     const isToday = date === today.toISODate();
     const byEmployee = new Map<string, any[]>();
@@ -269,7 +273,7 @@ export async function periodSummary(orgId: string, from: string, until: string, 
       const r = shifts[0];
       let t = totals.get(employeeId);
       if (!t) {
-        t = { employee_id: r.employee_id, full_name: r.full_name, employee_code: r.employee_code, workplace_id: r.workplace_id, workplace_name: r.workplace_name, is_demo: r.is_demo, scheduled: 0, present: 0, late: 0, leave: 0, paid_leave: 0, unpaid_leave: 0, holidays: 0, absent: 0, missed_shifts: 0, worked_minutes: 0, overtime_minutes: 0, left_early: 0, pending_days: 0, pending_minutes: 0 };
+        t = { employee_id: r.employee_id, full_name: r.full_name, employee_code: r.employee_code, employment_type: r.employment_type, contractor_agency: r.contractor_agency, workplace_id: r.workplace_id, workplace_name: r.workplace_name, is_demo: r.is_demo, scheduled: 0, present: 0, late: 0, leave: 0, paid_leave: 0, unpaid_leave: 0, holidays: 0, absent: 0, missed_shifts: 0, worked_minutes: 0, overtime_minutes: 0, left_early: 0, pending_days: 0, pending_minutes: 0 };
         totals.set(employeeId, t);
       }
       t.scheduled++;
@@ -301,7 +305,7 @@ export async function periodSummary(orgId: string, from: string, until: string, 
   const to = last >= first ? last.toISODate()! : null;
   if (to) {
     const { workforce } = await getSettings(orgId);
-    const records = await loadWorkRecords({ orgId, sites: null }, { from: first.toISODate()!, to, workplaceId, includeSimulated, supervisorId: scope.supervisorId ?? null, employeeId: scope.employeeId ?? null });
+    const records = await loadWorkRecords({ orgId, sites: null }, { from: first.toISODate()!, to, workplaceId, includeSimulated, supervisorId: scope.supervisorId ?? null, employeeId: scope.employeeId ?? null, ...employment });
     for (const h of computeHours(records, workforce, first.toISODate()!, to)) {
       const t = totals.get(h.employee_id);
       if (t) {
@@ -311,6 +315,66 @@ export async function periodSummary(orgId: string, from: string, until: string, 
     }
   }
   return { from: first.toISODate(), to, rows: [...totals.values()].sort((a, b) => a.full_name.localeCompare(b.full_name)) };
+}
+
+/** Longest range of the in-house / contract split, as the dashboard's (analytics.routes.ts MAX_RANGE_DAYS). */
+export const SPLIT_MAX_DAYS = 366;
+
+type SummaryRow = Awaited<ReturnType<typeof periodSummary>>['rows'][number];
+
+/**
+ * Totals of a group of per-employee summary rows (periodSummary). Every figure is the plain sum of the rows', so
+ * the split always adds up to the monthly report of the same people:
+ *   headcount        people rostered at least once in the period
+ *   scheduled        rostered days (one per person and date, as the monthly report counts them)
+ *   present / late / absent / leave / holidays / pendingDays   days, as in the monthly report
+ *   attendanceRate   present ÷ (present + absent); days on leave, holidays and days still waiting for
+ *                    verification are neither (null when there is nothing to judge)
+ *   workedMinutes    regular time; overtimeMinutes: approved and weekly overtime; totalMinutes: both
+ */
+export function splitTotals(rows: SummaryRow[]) {
+  const sum = (k: keyof SummaryRow) => rows.reduce((n, r) => n + (Number(r[k]) || 0), 0);
+  const present = sum('present');
+  const absent = sum('absent');
+  const workedMinutes = sum('worked_minutes');
+  const overtimeMinutes = sum('overtime_minutes');
+  return {
+    headcount: rows.length,
+    scheduled: sum('scheduled'),
+    present,
+    late: sum('late'),
+    absent,
+    leave: sum('leave'),
+    holidays: sum('holidays'),
+    pendingDays: sum('pending_days'),
+    attendanceRate: present + absent > 0 ? present / (present + absent) : null,
+    workedMinutes,
+    overtimeMinutes,
+    totalMinutes: workedMinutes + overtimeMinutes,
+    pendingMinutes: sum('pending_minutes'),
+  };
+}
+
+/** In-house vs contract staff for a period, and contract staff per agency ("No agency": agency null). */
+export async function workforceSplit(orgId: string, from: string, to: string, workplaceId: string | null, includeSimulated: boolean, scope: SummaryScope = {}) {
+  const s = await periodSummary(orgId, from, to, workplaceId, includeSimulated, scope);
+  const byType = (t: string) => s.rows.filter((r) => (r.employment_type ?? 'IN_HOUSE') === t);
+  const contract = byType('CONTRACT');
+  const agencies = new Map<string | null, SummaryRow[]>();
+  for (const r of contract) {
+    const a = (r.contractor_agency as string | null) ?? null;
+    agencies.set(a, [...(agencies.get(a) ?? []), r]);
+  }
+  return {
+    from: s.from,
+    to: s.to,
+    total: splitTotals(s.rows),
+    types: (['IN_HOUSE', 'CONTRACT'] as const).map((t) => ({ employmentType: t, label: employmentTypeLabel(t), ...splitTotals(byType(t)) })),
+    // Named agencies alphabetically, then contract staff without one.
+    agencies: [...agencies.entries()]
+      .sort(([a], [b]) => (a === null ? 1 : b === null ? -1 : a.localeCompare(b)))
+      .map(([agency, rows]) => ({ agency, ...splitTotals(rows) })),
+  };
 }
 
 /** A stored time as it read on the wall at the workplace, for people reading an export. */
@@ -342,6 +406,8 @@ const rangeQuery = z.object({
   /** The workplaces of this supervisor, as everywhere else. */
   supervisorId: z.uuid().optional(),
   includeSimulated: z.enum(['true', 'false']).default('false'),
+  /** In-house or contract staff; `agency`: contract staff of one agency (any case). */
+  ...employmentQuery,
 });
 
 const hoursQuery = z.object({
@@ -351,6 +417,7 @@ const hoursQuery = z.object({
   employeeId: z.uuid().optional(),
   supervisorId: z.uuid().optional(),
   includeSimulated: z.enum(['true', 'false']).default('false'),
+  ...employmentQuery,
   /** Optional: a page of the list. Totals are always worked out over the whole period first. */
   limit: z.coerce.number().int().min(1).max(500).optional(),
   offset: z.coerce.number().int().min(0).default(0),
@@ -367,7 +434,12 @@ async function hoursFor(user: AuthUser, query: z.infer<typeof hoursQuery>) {
   const { workforce } = await getSettings(user.orgId);
   const filter = { ...query, includeSimulated: query.includeSimulated === 'true' };
   const records = await loadWorkRecords(user, filter);
-  const rows = withPendingHours(computeHours(records, workforce, query.from, query.to), await loadPendingHours(user, filter));
+  const hours = withPendingHours(computeHours(records, workforce, query.from, query.to), await loadPendingHours(user, filter));
+  // Each row says whether the person is in-house or contract staff (their current profile), for the preview table.
+  const types = new Map(
+    (await q(`SELECT user_id, employment_type, contractor_agency FROM employee_profiles WHERE user_id = ANY($1::uuid[]) AND org_id = $2`, [hours.map((r) => r.employee_id), user.orgId])).map((p) => [p.user_id, p]),
+  );
+  const rows = hours.map((r) => ({ ...r, employment_type: (types.get(r.employee_id)?.employment_type as string | undefined) ?? 'IN_HOUSE', contractor_agency: (types.get(r.employee_id)?.contractor_agency as string | null | undefined) ?? null }));
   return { rows, policy: { roundingMinutes: workforce.roundingMinutes, weeklyRegularHours: workforce.weeklyRegularHours } };
 }
 
@@ -416,17 +488,18 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
     path: '/overview',
     summary: 'Overview cards and roster for a date',
     access: 'admin',
-    query: z.object({ date: isoDate.optional(), workplaceId: z.uuid().optional() }),
+    query: z.object({ date: isoDate.optional(), workplaceId: z.uuid().optional(), ...employmentQuery }),
     handler: async ({ query, user }) => {
       const org = user.orgId;
       const date = query.date ?? (await defaultDate(org, query.workplaceId));
       const wp = query.workplaceId ?? null;
-      const rows = await withLeaveAndNoShow(org, date, await roster(org, date, wp, true, user.sites));
-      // p = placeholder of the company id, s = of the supervisor's sites (null for owners)
-      const inOrg = (p: string, s: string) => `employee_id IN (SELECT id FROM users WHERE org_id = ${p}) AND ${siteFilter(employeeSite('employee_id'), s, 'employee_id')}`;
+      const E = employmentParams(query); // in-house / contract staff: the last two placeholders of each query below
+      const rows = await withLeaveAndNoShow(org, date, await roster(org, date, wp, true, user.sites, query));
+      // p = placeholder of the company id, s = of the supervisor's sites (null for owners), t / a = of the employment filter
+      const inOrg = (p: string, s: string, t: string, a: string) => `employee_id IN (SELECT id FROM users WHERE org_id = ${p}) AND ${siteFilter(employeeSite('employee_id'), s, 'employee_id')} AND ${employmentFilter('employee_id', t, a)}`;
       // Sessions and attendance carry the rostered workplace, so they are scoped by where the work happens
       // (an employee rostered away from their home workplace still counts for that site's supervisor).
-      const orgOnly = (p: string) => `employee_id IN (SELECT id FROM users WHERE org_id = ${p})`;
+      const orgOnly = (p: string, t: string, a: string) => `employee_id IN (SELECT id FROM users WHERE org_id = ${p}) AND ${employmentFilter('employee_id', t, a)}`;
       const live = await one(
         `SELECT count(*) FILTER (WHERE state = 'PRESENT')::int AS present,
                 count(*) FILTER (WHERE state = 'ON_BREAK')::int AS on_break,
@@ -436,22 +509,22 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
                 count(*) FILTER (WHERE state IN ('TRACKING_INTERRUPTED', 'TRACKING_PERMISSION_REQUIRED'))::int AS interrupted,
                 count(*) FILTER (WHERE state = 'MANUAL_REVIEW_REQUIRED')::int AS review,
                 count(*)::int AS open
-         FROM tracking_sessions WHERE ended_at IS NULL AND ($1::uuid IS NULL OR workplace_id = $1) AND ${orgOnly('$2')} AND ${siteFilter('workplace_id', '$3', 'employee_id')}`,
-        [wp, org, user.sites],
+         FROM tracking_sessions WHERE ended_at IS NULL AND ($1::uuid IS NULL OR workplace_id = $1) AND ${orgOnly('$2', '$4', '$5')} AND ${siteFilter('workplace_id', '$3', 'employee_id')}`,
+        [wp, org, user.sites, ...E],
       );
       const late = await one(
-        `SELECT count(*)::int AS n FROM attendance_records ar WHERE shift_date = $1 AND is_late AND ${attendanceCounts()} AND ($2::uuid IS NULL OR workplace_id = $2) AND ${orgOnly('$3')} AND ${siteFilter('workplace_id', '$4', 'ar.employee_id')}`,
-        [date, wp, org, user.sites],
+        `SELECT count(*)::int AS n FROM attendance_records ar WHERE shift_date = $1 AND is_late AND ${attendanceCounts()} AND ($2::uuid IS NULL OR workplace_id = $2) AND ${orgOnly('$3', '$5', '$6')} AND ${siteFilter('workplace_id', '$4', 'ar.employee_id')}`,
+        [date, wp, org, user.sites, ...E],
       );
-      const openReviews = await one(`SELECT count(*)::int AS n FROM review_requests WHERE status = 'OPEN' AND kind IN ('MANUAL_REVIEW', 'DISPUTE', 'TECHNICAL_ISSUE') AND ${inOrg('$1', '$2')}`, [org, user.sites]);
-      const pendingLeave = await one(`SELECT count(*)::int AS n FROM leave_requests WHERE status = 'PENDING' AND ${inOrg('$1', '$2')}`, [org, user.sites]);
+      const openReviews = await one(`SELECT count(*)::int AS n FROM review_requests WHERE status = 'OPEN' AND kind IN ('MANUAL_REVIEW', 'DISPUTE', 'TECHNICAL_ISSUE') AND ${inOrg('$1', '$2', '$3', '$4')}`, [org, user.sites, ...E]);
+      const pendingLeave = await one(`SELECT count(*)::int AS n FROM leave_requests WHERE status = 'PENDING' AND ${inOrg('$1', '$2', '$3', '$4')}`, [org, user.sites, ...E]);
       // Overtime follows the workplace where it was worked, like sessions.
       const overtime = await one(
         `SELECT COALESCE(SUM(ROUND(EXTRACT(EPOCH FROM (COALESCE(ended_at, now()) - started_at)) / 60)) FILTER (WHERE shift_date = $1), 0)::int AS today_minutes,
                 COALESCE(SUM(approved_minutes) FILTER (WHERE shift_date = $1 AND status = 'APPROVED'), 0)::int AS today_approved_minutes,
                 count(*) FILTER (WHERE status = 'PENDING' AND ended_at IS NOT NULL)::int AS pending
-         FROM overtime_entries WHERE ($2::uuid IS NULL OR workplace_id = $2) AND ${orgOnly('$3')} AND ${siteFilter('workplace_id', '$4', 'employee_id')} AND ${overtimeCounts('overtime_entries')}`,
-        [date, wp, org, user.sites],
+         FROM overtime_entries WHERE ($2::uuid IS NULL OR workplace_id = $2) AND ${orgOnly('$3', '$5', '$6')} AND ${siteFilter('workplace_id', '$4', 'employee_id')} AND ${overtimeCounts('overtime_entries')}`,
+        [date, wp, org, user.sites, ...E],
       );
       const employees = new Set(rows.map((r) => r.employee_id));
       return {
@@ -489,7 +562,7 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
     summary: 'Per-employee month totals: present, late, leave, holidays, absent, hours, overtime',
     access: 'admin',
     ownerOnly: true,
-    query: z.object({ month: z.string().regex(/^\d{4}-\d{2}$/, 'Expected YYYY-MM'), workplaceId: z.uuid().optional(), supervisorId: z.uuid().optional(), employeeId: z.uuid().optional(), includeSimulated: z.enum(['true', 'false']).default('true'), limit: z.coerce.number().int().min(1).max(500).optional(), offset: z.coerce.number().int().min(0).default(0) }),
+    query: z.object({ month: z.string().regex(/^\d{4}-\d{2}$/, 'Expected YYYY-MM'), workplaceId: z.uuid().optional(), supervisorId: z.uuid().optional(), employeeId: z.uuid().optional(), ...employmentQuery, includeSimulated: z.enum(['true', 'false']).default('true'), limit: z.coerce.number().int().min(1).max(500).optional(), offset: z.coerce.number().int().min(0).default(0) }),
     handler: async ({ query, user }) => {
       const s = await monthlySummary(user.orgId, query.month, query.workplaceId ?? null, query.includeSimulated === 'true', query);
       return { ...s, total: s.rows.length, rows: pageOf(s.rows, query) };
@@ -502,7 +575,7 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
     access: 'admin',
     ownerOnly: true,
     raw: true,
-    query: z.object({ month: z.string().regex(/^\d{4}-\d{2}$/, 'Expected YYYY-MM'), workplaceId: z.uuid().optional(), supervisorId: z.uuid().optional(), employeeId: z.uuid().optional(), includeSimulated: z.enum(['true', 'false']).default('false') }),
+    query: z.object({ month: z.string().regex(/^\d{4}-\d{2}$/, 'Expected YYYY-MM'), workplaceId: z.uuid().optional(), supervisorId: z.uuid().optional(), employeeId: z.uuid().optional(), ...employmentQuery, includeSimulated: z.enum(['true', 'false']).default('false') }),
     handler: async ({ query, res, user, req }) => {
       const s = await monthlySummary(user.orgId, query.month, query.workplaceId ?? null, query.includeSimulated === 'true', query);
       await audit({ actor: user, action: 'report.export', resourceType: 'monthly_csv', after: { ...query, rows: s.rows.length }, req });
@@ -510,8 +583,8 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
         res,
         `monthly_${query.month}.csv`,
         toCsv(
-          ['Month', 'Employee ID', 'Employee', 'Workplace', 'Shifts scheduled', 'Present', 'Late', 'Leave (days)', 'Holidays', 'Absent', 'Hours worked', 'Overtime (hours)', 'Left early', 'Pending days (not counted)', 'Pending hours (not counted)'],
-          s.rows.map((r) => [query.month, r.employee_code, r.full_name, r.workplace_name, r.scheduled, r.present, r.late, r.leave, r.holidays, r.absent, (r.worked_minutes / 60).toFixed(2), (r.overtime_minutes / 60).toFixed(2), r.left_early, r.pending_days, (r.pending_minutes / 60).toFixed(2)]),
+          ['Month', 'Employee ID', 'Employee', 'Employment type', 'Agency', 'Workplace', 'Shifts scheduled', 'Present', 'Late', 'Leave (days)', 'Holidays', 'Absent', 'Hours worked', 'Overtime (hours)', 'Left early', 'Pending days (not counted)', 'Pending hours (not counted)'],
+          s.rows.map((r) => [query.month, r.employee_code, r.full_name, employmentTypeLabel(r.employment_type), r.contractor_agency ?? '', r.workplace_name, r.scheduled, r.present, r.late, r.leave, r.holidays, r.absent, (r.worked_minutes / 60).toFixed(2), (r.overtime_minutes / 60).toFixed(2), r.left_early, r.pending_days, (r.pending_minutes / 60).toFixed(2)]),
         ),
       );
     },
@@ -532,8 +605,9 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
          FROM attendance_records ar JOIN workplaces w ON w.id = ar.workplace_id
          WHERE w.org_id = $5 AND ar.shift_date BETWEEN $1 AND $2 AND ($3::uuid IS NULL OR ar.workplace_id = $3) AND ($4 OR NOT ar.is_simulated) AND ar.verification_status <> 'VOIDED'
            AND ($6::uuid IS NULL OR ar.workplace_id = ANY(${SUPERVISOR_SITES('$6')})) AND ${supervisorTeam('$6', 'ar.employee_id')}
+           AND ${employmentFilter('ar.employee_id', '$7', '$8')}
          GROUP BY ar.shift_date, w.name ORDER BY ar.shift_date DESC, w.name`,
-        [query.from, query.to, query.workplaceId ?? null, query.includeSimulated === 'true', user.orgId, query.supervisorId ?? null],
+        [query.from, query.to, query.workplaceId ?? null, query.includeSimulated === 'true', user.orgId, query.supervisorId ?? null, ...employmentParams(query)],
       ),
   }),
   route({
@@ -547,7 +621,7 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
     handler: async ({ query, res, user, req }) => {
       const { workforce } = await getSettings(user.orgId);
       const rowsFor = (from: string, to: string) => q(
-        `SELECT ar.shift_date, ep.employee_code, u.full_name, w.name AS workplace, sh.name AS shift, ar.recorded_at, ar.verification_status,
+        `SELECT ar.shift_date, ep.employee_code, u.full_name, ep.employment_type, ep.contractor_agency, w.name AS workplace, sh.name AS shift, ar.recorded_at, ar.verification_status,
                 ar.is_late, ar.late_by_minutes, ROUND(ar.evidence_distance_m::numeric, 1) AS distance_m, ROUND(ar.evidence_accuracy_m::numeric, 1) AS accuracy_m,
                 ar.radius_m_at_record, array_to_string(ar.risk_flags, ' ') AS risk_flags,
                 (SELECT COALESCE(ROUND(SUM(EXTRACT(EPOCH FROM (COALESCE(a.ended_at, now()) - a.started_at))) / 60), 0)::int FROM absence_intervals a WHERE a.session_id = ar.session_id) AS away_minutes,
@@ -561,8 +635,9 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
          LEFT JOIN ${workJoinForDays('$1::date', '$2::date')}
          WHERE u.org_id = $6 AND ar.shift_date BETWEEN $1 AND $2 AND ($3::uuid IS NULL OR ar.workplace_id = $3) AND ($4::uuid IS NULL OR ar.employee_id = $4) AND ($5 OR NOT ar.is_simulated)
            AND ($7::uuid IS NULL OR ar.workplace_id = ANY(${SUPERVISOR_SITES('$7')})) AND ${supervisorTeam('$7', 'ar.employee_id')}
+           AND ${employmentMatch('ep', '$8', '$9')}
          ORDER BY ar.shift_date, w.name, sh.name, u.full_name, ar.id`,
-        [from, to, query.workplaceId ?? null, query.employeeId ?? null, query.includeSimulated === 'true', user.orgId, query.supervisorId ?? null],
+        [from, to, query.workplaceId ?? null, query.employeeId ?? null, query.includeSimulated === 'true', user.orgId, query.supervisorId ?? null, ...employmentParams(query)],
       );
       const range = await narrowedRange(
         `SELECT min(ar.shift_date) AS first, max(ar.shift_date) AS last FROM attendance_records ar JOIN users u ON u.id = ar.employee_id WHERE u.org_id = $3 AND ar.shift_date BETWEEN $1 AND $2`,
@@ -571,10 +646,10 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
       csvHeaders(res, `attendance_${query.from}_${query.to}.csv`);
       await streamCsv(
         res,
-          ['Date', 'Employee ID', 'Employee', 'Workplace', 'Shift', 'Recorded at (UTC, server)', 'Verification', 'Late', 'Late by (min)', 'Distance (m)', 'GPS accuracy (m)', 'Radius (m)', 'Risk flags', 'Away (min)', 'Prolonged absences', 'Shift ended at (UTC)', 'Worked (min)', 'Overtime worked (min)', 'Overtime status', 'Overtime approved (min)', 'Left early', 'Simulated', 'Recorded at (local)', 'Shift ended at (local)', 'Pending worked (min, not counted)'],
+          ['Date', 'Employee ID', 'Employee', 'Employment type', 'Agency', 'Workplace', 'Shift', 'Recorded at (UTC, server)', 'Verification', 'Late', 'Late by (min)', 'Distance (m)', 'GPS accuracy (m)', 'Radius (m)', 'Risk flags', 'Away (min)', 'Prolonged absences', 'Shift ended at (UTC)', 'Worked (min)', 'Overtime worked (min)', 'Overtime status', 'Overtime approved (min)', 'Left early', 'Simulated', 'Recorded at (local)', 'Shift ended at (local)', 'Pending worked (min, not counted)'],
         (range ? dateChunks(range.from, range.to) : []).map((c) => async () => (await rowsFor(c.from, c.to)).map((r) => {
             const f = workFlags(r, workforce);
-            return [r.shift_date, r.employee_code, r.full_name, r.workplace, r.shift, r.recorded_at, r.verification_status, r.is_late ? 'yes' : 'no', r.late_by_minutes, r.distance_m, r.accuracy_m, r.radius_m_at_record, r.risk_flags, r.away_minutes, r.prolonged_absences, r.shift_ended_at, r.worked_minutes ?? '', r.overtime_claimed_minutes || '', r.overtime_status ?? '', f.overtime_minutes || '', f.left_early ? 'yes' : '', r.is_simulated ? 'SIMULATED' : '', wallClock(r.recorded_at, r.timezone), wallClock(r.shift_ended_at, r.timezone), r.pending_minutes ?? ''];
+            return [r.shift_date, r.employee_code, r.full_name, employmentTypeLabel(r.employment_type), r.contractor_agency ?? '', r.workplace, r.shift, r.recorded_at, r.verification_status, r.is_late ? 'yes' : 'no', r.late_by_minutes, r.distance_m, r.accuracy_m, r.radius_m_at_record, r.risk_flags, r.away_minutes, r.prolonged_absences, r.shift_ended_at, r.worked_minutes ?? '', r.overtime_claimed_minutes || '', r.overtime_status ?? '', f.overtime_minutes || '', f.left_early ? 'yes' : '', r.is_simulated ? 'SIMULATED' : '', wallClock(r.recorded_at, r.timezone), wallClock(r.shift_ended_at, r.timezone), r.pending_minutes ?? ''];
           })),
         (rows) => audit({ actor: user, action: 'report.export', resourceType: 'attendance_csv', after: { ...query, rows }, req }),
       );
@@ -590,13 +665,14 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
     query: rangeQuery,
     handler: async ({ query, res, user, req }) => {
       const rowsFor = (from: string, to: string) => q(
-        `SELECT a.started_at, a.ended_at, a.status, a.threshold_minutes, a.prolonged_at, a.tracking_gap, ep.employee_code, u.full_name, w.name AS workplace,
+        `SELECT a.started_at, a.ended_at, a.status, a.threshold_minutes, a.prolonged_at, a.tracking_gap, ep.employee_code, u.full_name, ep.employment_type, ep.contractor_agency, w.name AS workplace,
                 ROUND(EXTRACT(EPOCH FROM (COALESCE(a.ended_at, now()) - a.started_at)) / 60)::int AS minutes, a.is_simulated, w.timezone
          FROM absence_intervals a JOIN users u ON u.id = a.employee_id LEFT JOIN employee_profiles ep ON ep.user_id = u.id JOIN workplaces w ON w.id = a.workplace_id
          WHERE u.org_id = $6 AND a.started_at >= ${dayStartSql('$1', '$6')} AND a.started_at < ${dayEndSql('$2', '$6')} AND ($3::uuid IS NULL OR a.workplace_id = $3) AND ($4::uuid IS NULL OR a.employee_id = $4) AND ($5 OR NOT a.is_simulated)
            AND ($7::uuid IS NULL OR a.workplace_id = ANY(${SUPERVISOR_SITES('$7')})) AND ${supervisorTeam('$7', 'a.employee_id')}
+           AND ${employmentMatch('ep', '$8', '$9')}
          ORDER BY a.started_at, a.id`,
-        [from, to, query.workplaceId ?? null, query.employeeId ?? null, query.includeSimulated === 'true', user.orgId, query.supervisorId ?? null],
+        [from, to, query.workplaceId ?? null, query.employeeId ?? null, query.includeSimulated === 'true', user.orgId, query.supervisorId ?? null, ...employmentParams(query)],
       );
       const range = await narrowedRange(
         `SELECT (min(a.started_at) AT TIME ZONE ${orgTimezoneSql('$3')})::date AS first, (max(a.started_at) AT TIME ZONE ${orgTimezoneSql('$3')})::date AS last
@@ -606,10 +682,30 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
       csvHeaders(res, `absences_${query.from}_${query.to}.csv`);
       await streamCsv(
         res,
-          ['Employee ID', 'Employee', 'Workplace', 'Departed (UTC)', 'Returned / closed (UTC)', 'Status', 'Duration (min)', 'Threshold (min)', 'Prolonged at (UTC)', 'Tracking gap during absence', 'Simulated', 'Departed (local)', 'Returned / closed (local)'],
-        (range ? dateChunks(range.from, range.to) : []).map((c) => async () => (await rowsFor(c.from, c.to)).map((r) => [r.employee_code, r.full_name, r.workplace, r.started_at, r.ended_at, r.status, r.minutes, r.threshold_minutes, r.prolonged_at, r.tracking_gap ? 'yes' : 'no', r.is_simulated ? 'SIMULATED' : '', wallClock(r.started_at, r.timezone), wallClock(r.ended_at, r.timezone)])),
+          ['Employee ID', 'Employee', 'Employment type', 'Agency', 'Workplace', 'Departed (UTC)', 'Returned / closed (UTC)', 'Status', 'Duration (min)', 'Threshold (min)', 'Prolonged at (UTC)', 'Tracking gap during absence', 'Simulated', 'Departed (local)', 'Returned / closed (local)'],
+        (range ? dateChunks(range.from, range.to) : []).map((c) => async () => (await rowsFor(c.from, c.to)).map((r) => [r.employee_code, r.full_name, employmentTypeLabel(r.employment_type), r.contractor_agency ?? '', r.workplace, r.started_at, r.ended_at, r.status, r.minutes, r.threshold_minutes, r.prolonged_at, r.tracking_gap ? 'yes' : 'no', r.is_simulated ? 'SIMULATED' : '', wallClock(r.started_at, r.timezone), wallClock(r.ended_at, r.timezone)])),
         (rows) => audit({ actor: user, action: 'report.export', resourceType: 'absences_csv', after: { ...query, rows }, req }),
       );
+    },
+  }),
+  route({
+    method: 'get',
+    path: '/workforce-split',
+    summary: 'In-house vs contract staff for a date range (headcount, rostered days, attendance, lateness, absences, hours, overtime), and contract staff per agency',
+    access: 'admin',
+    query: rangeQuery.omit({ employeeId: true }),
+    handler: async ({ query, user }) => {
+      if (query.to < query.from) throw badRequest('BAD_RANGE', 'The end date is before the start date.');
+      // As the dashboard: at most a year, ending at the last day that has happened; a longer request is answered for
+      // its latest year, and `limited` says so. Days after today have no outcome yet.
+      const today = await defaultDate(user.orgId, query.workplaceId);
+      const lastReal = query.to < today ? query.to : today;
+      const earliest = DateTime.fromISO(lastReal).minus({ days: SPLIT_MAX_DAYS - 1 }).toISODate()!;
+      const from = query.from < earliest ? earliest : query.from;
+      // A supervisor sees their own workplaces and team, whatever supervisor they name; an owner may look as one supervisor sees it.
+      const supervisorId = user.access === 'OWNER' ? (query.supervisorId ?? null) : user.id;
+      const split = await workforceSplit(user.orgId, from, query.to, query.workplaceId ?? null, query.includeSimulated === 'true', { supervisorId, employmentType: query.employmentType, agency: query.agency });
+      return { ...split, requestedFrom: query.from, limited: from !== query.from };
     },
   }),
   route({
@@ -619,9 +715,9 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
     access: 'admin',
     ownerOnly: true,
     raw: true,
-    query: z.object({ date: isoDate, workplaceId: z.uuid().optional(), includeSimulated: z.enum(['true', 'false']).default('false') }),
+    query: z.object({ date: isoDate, workplaceId: z.uuid().optional(), includeSimulated: z.enum(['true', 'false']).default('false'), ...employmentQuery }),
     handler: async ({ query, res, user, req }) => {
-      const rows = await withLeaveAndNoShow(user.orgId, query.date, await roster(user.orgId, query.date, query.workplaceId ?? null, query.includeSimulated === 'true'));
+      const rows = await withLeaveAndNoShow(user.orgId, query.date, await roster(user.orgId, query.date, query.workplaceId ?? null, query.includeSimulated === 'true', null, query));
       await audit({ actor: user, action: 'report.export', resourceType: 'shift_csv', after: { ...query, rows: rows.length }, req });
       sendCsv(
         res,
