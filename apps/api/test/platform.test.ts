@@ -100,7 +100,8 @@ describe('platform super administrators sign in on their own', () => {
     const old = cookieOf(login);
     const rotated = await request(app).post('/api/v1/platform/auth/refresh').set('Cookie', old).expect(200);
     const fresh = cookieOf(rotated);
-    // The old token again: refused, and the fresh one of the same sign-in dies with it.
+    // The old token again after the grace period for a second tab (migration 035): refused, and the fresh one of the same sign-in dies with it.
+    await q(`UPDATE platform_sessions SET revoked_at = now() - interval '2 minutes' WHERE token_hash = encode(sha256(convert_to($1, 'UTF8')), 'hex')`, [old.split('=')[1]]);
     await request(app).post('/api/v1/platform/auth/refresh').set('Cookie', old).expect(401);
     await request(app).post('/api/v1/platform/auth/refresh').set('Cookie', fresh).expect(401);
     expect(first).toBeTruthy();

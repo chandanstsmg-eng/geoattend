@@ -61,11 +61,14 @@ export interface PlatformSettings {
   signup: { enabled: boolean; editionCode: string; trialDays: number };
   subscriptions: { graceDays: number; warningDays: number };
   support: { email: string | null; phone: string | null };
+  /** When on, a platform administrator without a second factor can do nothing but set one up (migration 035). */
+  security: { requireTwoFactor: boolean };
 }
 export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   signup: { enabled: true, editionCode: 'STARTER', trialDays: 30 },
   subscriptions: { graceDays: 7, warningDays: 14 },
   support: { email: null, phone: null },
+  security: { requireTwoFactor: false },
 };
 let cached: { at: number; value: PlatformSettings } | null = null;
 const SETTINGS_TTL_MS = 30_000;

@@ -26,7 +26,7 @@ interface Candidate {
   startsAt: Date;
 }
 
-export const sweepNoShows = (now = new Date()) => eachCompany(() => noShowsForCompany(now));
+export const sweepNoShows = (now = new Date()) => eachCompany(() => noShowsForCompany(now), undefined, 'messaging');
 
 /** Every current shift assignment of an active employee, with what is needed to work out its times. */
 export const assignedShifts = () =>

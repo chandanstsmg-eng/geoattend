@@ -23,6 +23,7 @@ import { asSystem, currentOrg, one, q, withOrg } from '../../db/pool.js';
 import { config } from '../../config.js';
 import { logger } from '../../lib/logger.js';
 import { errorText, redact } from '../../lib/redact.js';
+import { STANDING_COLUMNS, standingFromRow } from '../../lib/company.js';
 
 const HOLDER = `${os.hostname()}:${process.pid}:${crypto.randomBytes(3).toString('hex')}`;
 const RENEW_MS = 60_000;
@@ -87,12 +88,41 @@ export function throwIfAny(failures: Failure[]) {
 const allCompanies = async () => (await q<{ id: string }>(`SELECT id FROM organizations ORDER BY created_at, id`)).map((o) => o.id);
 
 /**
- * Runs `fn` once per company, restricted to that company. `companies` can narrow the list to those
- * with something to do. Inside a request (the demo simulator) it runs for that company only.
+ * Which companies a job visits, by what it does (docs/PLATFORM-ADMIN.md, "Background jobs"):
+ *  - 'upkeep'    every company, even a suspended one: work that keeps records correct and must happen on time
+ *                (a shift closed when its window ends, overtime ended when the phone went quiet, retention).
+ *                Left until a reactivation, a shift would be closed days late and count days of work.
+ *  - 'serving'   (the default) companies that are not suspended: live monitoring of shifts in progress.
+ *  - 'messaging' companies neither suspended nor past their subscription's grace period (read-only):
+ *                reminders, no-show alerts, escalations, digests. A read-only company keeps all its records and
+ *                its employees keep recording attendance, but GeoAttend stops sending it scheduled messages.
+ * Push and e-mail deliveries are 'upkeep' and drop what a suspended or read-only company would be sent
+ * (notifications/delivery.ts), so nothing queued goes out late in a burst after a reactivation or renewal.
  */
-export async function eachCompany(fn: (orgId: string) => Promise<unknown>, companies: () => Promise<string[]> = allCompanies) {
+export type CompanyScope = 'upkeep' | 'serving' | 'messaging';
+
+/** Narrows `ids` to the companies a job of `scope` serves. */
+export async function companiesInScope(ids: string[], scope: CompanyScope): Promise<string[]> {
+  if (scope === 'upkeep' || !ids.length) return ids;
+  const rows = await q(`SELECT o.id, ${STANDING_COLUMNS} FROM organizations o WHERE o.id = ANY($1::uuid[])`, [ids]);
+  const keep = new Set<string>();
+  for (const r of rows) {
+    const s = await standingFromRow(r);
+    if (s.status === 'SUSPENDED') continue;
+    if (scope === 'messaging' && s.subscription.readOnly) continue;
+    keep.add(r.id);
+  }
+  return ids.filter((id) => keep.has(id));
+}
+
+/**
+ * Runs `fn` once per company, restricted to that company. `companies` can narrow the list to those
+ * with something to do; `scope` says which companies the job serves (see CompanyScope). Inside a request
+ * (the demo simulator) it runs for that company only: the request has already been let in.
+ */
+export async function eachCompany(fn: (orgId: string) => Promise<unknown>, companies: () => Promise<string[]> = allCompanies, scope: CompanyScope = 'serving') {
   const current = currentOrg();
-  const list = current ? [current] : await asSystem(companies);
+  const list = current ? [current] : await asSystem(async () => companiesInScope(await companies(), scope));
   const stats = progress.getStore();
   const failures: Failure[] = [];
   for (const orgId of list) {

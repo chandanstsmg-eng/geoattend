@@ -166,7 +166,7 @@ async function absencesForCompany(realNow: Date) {
   throwIfAny(failures);
 }
 
-export const sweepExpiredWindows = (now = new Date()) => eachCompany((orgId) => expiredWindowsForCompany(orgId, now), orgsWithOpenSessions);
+export const sweepExpiredWindows = (now = new Date()) => eachCompany((orgId) => expiredWindowsForCompany(orgId, now), orgsWithOpenSessions, 'upkeep');
 
 async function expiredWindowsForCompany(orgId: string, now: Date) {
   const outbox = new Outbox();
@@ -196,7 +196,7 @@ const sweepStaleIntents = () =>
     } finally {
       outbox.flush();
     }
-  });
+  }, undefined, 'upkeep');
 
 /** In order. Each job runs on its own: one failing never stops the ones after it. */
 export const JOBS: Array<{ name: string; run: (now: Date) => Promise<unknown>; everyMs?: number }> = [

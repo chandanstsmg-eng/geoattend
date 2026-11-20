@@ -19,7 +19,7 @@ import { holidaysOn } from '../holidays/holidays.routes.js';
 const companiesWithReminders = async () =>
   (await q(`SELECT org_id FROM application_settings WHERE key = 'alerts' AND COALESCE((value->>'shiftReminderMinutes')::int, 0) > 0`)).map((r) => r.org_id as string);
 
-export const sweepShiftReminders = (now = new Date()) => eachCompany((orgId) => remindersForCompany(orgId, now), companiesWithReminders);
+export const sweepShiftReminders = (now = new Date()) => eachCompany((orgId) => remindersForCompany(orgId, now), companiesWithReminders, 'messaging');
 
 async function remindersForCompany(orgId: string, now: Date) {
   const minutes = (await getSettings(orgId)).alerts.shiftReminderMinutes ?? 0;

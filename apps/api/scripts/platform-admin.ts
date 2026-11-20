@@ -6,6 +6,7 @@
  *   npm run platform:admin -w @geoattend/api -- reset-password <email>
  *   npm run platform:admin -w @geoattend/api -- deactivate <email>
  *   npm run platform:admin -w @geoattend/api -- activate <email>
+ *   npm run platform:admin -w @geoattend/api -- reset-2fa <email>     (lost phone and recovery codes; migration 035)
  *   npm run platform:admin -w @geoattend/api -- list
  *
  * create and reset-password print a random temporary password once; it must be changed at the first sign-in
@@ -18,7 +19,7 @@ import { tempPassword } from '../src/modules/employees/employees.routes.js';
 
 const [command, email, ...rest] = process.argv.slice(2);
 const usage = () => {
-  console.log('Usage: npm run platform:admin -w @geoattend/api -- <create <email> "<Full name>" | reset-password <email> | deactivate <email> | activate <email> | list>');
+  console.log('Usage: npm run platform:admin -w @geoattend/api -- <create <email> "<Full name>" | reset-password <email> | reset-2fa <email> | deactivate <email> | activate <email> | list>');
   process.exit(1);
 };
 if (!command || (command !== 'list' && !email)) usage();
@@ -35,9 +36,9 @@ const log = (action: string, id: string) => q(`INSERT INTO platform_audit_logs (
 let exitCode = 0;
 await asSystem(async () => {
   if (command === 'list') {
-    const rows = await q('SELECT email, full_name, is_active, must_change_password, last_login_at FROM platform_admins ORDER BY created_at');
+    const rows = await q('SELECT * FROM platform_admins ORDER BY created_at');
     if (!rows.length) console.log('No platform administrators yet.');
-    for (const r of rows) console.log(`${r.email}  ${r.full_name}  ${r.is_active ? 'active' : 'DEACTIVATED'}${r.must_change_password ? '  (temporary password)' : ''}  last sign-in: ${r.last_login_at ? new Date(r.last_login_at).toISOString() : 'never'}`);
+    for (const r of rows) console.log(`${r.email}  ${r.full_name}  ${r.is_active ? 'active' : 'DEACTIVATED'}${r.must_change_password ? '  (temporary password)' : ''}${r.totp_enabled_at ? '  (two-step sign-in on)' : ''}  last sign-in: ${r.last_login_at ? new Date(r.last_login_at).toISOString() : 'never'}`);
     return;
   }
   if (command === 'create') {
@@ -66,6 +67,20 @@ await asSystem(async () => {
     await q('UPDATE platform_sessions SET revoked_at = now() WHERE admin_id = $1 AND revoked_at IS NULL', [a.id]);
     await log('platform.admin.reset_password', a.id);
     console.log(`Temporary password for ${email} (shown once): ${pw}\nEvery existing platform sign-in of this account has ended.`);
+  } else if (command === 'reset-2fa') {
+    if (!(await one(`SELECT 1 FROM schema_migrations WHERE version = '035_platform_sessions_and_two_factor'`))) {
+      console.log('This database does not have migration 035 yet, so there is no second factor to reset.');
+      exitCode = 1;
+      return;
+    }
+    // Clears the authenticator and recovery codes and ends every sign-in. If the platform requires a second factor,
+    // the next sign-in can do nothing but set one up again.
+    await q(`UPDATE platform_admins SET totp_secret_box = NULL, totp_enabled_at = NULL, totp_last_step = NULL, totp_pending_box = NULL, totp_pending_at = NULL, failed_login_count = 0, locked_until = NULL, updated_at = now() WHERE id = $1`, [a.id]);
+    await q('DELETE FROM platform_admin_recovery_codes WHERE admin_id = $1', [a.id]);
+    await q('UPDATE platform_login_challenges SET used_at = now() WHERE admin_id = $1 AND used_at IS NULL', [a.id]);
+    await q('UPDATE platform_sessions SET revoked_at = now() WHERE admin_id = $1 AND revoked_at IS NULL', [a.id]);
+    await log('platform.admin.reset_two_factor', a.id);
+    console.log(`Two-step sign-in for ${email} is off; every platform sign-in of this account has ended. They sign in with their password and set it up again.`);
   } else if (command === 'deactivate' || command === 'activate') {
     await q('UPDATE platform_admins SET is_active = $2, updated_at = now() WHERE id = $1', [a.id, command === 'activate']);
     if (command === 'deactivate') await q('UPDATE platform_sessions SET revoked_at = now() WHERE admin_id = $1 AND revoked_at IS NULL', [a.id]);

@@ -11,7 +11,7 @@ import { eachCompany, eachRecord, throwIfAny } from './runner.js';
 
 const WAIT_HOURS = 24;
 
-export const sweepOverdueApprovals = (now = new Date()) => eachCompany(() => overdueForCompany(now));
+export const sweepOverdueApprovals = (now = new Date()) => eachCompany(() => overdueForCompany(now), undefined, 'messaging');
 
 async function overdueForCompany(now: Date) {
   const items = await overdueItems(now);

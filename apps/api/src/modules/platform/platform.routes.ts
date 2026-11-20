@@ -19,8 +19,19 @@ import { DUMMY_HASH, hashPassword, needsRehash, passwordPolicyError, verifyPassw
 import { audit } from '../../lib/audit.js';
 import { emailTaken } from '../../lib/tenancy.js';
 import { tempPassword } from '../employees/employees.routes.js';
-import { issueAccountToken, sendInvitation, unusablePassword } from '../../lib/account-tokens.js';
+import { issueAccountToken, resetText, sendAccountMail, sendInvitation, unusablePassword } from '../../lib/account-tokens.js';
 import { FEATURES, STANDING_COLUMNS, getPlatformSettings, invalidatePlatformSettings, normalizeFeatures, standingFromRow } from '../../lib/company.js';
+import {
+  CHALLENGE_MAX_ATTEMPTS,
+  beginEnrolment,
+  checkSecondFactor,
+  confirmEnrolment,
+  disableTwoFactor,
+  issueChallenge,
+  lockChallenge,
+  regenerateRecoveryCodes,
+  twoFactorStatus,
+} from '../../lib/platform-two-factor.js';
 import {
   PLATFORM_REFRESH_COOKIE,
   clearPlatformCookies,
@@ -44,8 +55,34 @@ const limiter = (limit: number) =>
     message: { error: { code: 'RATE_LIMITED', message: 'Too many attempts. Try again in a few minutes.' } },
   });
 const loginLimiter = limiter(10);
+/** Authenticator and recovery codes, per address: with the lock after 5 wrong codes, guessing 6 digits is hopeless. */
+const codeLimiter = limiter(20);
 
-const publicAdmin = (a: any) => ({ id: a.id, email: a.email, fullName: a.full_name, mustChangePassword: a.must_change_password, lastLoginAt: a.last_login_at ?? null });
+/** The signed-in administrator as the console sees them, with where their second factor stands. */
+async function adminView(a: any) {
+  const tf = await twoFactorStatus(a.id);
+  const required = (await getPlatformSettings()).security.requireTwoFactor;
+  return {
+    id: a.id,
+    email: a.email,
+    fullName: a.full_name,
+    mustChangePassword: a.must_change_password,
+    lastLoginAt: a.last_login_at ?? null,
+    twoFactor: { enabled: tf.enabled, enabledAt: tf.enabledAt, recoveryCodesLeft: tf.recoveryCodesLeft, required, setupRequired: required && !tf.enabled },
+  };
+}
+
+/** Re-checks the signed-in administrator's password before a change to their sign-in. */
+async function confirmPassword(adminId: string, password: string) {
+  const a = await one('SELECT password_hash FROM platform_admins WHERE id = $1', [adminId]);
+  if (!a || !(await verifyPassword(password, a.password_hash))) throw badRequest('WRONG_PASSWORD', 'Your password is incorrect.');
+}
+
+/** Re-checks a current authenticator code (it is then used up, like any code). */
+async function confirmCode(adminId: string, code: string) {
+  const ok = await tx((db) => checkSecondFactor(adminId, { code }, db));
+  if (!ok) throw badRequest('WRONG_CODE', 'That code is not right. Try the newest code from your authenticator app.');
+}
 
 // ── Platform sign-in ──
 export const platformAuthRouter = Router();
@@ -79,22 +116,77 @@ mount(platformAuthRouter, '/api/v1/platform/auth', 'platform', [
       }
       if (locked) throw new HttpError(423, 'ACCOUNT_LOCKED', 'Too many failed attempts. Try again later.');
       if (!a.is_active) throw unauthorized('This account is deactivated.');
-      await q('UPDATE platform_admins SET failed_login_count = 0, locked_until = NULL, last_login_at = now() WHERE id = $1', [a.id]);
       if (needsRehash(a.password_hash)) await q('UPDATE platform_admins SET password_hash = $2 WHERE id = $1', [a.id, await hashPassword(body.password)]);
+      if (a.totp_enabled_at) {
+        // Second factor on: the password alone gives no session, only a ticket for the code step (/login/verify).
+        // The failure count is left as it is, so wrong codes keep counting towards the same lock.
+        const challenge = await issueChallenge(a.id, req);
+        await platformAudit({ adminId: a.id, action: 'platform.auth.password_ok_code_required', targetType: 'platform_admin', targetId: a.id, req });
+        return { twoFactorRequired: true, challenge: challenge.token, expiresInSeconds: challenge.expiresInSeconds };
+      }
+      await q('UPDATE platform_admins SET failed_login_count = 0, locked_until = NULL, last_login_at = now() WHERE id = $1', [a.id]);
       const csrfToken = setPlatformCookies(res, await signPlatformAccessToken(a.id), await issuePlatformSession(a.id, req));
       await platformAudit({ adminId: a.id, action: 'platform.auth.login', targetType: 'platform_admin', targetId: a.id, req });
-      return { admin: publicAdmin(a), csrfToken };
+      return { admin: await adminView(a), csrfToken };
+    },
+  }),
+  route({
+    method: 'post',
+    path: '/login/verify',
+    summary: 'Second sign-in step: the code from the authenticator app, or a recovery code (sets the session cookies)',
+    access: 'public',
+    pre: [codeLimiter],
+    body: z
+      .object({
+        challenge: z.string().min(20).max(200),
+        code: z.string().trim().regex(/^\d{3}\s?\d{3}$/).optional(),
+        recoveryCode: z.string().trim().min(10).max(20).optional(),
+      })
+      .refine((b) => !!b.code !== !!b.recoveryCode, { message: 'Give either the code or a recovery code.' }),
+    handler: async ({ body, req, res }) => {
+      const outcome = await tx(async (db) => {
+        const c = await lockChallenge(body.challenge, db);
+        if (!c) return { kind: 'expired' as const };
+        if (!c.is_active) return { kind: 'expired' as const };
+        if (c.locked_until && new Date(c.locked_until) > new Date()) return { kind: 'locked' as const };
+        const how = await checkSecondFactor(c.admin_id, { code: body.code, recoveryCode: body.recoveryCode }, db);
+        if (!how) {
+          await q('UPDATE platform_login_challenges SET attempts = attempts + 1 WHERE id = $1', [c.id], db);
+          const r = await one(
+            `UPDATE platform_admins SET failed_login_count = CASE WHEN locked_until IS NOT NULL THEN 1 ELSE failed_login_count + 1 END,
+               locked_until = CASE WHEN locked_until IS NULL AND failed_login_count + 1 >= $2 THEN now() + make_interval(mins => $3) END
+             WHERE id = $1 RETURNING locked_until`,
+            [c.admin_id, LOCK_AFTER, LOCK_MINUTES],
+            db,
+          );
+          if (r?.locked_until) await q('UPDATE platform_login_challenges SET used_at = now() WHERE admin_id = $1 AND used_at IS NULL', [c.admin_id], db);
+          await platformAudit({ adminId: null, action: r?.locked_until ? 'platform.auth.locked' : 'platform.auth.code_failed', targetType: 'platform_admin', targetId: c.admin_id, req }, db);
+          return { kind: 'wrong' as const, attemptsLeft: Math.max(0, CHALLENGE_MAX_ATTEMPTS - c.attempts - 1) };
+        }
+        await q('UPDATE platform_login_challenges SET used_at = now() WHERE id = $1', [c.id], db);
+        await q('UPDATE platform_admins SET failed_login_count = 0, locked_until = NULL, last_login_at = now() WHERE id = $1', [c.admin_id], db);
+        return { kind: 'ok' as const, adminId: c.admin_id as string, how };
+      });
+      // Outside the transaction, so a wrong code's count is kept.
+      if (outcome.kind === 'expired') throw badRequest('CHALLENGE_EXPIRED', 'This sign-in step has expired or was used up. Sign in again with your password.');
+      if (outcome.kind === 'locked') throw new HttpError(423, 'ACCOUNT_LOCKED', 'Too many failed attempts. Try again later.');
+      if (outcome.kind === 'wrong') throw new HttpError(401, 'WRONG_CODE', 'That code is not right. Check the time on your phone and try the newest code.', { attemptsLeft: outcome.attemptsLeft });
+      const csrfToken = setPlatformCookies(res, await signPlatformAccessToken(outcome.adminId), await issuePlatformSession(outcome.adminId, req));
+      await platformAudit({ adminId: outcome.adminId, action: 'platform.auth.login', targetType: 'platform_admin', targetId: outcome.adminId, after: { secondFactor: outcome.how === 'RECOVERY' ? 'recovery code' : 'authenticator' }, req });
+      const a = await one('SELECT * FROM platform_admins WHERE id = $1', [outcome.adminId]);
+      return { admin: await adminView(a), csrfToken };
     },
   }),
   route({
     method: 'post',
     path: '/refresh',
-    summary: 'Rotate the platform session (cookie)',
+    summary: 'Rotate the platform session (cookie). Two tabs refreshing at once both keep the sign-in.',
     access: 'public',
-    handler: async ({ req, res }) => {
+    body: z.object({ requestId: z.string().min(16).max(128).regex(/^[A-Za-z0-9_-]+$/).optional() }).optional(),
+    handler: async ({ req, res, body }) => {
       const token = req.cookies?.[PLATFORM_REFRESH_COOKIE];
       if (!token) throw unauthorized('No platform session');
-      const r = await rotatePlatformSession(token);
+      const r = await rotatePlatformSession(token, body?.requestId);
       return { ok: true, csrfToken: setPlatformCookies(res, r.accessToken, r.refreshToken) };
     },
   }),
@@ -116,7 +208,68 @@ mount(platformAuthRouter, '/api/v1/platform/auth', 'platform', [
     path: '/me',
     summary: 'The signed-in platform administrator',
     access: 'platform',
-    handler: async ({ platform }) => ({ admin: publicAdmin(await one('SELECT * FROM platform_admins WHERE id = $1', [platform.id])) }),
+    handler: async ({ platform }) => ({ admin: await adminView(await one('SELECT * FROM platform_admins WHERE id = $1', [platform.id])) }),
+  }),
+
+  // ── Two-step sign-in (an authenticator app), lib/platform-two-factor.ts ──
+  route({
+    method: 'post',
+    path: '/two-factor/setup',
+    summary: 'Start setting up (or replacing) your authenticator app: returns a QR code and the secret, shown once',
+    access: 'platform',
+    pre: [codeLimiter],
+    body: z.object({ password: z.string().min(1).max(200) }),
+    handler: async ({ body, platform }) => {
+      await confirmPassword(platform.id, body.password);
+      return beginEnrolment(platform);
+    },
+  }),
+  route({
+    method: 'post',
+    path: '/two-factor/enable',
+    summary: 'Confirm the authenticator with a code from it: two-step sign-in is on; returns recovery codes once and ends your other sign-ins',
+    access: 'platform',
+    pre: [codeLimiter],
+    body: z.object({ code: z.string().trim().regex(/^\d{3}\s?\d{3}$/) }),
+    handler: async ({ body, platform, req, res }) => {
+      const before = await twoFactorStatus(platform.id);
+      const codes = await confirmEnrolment(platform.id, body.code);
+      if (!codes) throw badRequest('WRONG_CODE', 'That code is not right, or the setup took longer than 30 minutes. Try the newest code, or start again.');
+      await revokeAllPlatformSessions(platform.id);
+      await platformAudit({ adminId: platform.id, action: before.enabled ? 'platform.auth.two_factor_replaced' : 'platform.auth.two_factor_enabled', targetType: 'platform_admin', targetId: platform.id, req });
+      return { recoveryCodes: codes, csrfToken: setPlatformCookies(res, await signPlatformAccessToken(platform.id), await issuePlatformSession(platform.id, req)) };
+    },
+  }),
+  route({
+    method: 'post',
+    path: '/two-factor/recovery-codes',
+    summary: 'Replace your recovery codes (the old ones stop working); needs your password and a current code',
+    access: 'platform',
+    pre: [codeLimiter],
+    body: z.object({ password: z.string().min(1).max(200), code: z.string().trim().regex(/^\d{3}\s?\d{3}$/) }),
+    handler: async ({ body, platform, req }) => {
+      await confirmPassword(platform.id, body.password);
+      await confirmCode(platform.id, body.code);
+      const codes = await regenerateRecoveryCodes(platform.id);
+      await platformAudit({ adminId: platform.id, action: 'platform.auth.recovery_codes_replaced', targetType: 'platform_admin', targetId: platform.id, req });
+      return { recoveryCodes: codes };
+    },
+  }),
+  route({
+    method: 'post',
+    path: '/two-factor/disable',
+    summary: 'Turn two-step sign-in off; needs your password and a current code (refused while the platform requires it)',
+    access: 'platform',
+    pre: [codeLimiter],
+    body: z.object({ password: z.string().min(1).max(200), code: z.string().trim().regex(/^\d{3}\s?\d{3}$/) }),
+    handler: async ({ body, platform, req }) => {
+      if ((await getPlatformSettings()).security.requireTwoFactor) throw conflict('TWO_FACTOR_REQUIRED', 'The platform requires two-step sign-in. To move to a new phone, set the authenticator up again instead.');
+      await confirmPassword(platform.id, body.password);
+      await confirmCode(platform.id, body.code);
+      await disableTwoFactor(platform.id);
+      await platformAudit({ adminId: platform.id, action: 'platform.auth.two_factor_disabled', targetType: 'platform_admin', targetId: platform.id, req });
+      return { ok: true };
+    },
   }),
   route({
     method: 'post',
@@ -370,7 +523,29 @@ mount(platformRouter, '/api/v1/platform', 'platform', [
          FROM platform_audit_logs l LEFT JOIN platform_admins a ON a.id = l.admin_id WHERE l.org_id = $1 ORDER BY l.created_at DESC LIMIT 50`,
         [params.id],
       );
-      return { company, owners, history };
+      // How much the company uses GeoAttend: counts and timestamps only, never whose attendance or where.
+      const activity = await one(
+        `SELECT (SELECT count(*)::int FROM workplaces w WHERE w.org_id = $1 AND w.is_active) AS workplaces,
+                (SELECT count(*)::int FROM users u WHERE u.org_id = $1 AND u.role = 'EMPLOYEE' AND NOT u.is_active) AS inactive_employees,
+                (SELECT max(s.started_at) FROM tracking_sessions s JOIN users u ON u.id = s.employee_id WHERE u.org_id = $1) AS last_shift_started_at,
+                (SELECT max(d.last_seen_at) FROM device_registrations d JOIN users u ON u.id = d.user_id WHERE u.org_id = $1) AS last_phone_seen_at`,
+        [params.id],
+      );
+      const times = [company.lastSignInAt, activity.last_shift_started_at, activity.last_phone_seen_at].filter(Boolean).map((t) => new Date(t).getTime());
+      return {
+        company,
+        usage: {
+          ...company.usage,
+          workplaces: activity.workplaces,
+          inactiveEmployees: activity.inactive_employees,
+          lastSignInAt: company.lastSignInAt,
+          lastShiftStartedAt: activity.last_shift_started_at,
+          lastPhoneSeenAt: activity.last_phone_seen_at,
+          lastActivityAt: times.length ? new Date(Math.max(...times)).toISOString() : null,
+        },
+        owners,
+        history,
+      };
     },
   }),
   route({
@@ -535,6 +710,37 @@ mount(platformRouter, '/api/v1/platform', 'platform', [
       return out;
     },
   }),
+  route({
+    method: 'post',
+    path: '/companies/:id/owners/:userId/password-reset',
+    summary: 'E-mail an owner a one-time link to choose a new password (the platform never sees or sets the password)',
+    access: 'platform',
+    pre: [limiter(30)],
+    params: z.object({ id: z.uuid(), userId: z.uuid() }),
+    handler: async ({ params, platform, req }) => {
+      const u = await one(
+        `SELECT u.id, u.email, u.full_name, u.is_active, u.last_login_at, o.status AS org_status FROM users u JOIN administrator_profiles ap ON ap.user_id = u.id JOIN organizations o ON o.id = u.org_id
+         WHERE u.id = $1 AND u.org_id = $2 AND u.role = 'ADMIN' AND ap.access = 'OWNER'`,
+        [params.userId, params.id],
+      );
+      if (!u) throw notFound('Owner');
+      if (!u.is_active) throw conflict('INACTIVE', 'This owner is deactivated.');
+      if (u.org_status !== 'ACTIVE') throw conflict('COMPANY_SUSPENDED', 'The company is suspended: a reset link would not work until it is reactivated.');
+      if (!u.last_login_at) throw conflict('NOT_SIGNED_IN_YET', 'This owner has never signed in: send the invitation again instead.');
+      // The link goes to the owner's own address only. It is not shown here: whoever holds it can take over the account.
+      const link = await tx((db) => issueAccountToken(u.id, 'PASSWORD_RESET', null, db));
+      const emailed = await sendAccountMail(u.email, 'Reset your GeoAttend password', resetText({ fullName: u.full_name, url: link.url }));
+      await record(platform, req, { action: 'platform.company.owner_password_reset', orgId: params.id, targetType: 'user', targetId: u.id, after: { emailed } });
+      return {
+        emailed,
+        to: u.email,
+        expiresAt: link.expiresAt,
+        message: emailed
+          ? `A reset link is on its way to ${u.email}. It works once, for 60 minutes; their current password keeps working until they use it.`
+          : 'The e-mail could not be sent: SMTP is not set up on the server (SMTP_URL, EMAIL_FROM). Nothing was sent; the owner’s password is unchanged.',
+      };
+    },
+  }),
 
   route({
     method: 'get',
@@ -601,10 +807,15 @@ mount(platformRouter, '/api/v1/platform', 'platform', [
         signup: z.object({ enabled: z.boolean(), editionCode: z.string().max(40), trialDays: z.number().int().min(1).max(365) }).strict().optional(),
         subscriptions: z.object({ graceDays: z.number().int().min(0).max(90), warningDays: z.number().int().min(0).max(120) }).strict().optional(),
         support: z.object({ email: z.email().max(200).nullable(), phone: z.string().trim().max(40).nullable() }).strict().optional(),
+        security: z.object({ requireTwoFactor: z.boolean() }).strict().optional(),
       })
       .strict(),
     handler: async ({ body, platform, req }) => {
       if (body.signup) await loadEdition(body.signup.editionCode);
+      // Whoever switches the requirement on must already have a second factor, or they would lock themselves out of everything but setting one up.
+      if (body.security?.requireTwoFactor && !(await twoFactorStatus(platform.id)).enabled) {
+        throw conflict('TWO_FACTOR_NOT_SET_UP', 'Set up two-step sign-in for your own account first (Account › Two-step sign-in), then require it for everyone.');
+      }
       invalidatePlatformSettings();
       const before = await getPlatformSettings();
       const after = structuredClone(before);

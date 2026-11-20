@@ -159,7 +159,7 @@ const companiesWithDigests = async () =>
        OR s.value->>'supervisorSummaries' = 'true' OR s.value->>'employeeSummaries' = 'true')`,
   )).map((r) => r.org_id as string);
 
-export const sweepDigests = (now = new Date()) => eachCompany((orgId) => digestsForCompany(orgId, now), companiesWithDigests);
+export const sweepDigests = (now = new Date()) => eachCompany((orgId) => digestsForCompany(orgId, now), companiesWithDigests, 'messaging');
 
 /** Claims a slot, produces it and records the result. A failure leaves the slot open for another try. */
 async function attempt(orgId: string, slot: string, produce: () => Promise<Record<string, string>>) {
