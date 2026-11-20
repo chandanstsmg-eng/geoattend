@@ -1,6 +1,7 @@
-/** One approved payslip, with a share button (WhatsApp, e-mail…). */
+/** One approved payslip, as a PDF to open, keep or share, and a share button for a text summary (WhatsApp, e-mail…). */
 import { useLocalSearchParams } from 'expo-router';
-import { Share, StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Alert, Share, StyleSheet, Text, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { Badge, Button, Card, ErrorState, H2, Loading, Muted, Row, Screen } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api/client';
@@ -8,10 +9,12 @@ import type { Payslip } from '../../lib/api/types';
 import { inr, monthName } from '../../lib/money';
 import { payLines, statutoryTotal } from '../../lib/pay-lines';
 import { colors, space } from '../../lib/theme';
+import { openPdf } from '../../lib/open-pdf';
 
 export default function PayslipScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const q = useQuery({ queryKey: ['me', 'payslip', id], queryFn: () => api<Payslip>(`/me/payslips/${id}`), enabled: !!id });
+  const [saving, setSaving] = useState(false);
   if (q.isPending) return <Loading label="Loading payslip…" />;
   if (!q.data) return <Screen><ErrorState message={errorMessage(q.error)} onRetry={() => void q.refetch()} /></Screen>;
   const p = q.data;
@@ -29,6 +32,17 @@ export default function PayslipScreen() {
       `Net pay ${inr(r.net)}`,
     ].filter(Boolean);
     void Share.share({ message: text.join('\n') });
+  };
+
+  const download = async () => {
+    setSaving(true);
+    try {
+      await openPdf(`/me/payslips/${id}?format=pdf`, `payslip_${(p.data.employee.employeeCode || 'me').replace(/[^A-Za-z0-9_-]/g, '_')}_${p.month}.pdf`, `Payslip ${monthName(p.month)}`);
+    } catch (err) {
+      Alert.alert('Could not download the PDF', errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -62,6 +76,7 @@ export default function PayslipScreen() {
         {r.carryForward > 0 ? <Muted>{inr(r.carryForward)} of your deductions could not be taken from this month’s pay and will be recovered next month.</Muted> : null}
         {statutoryTotal(r) > 0 ? <Muted>PF, ESI, professional tax and TDS are deducted as set up by your employer.</Muted> : null}
       </Card>
+      <Button title="Download PDF" onPress={() => void download()} loading={saving} accessibilityHint="Opens your payslip as a PDF that you can save or share" />
       <Button title="Share payslip" variant="secondary" onPress={share} />
     </Screen>
   );

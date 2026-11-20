@@ -15,6 +15,7 @@ import { workFlags } from '../reports/reports.routes.js';
 import { computeMonth } from '../payroll/payroll.routes.js';
 import { assertPayrollEnabled } from '../payroll/guard.js';
 import { payslipLines } from '../payroll/payroll.service.js';
+import { sendPayslipPdf } from '../payroll/payroll-files.js';
 import { config } from '../../config.js';
 import { audit } from '../../lib/audit.js';
 
@@ -164,10 +165,11 @@ mount(meRouter, '/api/v1/me', 'me', [
   route({
     method: 'get',
     path: '/payslips/:id',
-    summary: 'One of my payslips',
+    summary: 'One of my payslips; format=pdf: as an A4 PDF',
     access: 'employee',
     params: z.object({ id: z.uuid() }),
-    handler: async ({ user, params }) => {
+    query: z.object({ format: z.enum(['json', 'pdf']).default('json') }),
+    handler: async ({ user, params, query, req, res }) => {
       assertPayrollEnabled();
       if (!user.company?.features.payroll) throw notFound('Payslip'); // not in the company's plan, as /me/earnings
       const p = await one(
@@ -176,6 +178,7 @@ mount(meRouter, '/api/v1/me', 'me', [
         [params.id, user.id],
       );
       if (!p) throw notFound('Payslip');
+      if (query.format === 'pdf') return sendPayslipPdf({ user, req, res }, { id: p.id, month: p.month, status: p.status, paidAt: p.paid_at, companyName: p.company_name, data: p.data });
       return { ...p, lines: payslipLines(p.data) };
     },
   }),

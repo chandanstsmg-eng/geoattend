@@ -22,7 +22,7 @@ import { defaultDate } from '../reports/reports.routes.js';
 import { unconfirmedDays } from '../reports/insights.routes.js';
 import { assertPayrollEnabled, assertPayrollMonthOpen, lockPayrollMonth } from './guard.js';
 import { exportFormat, sendReportFile } from '../reports/report-files.js';
-import { salarySheet } from './payroll-files.js';
+import { salarySheet, sendPayslipPdf, sendRegisterFile } from './payroll-files.js';
 import { buildRegister, carryNote, computeMonth, currentRun, getPayrollSettings, nextMonth, payslipLines, savePayrollSettings } from './payroll.service.js';
 
 
@@ -39,7 +39,7 @@ const payColumns = `pay_type, amount::float AS amount, ot_multiplier::float AS o
   pf_opt_out, esi_opt_out, pt_opt_out, tds_monthly::float AS tds_monthly, basic_monthly::float AS basic_monthly, updated_at`;
 
 const payslipSelect = `
-  SELECT p.*, r.status AS run_status, r.approved_at, r.paid_at, o.name AS company_name, o.phone AS company_phone
+  SELECT p.*, r.status AS run_status, r.approved_at, r.paid_at, r.superseded_at, o.name AS company_name, o.phone AS company_phone
   FROM payslips p JOIN payroll_runs r ON r.id = p.run_id JOIN organizations o ON o.id = r.org_id`;
 
 export const payrollRouter = Router();
@@ -196,15 +196,19 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
   route({
     method: 'get',
     path: '/payslips/:id',
-    summary: 'One payslip (frozen at approval)',
+    summary: 'One payslip (frozen at approval); format=pdf: the payslip as an A4 PDF',
     access: 'admin',
     ownerOnly: true,
     params: idParams,
     scope: 'payslip',
-    handler: async ({ params }) => {
+    query: z.object({ format: z.enum(['json', 'pdf']).default('json') }),
+    handler: async ({ params, query, user, req, res }) => {
       // Salary details stay closed while payroll is off, frozen payslips included (Phase I review).
       assertPayrollEnabled();
       const slip = await one(`${payslipSelect} WHERE p.id = $1`, [params.id]);
+      if (slip && query.format === 'pdf') {
+        return sendPayslipPdf({ user, req, res }, { id: slip.id, month: slip.month, status: slip.run_status, paidAt: slip.paid_at, superseded: !!slip.superseded_at, companyName: slip.company_name, data: slip.data });
+      }
       return slip && { ...slip, lines: payslipLines(slip.data) };
     },
   }),
@@ -232,13 +236,16 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
   route({
     method: 'get',
     path: '/:month/register',
-    summary: 'Payroll register: one row per paid employee (earnings, deductions, net pay) with totals',
+    summary: 'Payroll register: one row per paid employee (earnings, deductions, net pay) with totals; format=xlsx|pdf: as a file (a month not yet approved is marked draft)',
     access: 'admin',
     ownerOnly: true,
     params: monthParam,
-    handler: async ({ params, user }) => {
+    query: z.object({ format: z.enum(['json', 'xlsx', 'pdf']).default('json') }),
+    handler: async ({ params, query, user, req, res }) => {
       assertPayrollEnabled();
-      return buildRegister(user.orgId, params.month);
+      const register = await buildRegister(user.orgId, params.month);
+      if (query.format === 'json') return register;
+      await sendRegisterFile({ user, req, res }, query.format, register);
     },
   }),
   route({

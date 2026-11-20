@@ -3,30 +3,18 @@
  * it, with the same statement as a PDF to open, keep or share.
  */
 import { useState } from 'react';
-import { Alert, Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
-import { File, Paths } from 'expo-file-system';
 import { Badge, Button, Card, ErrorState, H2, Loading, Muted, Row, Screen } from '../../components/ui';
-import { api, apiFile, errorMessage } from '../../lib/api/client';
+import { api, errorMessage } from '../../lib/api/client';
+import { openPdf } from '../../lib/open-pdf';
 import { localISODate } from '../../lib/format';
 import { monthName } from '../../lib/money';
 import { dayStatus, hoursText, isQuietDay, shiftMonth, statementFileName, type MonthStatement, type MonthStatementDay } from '../../lib/month-statement';
 import { colors, font, space, TOUCH } from '../../lib/theme';
 
-/** Saves the PDF in the app's cache and hands it to the phone's viewer (which can share or save it). */
-async function openPdf(month: string, code: string | null | undefined) {
-  const { bytes, filename } = await apiFile(`/me/month-statement?month=${month}&format=pdf`);
-  const file = new File(Paths.cache, filename && /\.pdf$/i.test(filename) ? filename.replace(/[^A-Za-z0-9._-]/g, '_') : statementFileName(month, code));
-  file.create({ overwrite: true });
-  await file.write(new Uint8Array(bytes));
-  if (await File.canPreview(file, { mimeType: 'application/pdf' }).catch(() => false)) {
-    await File.preview(file, { mimeType: 'application/pdf', title: `Statement ${monthName(month)}` });
-    return;
-  }
-  // No viewer for PDFs: iOS can still share the file itself; Android needs a PDF app.
-  if (Platform.OS === 'ios') await Share.share({ url: file.uri, title: `Statement ${monthName(month)}` });
-  else Alert.alert('No app to open PDFs', 'Install a PDF viewer (for example Google Drive) and try again.');
-}
+/** The statement as a PDF, opened in the phone's viewer. */
+const openStatementPdf = (month: string, code: string | null | undefined) => openPdf(`/me/month-statement?month=${month}&format=pdf`, statementFileName(month, code), `Statement ${monthName(month)}`);
 
 function DayItem({ d }: { d: MonthStatementDay }) {
   const s = dayStatus(d);
@@ -69,7 +57,7 @@ export default function MonthStatementScreen() {
   const download = async () => {
     setSaving(true);
     try {
-      await openPdf(month, q.data?.employee.employeeCode);
+      await openStatementPdf(month, q.data?.employee.employeeCode);
     } catch (err) {
       Alert.alert('Could not download the PDF', errorMessage(err));
     } finally {

@@ -86,6 +86,9 @@ export interface ReportFile {
 const fontPath = (name: string) => fileURLToPath(new URL(`../../assets/fonts/${name}`, import.meta.url));
 const FONT = fontPath('DejaVuSansCondensed.ttf');
 const FONT_BOLD = fontPath('DejaVuSansCondensed-Bold.ttf');
+/** The bundled fonts (they have ₹), for documents laid out by hand (the payslip PDF). */
+export const PDF_FONTS = { body: FONT, bold: FONT_BOLD };
+export { generatedText as generatedLine };
 
 const NUMERIC = /^-?(0|[1-9]\d*)(\.\d+)?$/;
 const isNumeric = (v: unknown) => (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && NUMERIC.test(v));
