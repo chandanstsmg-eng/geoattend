@@ -1733,6 +1733,28 @@
             }
           },
           {
+            "name": "employmentType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "IN_HOUSE",
+                "CONTRACT"
+              ]
+            }
+          },
+          {
+            "name": "agency",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "required": false,
@@ -1866,6 +1888,28 @@
                 "true",
                 "false"
               ]
+            }
+          },
+          {
+            "name": "employmentType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "IN_HOUSE",
+                "CONTRACT"
+              ]
+            }
+          },
+          {
+            "name": "agency",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
             }
           },
           {
@@ -2005,6 +2049,28 @@
             }
           },
           {
+            "name": "employmentType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "IN_HOUSE",
+                "CONTRACT"
+              ]
+            }
+          },
+          {
+            "name": "agency",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "required": false,
@@ -2097,6 +2163,28 @@
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
             }
+          },
+          {
+            "name": "employmentType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "IN_HOUSE",
+                "CONTRACT"
+              ]
+            }
+          },
+          {
+            "name": "agency",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
           }
         ],
         "responses": {
@@ -2175,6 +2263,28 @@
               "type": "string",
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "employmentType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "IN_HOUSE",
+                "CONTRACT"
+              ]
+            }
+          },
+          {
+            "name": "agency",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
             }
           },
           {
@@ -2288,6 +2398,28 @@
               "type": "string",
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "employmentType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "IN_HOUSE",
+                "CONTRACT"
+              ]
+            }
+          },
+          {
+            "name": "agency",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
             }
           },
           {
@@ -2409,6 +2541,28 @@
             }
           },
           {
+            "name": "employmentType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "IN_HOUSE",
+                "CONTRACT"
+              ]
+            }
+          },
+          {
+            "name": "agency",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
             "name": "format",
             "in": "query",
             "required": false,
@@ -2522,6 +2676,28 @@
                 "true",
                 "false"
               ]
+            }
+          },
+          {
+            "name": "employmentType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "IN_HOUSE",
+                "CONTRACT"
+              ]
+            }
+          },
+          {
+            "name": "agency",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
             }
           },
           {
@@ -2640,6 +2816,155 @@
             }
           },
           {
+            "name": "employmentType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "IN_HOUSE",
+                "CONTRACT"
+              ]
+            }
+          },
+          {
+            "name": "agency",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "csv",
+              "type": "string",
+              "enum": [
+                "csv",
+                "xlsx",
+                "pdf"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Wrong role or not your resource"
+          }
+        }
+      }
+    },
+    "/api/v1/reports/workforce-split": {
+      "get": {
+        "tags": [
+          "reports"
+        ],
+        "summary": "In-house vs contract staff for a date range (headcount, rostered days, attendance, lateness, absences, hours, overtime), and contract staff per agency",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "x-access": "admin",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            }
+          },
+          {
+            "name": "workplaceId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "supervisorId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "includeSimulated",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "false",
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "employmentType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "IN_HOUSE",
+                "CONTRACT"
+              ]
+            }
+          },
+          {
+            "name": "agency",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
             "name": "format",
             "in": "query",
             "required": false,
@@ -2723,6 +3048,28 @@
                 "true",
                 "false"
               ]
+            }
+          },
+          {
+            "name": "employmentType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "IN_HOUSE",
+                "CONTRACT"
+              ]
+            }
+          },
+          {
+            "name": "agency",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
             }
           },
           {
@@ -3040,6 +3387,137 @@
         }
       }
     },
+    "/api/v1/payroll/settings": {
+      "get": {
+        "tags": [
+          "payroll"
+        ],
+        "summary": "Statutory deduction settings (PF, ESI, Professional Tax); all off until the owner turns them on",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "x-access": "admin",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Wrong role or not your resource"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "payroll"
+        ],
+        "summary": "Change the statutory deduction settings (applies to months not yet approved; fields left out keep their value)",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "x-access": "admin",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "pfEnabled": {
+                    "type": "boolean"
+                  },
+                  "pfEmployeeRate": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "pfApplyWageCeiling": {
+                    "type": "boolean"
+                  },
+                  "pfWageCeiling": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 10000000
+                  },
+                  "pfBasicSharePercent": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 100
+                  },
+                  "esiEnabled": {
+                    "type": "boolean"
+                  },
+                  "esiEmployeeRate": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "esiGrossThreshold": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 10000000
+                  },
+                  "ptEnabled": {
+                    "type": "boolean"
+                  },
+                  "ptMonthlyAmount": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Wrong role or not your resource"
+          }
+        }
+      }
+    },
     "/api/v1/payroll/pay/{id}": {
       "get": {
         "tags": [
@@ -3093,7 +3571,7 @@
         "tags": [
           "payroll"
         ],
-        "summary": "Set how an employee is paid",
+        "summary": "Set how an employee is paid, their statutory opt-outs and monthly TDS",
         "security": [
           {
             "bearer": []
@@ -3146,6 +3624,32 @@
                     "type": "number",
                     "minimum": 1,
                     "maximum": 24
+                  },
+                  "pfOptOut": {
+                    "type": "boolean"
+                  },
+                  "esiOptOut": {
+                    "type": "boolean"
+                  },
+                  "ptOptOut": {
+                    "type": "boolean"
+                  },
+                  "tdsMonthly": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 10000000
+                  },
+                  "basicMonthly": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 10000000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -3269,7 +3773,7 @@
         "tags": [
           "payroll"
         ],
-        "summary": "Remove an adjustment (only while the month is open)",
+        "summary": "Remove an adjustment (only while the month is open; carried-forward amounts go when their source month is reopened)",
         "security": [
           {
             "bearer": []
@@ -3319,7 +3823,7 @@
         "tags": [
           "payroll"
         ],
-        "summary": "One payslip (frozen at approval)",
+        "summary": "One payslip (frozen at approval); format=pdf: the payslip as an A4 PDF",
         "security": [
           {
             "bearer": []
@@ -3338,6 +3842,19 @@
               "type": "string",
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string",
+              "enum": [
+                "json",
+                "pdf"
+              ]
             }
           }
         ],
@@ -3413,12 +3930,75 @@
         }
       }
     },
+    "/api/v1/payroll/{month}/register": {
+      "get": {
+        "tags": [
+          "payroll"
+        ],
+        "summary": "Payroll register: one row per paid employee (earnings, deductions, net pay) with totals; format=xlsx|pdf: as a file (a month not yet approved is marked draft)",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "x-access": "admin",
+        "parameters": [
+          {
+            "name": "month",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string",
+              "enum": [
+                "json",
+                "xlsx",
+                "pdf"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Wrong role or not your resource"
+          }
+        }
+      }
+    },
     "/api/v1/payroll/{month}/approve": {
       "post": {
         "tags": [
           "payroll"
         ],
-        "summary": "Approve the month: freezes a payslip per employee and locks the month",
+        "summary": "Approve the month: freezes a payslip per employee, locks the month and carries any shortfall into the next month",
         "security": [
           {
             "bearer": []
@@ -3439,6 +4019,23 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "expectedTotalNet": {
+                    "type": "number",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success"
@@ -3516,7 +4113,7 @@
         "tags": [
           "payroll"
         ],
-        "summary": "Unlock an approved month: the run and its payslips stay as history (reason required)",
+        "summary": "Unlock an approved month: the run and its payslips stay as history, its carried-forward amounts are voided (reason required)",
         "security": [
           {
             "bearer": []
@@ -3635,7 +4232,7 @@
         "tags": [
           "payroll"
         ],
-        "summary": "Salary sheet for the month (CSV) — for your bank or accountant",
+        "summary": "Salary sheet for the month (CSV) — for your accountant (not a bank transfer file)",
         "security": [
           {
             "bearer": []
@@ -3827,7 +4424,7 @@
         "tags": [
           "me"
         ],
-        "summary": "One of my payslips",
+        "summary": "One of my payslips; format=pdf: as an A4 PDF",
         "security": [
           {
             "bearer": []
@@ -3846,6 +4443,19 @@
               "type": "string",
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string",
+              "enum": [
+                "json",
+                "pdf"
+              ]
             }
           }
         ],
@@ -4663,6 +5273,28 @@
             }
           },
           {
+            "name": "employmentType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "IN_HOUSE",
+                "CONTRACT"
+              ]
+            }
+          },
+          {
+            "name": "agency",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "required": false,
@@ -4800,6 +5432,24 @@
                       }
                     ]
                   },
+                  "employmentType": {
+                    "type": "string",
+                    "enum": [
+                      "IN_HOUSE",
+                      "CONTRACT"
+                    ]
+                  },
+                  "contractorAgency": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "password": {
                     "type": "string",
                     "maxLength": 200
@@ -4827,6 +5477,60 @@
             }
           }
         },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Wrong role or not your resource"
+          }
+        }
+      }
+    },
+    "/api/v1/employees/agencies": {
+      "get": {
+        "tags": [
+          "employees"
+        ],
+        "summary": "Contractors / agencies of the company’s contract staff, with how many employees each has (for pickers)",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "x-access": "admin",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "type": "string",
+              "enum": [
+                "active",
+                "inactive",
+                "all"
+              ]
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success"
@@ -4897,6 +5601,12 @@
                           "type": "string"
                         },
                         "designation": {
+                          "type": "string"
+                        },
+                        "employmentType": {
+                          "type": "string"
+                        },
+                        "contractorAgency": {
                           "type": "string"
                         }
                       },
@@ -5096,6 +5806,24 @@
                       {
                         "type": "string",
                         "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "employmentType": {
+                    "type": "string",
+                    "enum": [
+                      "IN_HOUSE",
+                      "CONTRACT"
+                    ]
+                  },
+                  "contractorAgency": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 200
                       },
                       {
                         "type": "null"
@@ -8530,6 +9258,28 @@
             }
           },
           {
+            "name": "employmentType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "IN_HOUSE",
+                "CONTRACT"
+              ]
+            }
+          },
+          {
+            "name": "agency",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "required": false,
@@ -9522,6 +10272,28 @@
                 "true",
                 "false"
               ]
+            }
+          },
+          {
+            "name": "employmentType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "IN_HOUSE",
+                "CONTRACT"
+              ]
+            }
+          },
+          {
+            "name": "agency",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
             }
           },
           {
@@ -14031,6 +14803,28 @@
             }
           },
           {
+            "name": "employmentType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "IN_HOUSE",
+                "CONTRACT"
+              ]
+            }
+          },
+          {
+            "name": "agency",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
             "name": "format",
             "in": "query",
             "required": false,
@@ -14074,7 +14868,7 @@
         "tags": [
           "reports"
         ],
-        "summary": "Monthly statements of every employee in scope: one XLSX sheet or one PDF section per employee (at most 300)",
+        "summary": "Monthly statements of every employee in scope (optionally in-house or contract staff, or one agency): one XLSX sheet or one PDF section per employee (at most 300)",
         "security": [
           {
             "bearer": []
@@ -14112,6 +14906,28 @@
               "type": "string",
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "employmentType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "IN_HOUSE",
+                "CONTRACT"
+              ]
+            }
+          },
+          {
+            "name": "agency",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
             }
           },
           {
@@ -14367,15 +15183,90 @@
         }
       }
     },
+    "/api/v1/platform/auth/login/verify": {
+      "post": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "Second sign-in step: the code from the authenticator app, or a recovery code (sets the session cookies)",
+        "security": [],
+        "x-access": "public",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "challenge": {
+                    "type": "string",
+                    "minLength": 20,
+                    "maxLength": 200
+                  },
+                  "code": {
+                    "type": "string",
+                    "pattern": "^\\d{3}\\s?\\d{3}$"
+                  },
+                  "recoveryCode": {
+                    "type": "string",
+                    "minLength": 10,
+                    "maxLength": 20
+                  }
+                },
+                "required": [
+                  "challenge"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/platform/auth/refresh": {
       "post": {
         "tags": [
           "platform"
         ],
-        "summary": "Rotate the platform session (cookie)",
+        "summary": "Rotate the platform session (cookie). Two tabs refreshing at once both keep the sign-in.",
         "security": [],
         "x-access": "public",
         "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "requestId": {
+                    "type": "string",
+                    "minLength": 16,
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9_-]+$"
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success"
@@ -14435,6 +15326,255 @@
         ],
         "x-access": "platform",
         "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Wrong role or not your resource"
+          }
+        }
+      }
+    },
+    "/api/v1/platform/auth/two-factor/setup": {
+      "post": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "Start setting up (or replacing) your authenticator app: returns a QR code and the secret, shown once",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "x-access": "platform",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "password": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "password"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Wrong role or not your resource"
+          }
+        }
+      }
+    },
+    "/api/v1/platform/auth/two-factor/enable": {
+      "post": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "Confirm the authenticator with a code from it: two-step sign-in is on; returns recovery codes once and ends your other sign-ins",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "x-access": "platform",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "pattern": "^\\d{3}\\s?\\d{3}$"
+                  }
+                },
+                "required": [
+                  "code"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Wrong role or not your resource"
+          }
+        }
+      }
+    },
+    "/api/v1/platform/auth/two-factor/recovery-codes": {
+      "post": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "Replace your recovery codes (the old ones stop working); needs your password and a current code",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "x-access": "platform",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "password": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "code": {
+                    "type": "string",
+                    "pattern": "^\\d{3}\\s?\\d{3}$"
+                  }
+                },
+                "required": [
+                  "password",
+                  "code"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Wrong role or not your resource"
+          }
+        }
+      }
+    },
+    "/api/v1/platform/auth/two-factor/disable": {
+      "post": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "Turn two-step sign-in off; needs your password and a current code (refused while the platform requires it)",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "x-access": "platform",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "password": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "code": {
+                    "type": "string",
+                    "pattern": "^\\d{3}\\s?\\d{3}$"
+                  }
+                },
+                "required": [
+                  "password",
+                  "code"
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success"
@@ -15705,6 +16845,66 @@
         }
       }
     },
+    "/api/v1/platform/companies/{id}/owners/{userId}/password-reset": {
+      "post": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "E-mail an owner a one-time link to choose a new password (the platform never sees or sets the password)",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "x-access": "platform",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Wrong role or not your resource"
+          }
+        }
+      }
+    },
     "/api/v1/platform/editions": {
       "get": {
         "tags": [
@@ -16008,6 +17208,18 @@
                     "required": [
                       "email",
                       "phone"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "security": {
+                    "type": "object",
+                    "properties": {
+                      "requireTwoFactor": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "requireTwoFactor"
                     ],
                     "additionalProperties": false
                   }
