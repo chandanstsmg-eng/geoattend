@@ -14,6 +14,7 @@ import { attendanceCounts, callerTeam, employeeSite, overtimeCounts, pendingMinu
 import { HttpError, badRequest } from '../../lib/errors.js';
 import type { AuthUser } from '../../lib/auth.js';
 import { computeHours, hoursText, loadPendingHours, loadWorkRecords, withPendingHours } from './hours.js';
+import { exportFormat, jsonOrFile, sendReportFile } from './report-files.js';
 
 /** Default "today": the business date of the workplace, or of the company (lib/dates.ts). */
 export const defaultDate = (orgId: string, workplaceId?: string | null) => orgToday(orgId, workplaceId ?? null);
@@ -342,6 +343,8 @@ const rangeQuery = z.object({
   /** The workplaces of this supervisor, as everywhere else. */
   supervisorId: z.uuid().optional(),
   includeSimulated: z.enum(['true', 'false']).default('false'),
+  /** Export routes: csv (default), xlsx or pdf (report-files.ts). */
+  format: exportFormat,
 });
 
 const hoursQuery = z.object({
@@ -354,6 +357,7 @@ const hoursQuery = z.object({
   /** Optional: a page of the list. Totals are always worked out over the whole period first. */
   limit: z.coerce.number().int().min(1).max(500).optional(),
   offset: z.coerce.number().int().min(0).default(0),
+  format: exportFormat,
 });
 
 const pageOf = <T>(rows: T[], q0: { limit?: number; offset?: number }) => (q0.limit ? rows.slice(q0.offset ?? 0, (q0.offset ?? 0) + q0.limit) : rows);
@@ -393,6 +397,7 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
     query: hoursQuery,
     handler: async ({ query, res, user, req }) => {
       const { rows } = await hoursFor(user, query);
+      if (query.format !== 'csv') return sendReportFile({ user, req, res }, { base: 'hours', format: query.format, query, filename: `attendance_summary_${query.from}_${query.to}`, title: 'Attendance summary', headers: ['Employee Name', 'Total Days Worked', 'Total Hours Worked'], rows: rows.filter(official).map((r) => [r.full_name, r.days, hoursText(r.total_minutes)]), sum: true });
       await audit({ actor: user, action: 'report.export', resourceType: 'hours_csv', after: { ...query, rows: rows.length }, req });
       sendCsv(res, `attendance_summary_${query.from}_${query.to}.csv`, toCsv(['Employee Name', 'Total Days Worked', 'Total Hours Worked'], rows.filter(official).map((r) => [r.full_name, r.days, hoursText(r.total_minutes)])));
     },
@@ -407,6 +412,7 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
     handler: async ({ query, res, user, req }) => {
       if (user.company && !user.company.features.overtime) throw new HttpError(403, 'FEATURE_NOT_IN_PLAN', 'This module is not part of your GeoAttend plan.', { feature: 'overtime' });
       const { rows } = await hoursFor(user, query);
+      if (query.format !== 'csv') return sendReportFile({ user, req, res }, { base: 'overtime', format: query.format, query, filename: `overtime_${query.from}_${query.to}`, title: 'Overtime', headers: ['Employee Name', 'Total Overtime Hours'], rows: rows.filter(official).map((r) => [r.full_name, hoursText(r.overtime_minutes)]), sum: true });
       await audit({ actor: user, action: 'report.export', resourceType: 'overtime_csv', after: { ...query, rows: rows.length }, req });
       sendCsv(res, `overtime_${query.from}_${query.to}.csv`, toCsv(['Employee Name', 'Total Overtime Hours'], rows.filter(official).map((r) => [r.full_name, hoursText(r.overtime_minutes)])));
     },
@@ -502,17 +508,17 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
     access: 'admin',
     ownerOnly: true,
     raw: true,
-    query: z.object({ month: z.string().regex(/^\d{4}-\d{2}$/, 'Expected YYYY-MM'), workplaceId: z.uuid().optional(), supervisorId: z.uuid().optional(), employeeId: z.uuid().optional(), includeSimulated: z.enum(['true', 'false']).default('false') }),
+    query: z.object({ month: z.string().regex(/^\d{4}-\d{2}$/, 'Expected YYYY-MM'), workplaceId: z.uuid().optional(), supervisorId: z.uuid().optional(), employeeId: z.uuid().optional(), includeSimulated: z.enum(['true', 'false']).default('false'), format: exportFormat }),
     handler: async ({ query, res, user, req }) => {
       const s = await monthlySummary(user.orgId, query.month, query.workplaceId ?? null, query.includeSimulated === 'true', query);
+      const head = ['Month', 'Employee ID', 'Employee', 'Workplace', 'Shifts scheduled', 'Present', 'Late', 'Leave (days)', 'Holidays', 'Absent', 'Hours worked', 'Overtime (hours)', 'Left early', 'Pending days (not counted)', 'Pending hours (not counted)'];
+      const rows = s.rows.map((r) => [query.month, r.employee_code, r.full_name, r.workplace_name, r.scheduled, r.present, r.late, r.leave, r.holidays, r.absent, (r.worked_minutes / 60).toFixed(2), (r.overtime_minutes / 60).toFixed(2), r.left_early, r.pending_days, (r.pending_minutes / 60).toFixed(2)]);
+      if (query.format !== 'csv') return sendReportFile({ user, req, res }, { base: 'monthly', format: query.format, query, filename: `monthly_${query.month}`, title: 'Monthly attendance', headers: head, rows, sum: head.slice(4), types: { Month: 'text' } });
       await audit({ actor: user, action: 'report.export', resourceType: 'monthly_csv', after: { ...query, rows: s.rows.length }, req });
       sendCsv(
         res,
         `monthly_${query.month}.csv`,
-        toCsv(
-          ['Month', 'Employee ID', 'Employee', 'Workplace', 'Shifts scheduled', 'Present', 'Late', 'Leave (days)', 'Holidays', 'Absent', 'Hours worked', 'Overtime (hours)', 'Left early', 'Pending days (not counted)', 'Pending hours (not counted)'],
-          s.rows.map((r) => [query.month, r.employee_code, r.full_name, r.workplace_name, r.scheduled, r.present, r.late, r.leave, r.holidays, r.absent, (r.worked_minutes / 60).toFixed(2), (r.overtime_minutes / 60).toFixed(2), r.left_early, r.pending_days, (r.pending_minutes / 60).toFixed(2)]),
-        ),
+        toCsv(head, rows),
       );
     },
   }),
@@ -522,9 +528,9 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
     summary: 'Attendance counts per day and workplace for a date range',
     access: 'admin',
     ownerOnly: true,
-    query: rangeQuery.omit({ employeeId: true }),
-    handler: async ({ query, user }) =>
-      q(
+    query: rangeQuery.omit({ employeeId: true }).extend({ format: jsonOrFile }),
+    handler: async ({ query, user, req, res }) => {
+      const rows = await q(
         `SELECT ar.shift_date, w.name AS workplace_name, count(*) FILTER (WHERE ${attendanceCounts()})::int AS attended,
                 count(*) FILTER (WHERE ar.is_late AND ${attendanceCounts()})::int AS late,
                 count(*) FILTER (WHERE ar.verification_status = 'MANUAL_APPROVED')::int AS manual,
@@ -534,7 +540,15 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
            AND ($6::uuid IS NULL OR ar.workplace_id = ANY(${SUPERVISOR_SITES('$6')})) AND ${supervisorTeam('$6', 'ar.employee_id')}
          GROUP BY ar.shift_date, w.name ORDER BY ar.shift_date DESC, w.name`,
         [query.from, query.to, query.workplaceId ?? null, query.includeSimulated === 'true', user.orgId, query.supervisorId ?? null],
-      ),
+      );
+      if (query.format === 'json') return rows;
+      // Downloads (format=csv|xlsx|pdf): the same rows as a table.
+      const head = ['Date', 'Workplace', 'Attended', 'Late', 'Manually approved', 'Pending verification (not counted)'];
+      const table = rows.map((r) => [r.shift_date, r.workplace_name, r.attended, r.late, r.manual, r.pending_verification]);
+      if (query.format !== 'csv') return sendReportFile({ user, req, res }, { base: 'daily_summary', format: query.format, query, filename: `daily_summary_${query.from}_${query.to}`, title: 'Daily attendance summary', headers: head, rows: table, sum: head.slice(2) });
+      await audit({ actor: user, action: 'report.export', resourceType: 'daily_summary_csv', after: { ...query, rows: rows.length }, req });
+      sendCsv(res, `daily_summary_${query.from}_${query.to}.csv`, toCsv(head, table));
+    },
   }),
   route({
     method: 'get',
@@ -568,14 +582,17 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
         `SELECT min(ar.shift_date) AS first, max(ar.shift_date) AS last FROM attendance_records ar JOIN users u ON u.id = ar.employee_id WHERE u.org_id = $3 AND ar.shift_date BETWEEN $1 AND $2`,
         [query.from, query.to, user.orgId], query.from, query.to,
       );
+      const head = ['Date', 'Employee ID', 'Employee', 'Workplace', 'Shift', 'Recorded at (UTC, server)', 'Verification', 'Late', 'Late by (min)', 'Distance (m)', 'GPS accuracy (m)', 'Radius (m)', 'Risk flags', 'Away (min)', 'Prolonged absences', 'Shift ended at (UTC)', 'Worked (min)', 'Overtime worked (min)', 'Overtime status', 'Overtime approved (min)', 'Left early', 'Simulated', 'Recorded at (local)', 'Shift ended at (local)', 'Pending worked (min, not counted)'];
+      const pieces = (range ? dateChunks(range.from, range.to) : []).map((c) => async () => (await rowsFor(c.from, c.to)).map((r) => {
+            const f = workFlags(r, workforce);
+            return [r.shift_date, r.employee_code, r.full_name, r.workplace, r.shift, r.recorded_at, r.verification_status, r.is_late ? 'yes' : 'no', r.late_by_minutes, r.distance_m, r.accuracy_m, r.radius_m_at_record, r.risk_flags, r.away_minutes, r.prolonged_absences, r.shift_ended_at, r.worked_minutes ?? '', r.overtime_claimed_minutes || '', r.overtime_status ?? '', f.overtime_minutes || '', f.left_early ? 'yes' : '', r.is_simulated ? 'SIMULATED' : '', wallClock(r.recorded_at, r.timezone), wallClock(r.shift_ended_at, r.timezone), r.pending_minutes ?? ''];
+          }));
+      if (query.format !== 'csv') return sendReportFile({ user, req, res }, { base: 'attendance', format: query.format, query, filename: `attendance_${query.from}_${query.to}`, title: 'Attendance', headers: head, pieces, pdfOmit: ['Recorded at (UTC, server)', 'Shift ended at (UTC)'] });
       csvHeaders(res, `attendance_${query.from}_${query.to}.csv`);
       await streamCsv(
         res,
-          ['Date', 'Employee ID', 'Employee', 'Workplace', 'Shift', 'Recorded at (UTC, server)', 'Verification', 'Late', 'Late by (min)', 'Distance (m)', 'GPS accuracy (m)', 'Radius (m)', 'Risk flags', 'Away (min)', 'Prolonged absences', 'Shift ended at (UTC)', 'Worked (min)', 'Overtime worked (min)', 'Overtime status', 'Overtime approved (min)', 'Left early', 'Simulated', 'Recorded at (local)', 'Shift ended at (local)', 'Pending worked (min, not counted)'],
-        (range ? dateChunks(range.from, range.to) : []).map((c) => async () => (await rowsFor(c.from, c.to)).map((r) => {
-            const f = workFlags(r, workforce);
-            return [r.shift_date, r.employee_code, r.full_name, r.workplace, r.shift, r.recorded_at, r.verification_status, r.is_late ? 'yes' : 'no', r.late_by_minutes, r.distance_m, r.accuracy_m, r.radius_m_at_record, r.risk_flags, r.away_minutes, r.prolonged_absences, r.shift_ended_at, r.worked_minutes ?? '', r.overtime_claimed_minutes || '', r.overtime_status ?? '', f.overtime_minutes || '', f.left_early ? 'yes' : '', r.is_simulated ? 'SIMULATED' : '', wallClock(r.recorded_at, r.timezone), wallClock(r.shift_ended_at, r.timezone), r.pending_minutes ?? ''];
-          })),
+        head,
+        pieces,
         (rows) => audit({ actor: user, action: 'report.export', resourceType: 'attendance_csv', after: { ...query, rows }, req }),
       );
     },
@@ -603,11 +620,14 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
          FROM absence_intervals a JOIN users u ON u.id = a.employee_id WHERE u.org_id = $3 AND a.started_at >= ${dayStartSql('$1', '$3')} AND a.started_at < ${dayEndSql('$2', '$3')}`,
         [query.from, query.to, user.orgId], query.from, query.to,
       );
+      const head = ['Employee ID', 'Employee', 'Workplace', 'Departed (UTC)', 'Returned / closed (UTC)', 'Status', 'Duration (min)', 'Threshold (min)', 'Prolonged at (UTC)', 'Tracking gap during absence', 'Simulated', 'Departed (local)', 'Returned / closed (local)'];
+      const pieces = (range ? dateChunks(range.from, range.to) : []).map((c) => async () => (await rowsFor(c.from, c.to)).map((r) => [r.employee_code, r.full_name, r.workplace, r.started_at, r.ended_at, r.status, r.minutes, r.threshold_minutes, r.prolonged_at, r.tracking_gap ? 'yes' : 'no', r.is_simulated ? 'SIMULATED' : '', wallClock(r.started_at, r.timezone), wallClock(r.ended_at, r.timezone)]));
+      if (query.format !== 'csv') return sendReportFile({ user, req, res }, { base: 'absences', format: query.format, query, filename: `absences_${query.from}_${query.to}`, title: 'Absences', headers: head, pieces, pdfOmit: ['Departed (UTC)', 'Returned / closed (UTC)'] });
       csvHeaders(res, `absences_${query.from}_${query.to}.csv`);
       await streamCsv(
         res,
-          ['Employee ID', 'Employee', 'Workplace', 'Departed (UTC)', 'Returned / closed (UTC)', 'Status', 'Duration (min)', 'Threshold (min)', 'Prolonged at (UTC)', 'Tracking gap during absence', 'Simulated', 'Departed (local)', 'Returned / closed (local)'],
-        (range ? dateChunks(range.from, range.to) : []).map((c) => async () => (await rowsFor(c.from, c.to)).map((r) => [r.employee_code, r.full_name, r.workplace, r.started_at, r.ended_at, r.status, r.minutes, r.threshold_minutes, r.prolonged_at, r.tracking_gap ? 'yes' : 'no', r.is_simulated ? 'SIMULATED' : '', wallClock(r.started_at, r.timezone), wallClock(r.ended_at, r.timezone)])),
+        head,
+        pieces,
         (rows) => audit({ actor: user, action: 'report.export', resourceType: 'absences_csv', after: { ...query, rows }, req }),
       );
     },
@@ -619,17 +639,17 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
     access: 'admin',
     ownerOnly: true,
     raw: true,
-    query: z.object({ date: isoDate, workplaceId: z.uuid().optional(), includeSimulated: z.enum(['true', 'false']).default('false') }),
+    query: z.object({ date: isoDate, workplaceId: z.uuid().optional(), includeSimulated: z.enum(['true', 'false']).default('false'), format: exportFormat }),
     handler: async ({ query, res, user, req }) => {
       const rows = await withLeaveAndNoShow(user.orgId, query.date, await roster(user.orgId, query.date, query.workplaceId ?? null, query.includeSimulated === 'true'));
+      const head = ['Date', 'Workplace', 'Shift', 'Start', 'End', 'Time zone', 'Employee ID', 'Employee', 'Attendance', 'Recorded at (UTC)', 'Late', 'Late by (min)', 'Session state', 'Away (min)', 'Prolonged absences', 'Worked (min)', 'Overtime (min)', 'Left early', 'Recorded at (local)', 'Pending worked (min, not counted)'];
+      const table = rows.map((r) => [query.date, r.workplace_name, r.shift_name, r.start_time?.slice(0, 5), r.end_time?.slice(0, 5), r.timezone, r.employee_code, r.full_name,r.attendance_id ? r.verification_status : r.holiday ? `HOLIDAY (${r.holiday})` : r.on_leave ? `ON LEAVE (${r.on_leave.leave_type}${r.on_leave.half_day ? ', half day' : ''})` : 'NOT RECORDED', r.recorded_at, r.is_late ? 'yes' : '', r.late_by_minutes ?? '', r.state ?? 'NOT STARTED', r.away_minutes ?? 0, r.prolonged_count ?? 0, r.worked_minutes ?? '', r.overtime_minutes || '', r.left_early ? 'yes' : '', wallClock(r.recorded_at, r.timezone), r.pending_minutes ?? '']);
+      if (query.format !== 'csv') return sendReportFile({ user, req, res }, { base: 'shift', format: query.format, query, filename: `shift_roster_${query.date}`, title: 'Shift roster', headers: head, rows: table, pdfOmit: ['Recorded at (UTC)'] });
       await audit({ actor: user, action: 'report.export', resourceType: 'shift_csv', after: { ...query, rows: rows.length }, req });
       sendCsv(
         res,
         `shift_roster_${query.date}.csv`,
-        toCsv(
-          ['Date', 'Workplace', 'Shift', 'Start', 'End', 'Time zone', 'Employee ID', 'Employee', 'Attendance', 'Recorded at (UTC)', 'Late', 'Late by (min)', 'Session state', 'Away (min)', 'Prolonged absences', 'Worked (min)', 'Overtime (min)', 'Left early', 'Recorded at (local)', 'Pending worked (min, not counted)'],
-          rows.map((r) => [query.date, r.workplace_name, r.shift_name, r.start_time?.slice(0, 5), r.end_time?.slice(0, 5), r.timezone, r.employee_code, r.full_name,r.attendance_id ? r.verification_status : r.holiday ? `HOLIDAY (${r.holiday})` : r.on_leave ? `ON LEAVE (${r.on_leave.leave_type}${r.on_leave.half_day ? ', half day' : ''})` : 'NOT RECORDED', r.recorded_at, r.is_late ? 'yes' : '', r.late_by_minutes ?? '', r.state ?? 'NOT STARTED', r.away_minutes ?? 0, r.prolonged_count ?? 0, r.worked_minutes ?? '', r.overtime_minutes || '', r.left_early ? 'yes' : '', wallClock(r.recorded_at, r.timezone), r.pending_minutes ?? '']),
-        ),
+        toCsv(head, table),
       );
     },
   }),

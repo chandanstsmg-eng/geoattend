@@ -20,6 +20,7 @@ import { defaultDate, monthlySummary } from '../reports/reports.routes.js';
 import { unconfirmedDays } from '../reports/insights.routes.js';
 import { calculatePay, daysIn, type PayType } from './calc.js';
 import { assertPayrollEnabled } from './guard.js';
+import { exportFormat, sendReportFile } from '../reports/report-files.js';
 
 const monthParam = z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Expected YYYY-MM') });
 const ADJ_KINDS = ['ADVANCE', 'BONUS', 'ALLOWANCE', 'DEDUCTION'] as const;
@@ -305,23 +306,30 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
     ownerOnly: true,
     raw: true,
     params: monthParam,
-    handler: async ({ params, user, res, req }) => {
+    query: z.object({ format: exportFormat }),
+    handler: async ({ params, query, user, res, req }) => {
       assertPayrollEnabled();
       const run = await runFor(user.orgId, params.month);
       const rows: any[] = run
         ? (await q(`SELECT data FROM payslips WHERE run_id = $1 ORDER BY data->'employee'->>'fullName'`, [run.id])).map((s) => s.data)
         : (await computeMonth(user.orgId, params.month)).filter((r) => r.result);
+      const head = ['Month', 'Status', 'Employee ID', 'Employee', 'Pay type', 'Rate', 'Payable days', 'Loss-of-pay days', 'Hours worked', 'Overtime hours', 'Basic', 'Loss of pay', 'Overtime pay', 'Bonus + allowance', 'Advances + deductions', 'Net pay'];
+      const table = rows.map((r) => [
+        params.month, run ? run.status : 'DRAFT', r.employee.employeeCode, r.employee.fullName, r.pay.payType, r.pay.amount, r.result.payableDays ?? '', r.result.lossOfPayDays,
+        (r.attendance.workedMinutes / 60).toFixed(2), r.result.overtimeHours, r.result.basic, r.result.lossOfPay, r.result.overtimePay, r.result.additions, r.result.deductions, r.result.net,
+      ]);
+      if (query.format !== 'csv') {
+        const money = ['Rate', 'Basic', 'Loss of pay', 'Overtime pay', 'Bonus + allowance', 'Advances + deductions', 'Net pay'];
+        return sendReportFile({ user, req, res }, {
+          base: 'salary', format: query.format, query: { month: params.month, approved: !!run }, filename: `salary_${params.month}${run ? '' : '_draft'}`, title: `Salary sheet${run ? '' : ' (draft — not approved)'}`,
+          headers: head, rows: table, types: { Month: 'text', ...Object.fromEntries(money.map((m) => [m, 'currency' as const])) }, sum: ['Hours worked', 'Overtime hours', ...money.slice(1)],
+        });
+      }
       await audit({ actor: user, action: 'report.export', resourceType: 'salary_csv', after: { month: params.month, rows: rows.length, approved: !!run }, req });
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', `attachment; filename="salary_${params.month}${run ? '' : '_draft'}.csv"`);
       res.send(
-        toCsv(
-          ['Month', 'Status', 'Employee ID', 'Employee', 'Pay type', 'Rate', 'Payable days', 'Loss-of-pay days', 'Hours worked', 'Overtime hours', 'Basic', 'Loss of pay', 'Overtime pay', 'Bonus + allowance', 'Advances + deductions', 'Net pay'],
-          rows.map((r) => [
-            params.month, run ? run.status : 'DRAFT', r.employee.employeeCode, r.employee.fullName, r.pay.payType, r.pay.amount, r.result.payableDays ?? '', r.result.lossOfPayDays,
-            (r.attendance.workedMinutes / 60).toFixed(2), r.result.overtimeHours, r.result.basic, r.result.lossOfPay, r.result.overtimePay, r.result.additions, r.result.deductions, r.result.net,
-          ]),
-        ),
+        toCsv(head, table),
       );
     },
   }),
