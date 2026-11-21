@@ -37,6 +37,21 @@ export const asSystem = <T>(fn: () => T): T => scope.run({ orgId: null }, fn);
 export const currentOrg = () => scope.getStore()?.orgId ?? null;
 const currentSupervisor = () => scope.getStore()?.supervisorId ?? null;
 
+/**
+ * `onClient(client, fn)`: queries in `fn` that name no connection (`q`, `one`, `qPrepared` without `db`) run on
+ * `client` (an open transaction) instead of taking another connection from the pool, as long as they run as the
+ * same company and supervisor the client was set up for (any other scope, e.g. asSystem, still takes its own).
+ * For reads without a `db` argument run while a transaction holds a lock (payroll approval), so it does not hold
+ * one connection while waiting for more. `tx` inside still opens its own transaction.
+ */
+const bound = new AsyncLocalStorage<{ client: pg.PoolClient; key: string }>();
+const scopeKey = () => `${currentOrg() ?? ''}|${currentSupervisor() ?? ''}`;
+export const onClient = <T>(client: pg.PoolClient, fn: () => Promise<T>): Promise<T> => bound.run({ client, key: scopeKey() }, fn);
+const boundClient = () => {
+  const b = bound.getStore();
+  return b && b.key === scopeKey() ? b.client : null;
+};
+
 // The company (and supervisor) each restricted connection is currently set to, so it is only sent when it changes.
 const applied = new WeakMap<pg.PoolClient, string>();
 
@@ -178,6 +193,8 @@ export type Queryable = pg.Pool | pg.PoolClient;
 export async function q<T extends pg.QueryResultRow = any>(text: string, params: unknown[] = [], db?: Queryable): Promise<T[]> {
   // A transaction's client is already set; anything else takes a connection set to the current scope.
   if (db && !(db instanceof pg.Pool)) return (await db.query<T>(text, params as any[])).rows;
+  const b = !db && boundClient();
+  if (b) return (await b.query<T>(text, params as any[])).rows;
   return withClient(async (client) => (await client.query<T>(text, params as any[])).rows);
 }
 
@@ -189,6 +206,8 @@ export async function q<T extends pg.QueryResultRow = any>(text: string, params:
  * `text` must be the same every time for a given `name`.
  */
 export async function qPrepared<T extends pg.QueryResultRow = any>(name: string, text: string, params: unknown[]): Promise<T[]> {
+  const b = boundClient();
+  if (b) return (await b.query<T>({ name, text, values: params as any[] })).rows;
   return withClient(async (client) => (await client.query<T>({ name, text, values: params as any[] })).rows);
 }
 

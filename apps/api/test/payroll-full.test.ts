@@ -9,7 +9,7 @@ import request from 'supertest';
 import type { Express } from 'express';
 import { DateTime } from 'luxon';
 import type pg from 'pg';
-import { one, q, tx } from '../src/db/pool.js';
+import { getTenantPool, one, q, tx } from '../src/db/pool.js';
 import { createApp } from '../src/app.js';
 import { calculatePay, EMPLOYEE_STATUTORY_DEFAULT, STATUTORY_OFF } from '../src/modules/payroll/calc.js';
 import { salarySheet } from '../src/modules/payroll/payroll-files.js';
@@ -487,6 +487,36 @@ describe('approval under the month lock', () => {
     expect(res.body.error).toMatchObject({ code: 'TOTAL_CHANGED', details: { expectedTotalNet: reviewed, totalNet: reviewed + 100 } });
     expect((await get(`/payroll/${ym(m3)}`).expect(200)).body.run).toBeNull();
     await post(`/payroll/${ym(m3)}/approve`, { expectedTotalNet: reviewed + 100 }).expect(200);
+  });
+
+  it('takes no connection besides its transaction while holding the lock, with the same numbers', async () => {
+    const m4 = monthsAgo(12);
+    const emp = await createEmployee({ workplaceId: base.workplaceId });
+    const shift = await newShift();
+    await assign(emp.id, shift, m4.toISODate()!, m4.endOf('month').toISODate()!);
+    for (const d of [0, 1, 2]) await attended(emp.id, shift, m4.plus({ days: d }).toISODate()!);
+    await put(`/payroll/pay/${emp.id}`, { payType: 'DAILY', amount: 700 }).expect(200);
+    await closeDays(m4);
+    const live = await registerOf(ym(m4));
+    expect(live.rows.find((r: any) => r.employeeId === emp.id).netPay).toBe(2100);
+
+    // Connections checked out of the company pool at once during the approval request.
+    const pool = getTenantPool();
+    let out = 0;
+    let most = 0;
+    const acquire = () => { out++; most = Math.max(most, out); };
+    const release = () => { out--; };
+    pool.on('acquire', acquire);
+    pool.on('release', release);
+    try {
+      const res = await post(`/payroll/${ym(m4)}/approve`).expect(200);
+      expect(res.body.total_net).toBe(live.totals.netPay); // identical to the live numbers
+    } finally {
+      pool.off('acquire', acquire);
+      pool.off('release', release);
+    }
+    expect(most).toBe(1); // the day-by-day attendance lookups ran on the approval's own connection
+    expect((await registerOf(ym(m4))).totals).toEqual(live.totals);
   });
 });
 

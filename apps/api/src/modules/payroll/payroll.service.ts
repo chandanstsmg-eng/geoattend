@@ -5,7 +5,8 @@
  * `buildRegister` turns either into one structured row per employee plus totals: the single source for
  * the register screen and any export of it (CSV, and later PDF/Excel), so they cannot disagree.
  */
-import { one, q, type Queryable } from '../../db/pool.js';
+import pg from 'pg';
+import { one, onClient, q, type Queryable } from '../../db/pool.js';
 import { monthlySummary } from '../reports/reports.routes.js';
 import { calculatePay, daysIn, EMPLOYEE_STATUTORY_DEFAULT, STATUTORY_OFF, type EmployeeStatutory, type PayType, type StatutorySettings } from './calc.js';
 import { assertPayrollEnabled } from './guard.js';
@@ -78,7 +79,9 @@ export const nextMonth = (month: string) => {
  */
 export async function computeMonth(orgId: string, month: string, employeeId?: string, db?: Queryable) {
   assertPayrollEnabled();
-  const summary = await monthlySummary(orgId, month, null, false);
+  // Through the transaction too: approval holds the month lock and must not wait on more connections.
+  const summarise = () => monthlySummary(orgId, month, null, false);
+  const summary = await (db && !(db instanceof pg.Pool) ? onClient(db, summarise) : summarise());
   const people = await q(
     `SELECT u.id, u.full_name, ep.employee_code, ep.department, ep.designation, p.pay_type, p.amount::float AS amount, p.ot_multiplier::float AS ot_multiplier, p.hours_per_day::float AS hours_per_day,
             p.pf_opt_out, p.esi_opt_out, p.pt_opt_out, p.tds_monthly::float AS tds_monthly, p.basic_monthly::float AS basic_monthly, ep.joined_on, ep.left_on
