@@ -57,9 +57,21 @@ export function MapsWatchdog() {
     const t = setTimeout(() => {
       if (!loaded) mapsFailed('error');
     }, TILES_DEADLINE_MS);
+    // A billing or key refusal (BillingNotEnabledMapError and the like) can still deliver tiles and never call
+    // gm_authFailure; Google only puts its own error box over the map. Seeing that box counts as a refusal.
+    const div = map.getDiv();
+    // The box has no stable class of its own: its OK button is `.dismissButton`, and its text says why.
+    const refusedBox = () =>
+      !!div.querySelector('.gm-err-container, .gm-err-message, .dismissButton') || /load Google Maps correctly|For development purposes only/i.test(div.textContent ?? '');
+    const watch = new MutationObserver(() => {
+      if (refusedBox()) mapsFailed('refused');
+    });
+    watch.observe(div, { childList: true, subtree: true });
+    if (refusedBox()) mapsFailed('refused');
     return () => {
       clearTimeout(t);
       l.remove();
+      watch.disconnect();
     };
   }, [map]);
   return null;
