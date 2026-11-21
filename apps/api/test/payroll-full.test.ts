@@ -9,9 +9,10 @@ import request from 'supertest';
 import type { Express } from 'express';
 import { DateTime } from 'luxon';
 import type pg from 'pg';
-import { one, q, tx } from '../src/db/pool.js';
+import { getTenantPool, one, q, tx } from '../src/db/pool.js';
 import { createApp } from '../src/app.js';
-import { calculatePay } from '../src/modules/payroll/calc.js';
+import { calculatePay, EMPLOYEE_STATUTORY_DEFAULT, STATUTORY_OFF } from '../src/modules/payroll/calc.js';
+import { salarySheet } from '../src/modules/payroll/payroll-files.js';
 import { assertPayrollMonthOpen } from '../src/modules/payroll/guard.js';
 import { carryNote, nextMonth, payslipLines, registerRow, registerTotals } from '../src/modules/payroll/payroll.service.js';
 import { DEFAULT_ORG_ID } from '../src/lib/tenancy.js';
@@ -126,6 +127,16 @@ describe('pay setup with statutory choices', () => {
     await put(`/payroll/pay/${emp.id}`, { payType: 'MONTHLY', amount: 30000, basicMonthly: 12000 }).expect(200);
     expect((await put(`/payroll/pay/${emp.id}`, { payType: 'DAILY', amount: 800 }).expect(200)).body.basic_monthly).toBeNull(); // only a monthly salary has one
     await put(`/payroll/pay/${emp.id}`, { payType: 'MONTHLY', amount: 30000, tdsMonthly: -1 }).expect(400);
+  });
+
+  it('checks a kept basic against a lowered salary (BASIC_ABOVE_SALARY), not only a basic sent now', async () => {
+    const emp = await createEmployee({ workplaceId: base.workplaceId });
+    await put(`/payroll/pay/${emp.id}`, { payType: 'MONTHLY', amount: 30000, basicMonthly: 12000 }).expect(200);
+    expect((await put(`/payroll/pay/${emp.id}`, { payType: 'MONTHLY', amount: 10000 }).expect(400)).body.error.code).toBe('BASIC_ABOVE_SALARY');
+    expect((await get(`/payroll/pay/${emp.id}`).expect(200)).body).toMatchObject({ amount: 30000, basic_monthly: 12000 }); // unchanged
+    await put(`/payroll/pay/${emp.id}`, { payType: 'MONTHLY', amount: 12000 }).expect(200); // equal is fine
+    expect((await put(`/payroll/pay/${emp.id}`, { payType: 'MONTHLY', amount: 10000, basicMonthly: null }).expect(200)).body.basic_monthly).toBeNull();
+    await put(`/payroll/pay/${emp.id}`, { payType: 'DAILY', amount: 500 }).expect(200); // a daily wage drops the basic
   });
 });
 
@@ -248,9 +259,45 @@ describe('payroll register', () => {
     expect(header).toContain('PF (employee),ESI (employee),Professional tax,TDS,Total deductions,Carried forward to next month');
     const code = (await one(`SELECT employee_code FROM employee_profiles WHERE user_id = $1`, [a.id])).employee_code;
     const line = lines.find((l) => l.includes(code))!.split(',');
-    expect(line.slice(10, 16)).toEqual(['30000', '0', '0', '2500', '3250', '28250']);
+    // Column 15 "Advances + deductions" is every deduction together (statutory included), as in earlier releases.
+    expect(line.slice(10, 16)).toEqual(['30000', '0', '0', '2500', '4250', '28250']);
     expect(line[22]).toBe('1000'); // TDS
     expect(line[23]).toBe('4250'); // total deductions
+    expect(Number(line[17]) - Number(line[14])).toBe(Number(line[15])); // gross − col 15 = net
+  });
+
+  it('salary sheet golden header: the 16 earlier columns exactly, then the new ones', () => {
+    const { head } = salarySheet('2026-01', { month: '2026-01', status: 'DRAFT', run: null, rows: [], totals: registerTotals([]) });
+    expect(head).toEqual([
+      'Month', 'Status', 'Employee ID', 'Employee', 'Pay type', 'Rate', 'Payable days', 'Loss-of-pay days', 'Hours worked', 'Overtime hours', 'Basic', 'Loss of pay', 'Overtime pay', 'Bonus + allowance', 'Advances + deductions', 'Net pay',
+      'Department', 'Gross earnings', 'Carried forward from last month', 'PF (employee)', 'ESI (employee)', 'Professional tax', 'TDS', 'Total deductions', 'Carried forward to next month',
+    ]);
+  });
+
+  it('salary sheet: Gross − "Advances + deductions" = Net pay with statutory deductions on', () => {
+    const on = { ...STATUTORY_OFF, pfEnabled: true, esiEnabled: true, ptEnabled: true };
+    const pay = { payType: 'MONTHLY' as const, amount: 20000, otMultiplier: 1.5, hoursPerDay: 8 };
+    const att = { daysInMonth: 30, scheduled: 26, present: 24, paidLeave: 0, unpaidLeave: 0, holidays: 0, absent: 2, workedMinutes: 24 * 480, overtimeMinutes: 240 };
+    const result = calculatePay(pay, att, { advance: 2000, bonus: 1000, allowance: 0, deduction: 0 }, on, { ...EMPLOYEE_STATUTORY_DEFAULT, tdsMonthly: 500 });
+    const d = { employee: { id: 'e1', fullName: 'X', employeeCode: 'E1' }, pay, attendance: att, adjustments: [], result };
+    const row = registerRow(d, 'DRAFT');
+    const { table } = salarySheet('2026-01', { month: '2026-01', status: 'DRAFT', run: null, rows: [row], totals: registerTotals([row]) });
+    const line = table[0]!;
+    expect(line[14]).toBe(result.deductions);
+    expect(result.statutoryTotal).toBeGreaterThan(0);
+    expect(Math.round((line[17] as number) - (line[14] as number))).toBe(line[15]);
+    expect(line[15]).toBe(16196);
+  });
+
+  it('payslip lines show a capped statutory deduction as the amount withheld, noting what was due', () => {
+    const pay = { payType: 'DAILY' as const, amount: 100, otMultiplier: 1, hoursPerDay: 8 };
+    const att = { daysInMonth: 30, scheduled: 26, present: 1, paidLeave: 0, unpaidLeave: 0, holidays: 0, absent: 0, workedMinutes: 480, overtimeMinutes: 0 };
+    const result = calculatePay(pay, att, { advance: 0, bonus: 0, allowance: 0, deduction: 0 }, { ...STATUTORY_OFF, ptEnabled: true }, { ...EMPLOYEE_STATUTORY_DEFAULT, tdsMonthly: 1000 });
+    const d = { employee: { id: 'e1', fullName: 'X' }, pay, attendance: att, adjustments: [], result };
+    const lines = payslipLines(d)!;
+    expect(lines.deductions).toEqual([{ code: 'PROFESSIONAL_TAX', label: 'Professional Tax', amount: 100, note: "₹200 due; capped at this month's earnings" }]);
+    expect(lines).toMatchObject({ gross: 100, totalDeductions: 100, netPay: 0, carryForwardToNextMonth: 0 });
+    expect(registerRow(d, 'DRAFT').deductions).toMatchObject({ professionalTax: 100, tds: 0, total: 100 });
   });
 
   it('reads payslips approved before the breakdown existed', () => {
@@ -440,6 +487,50 @@ describe('approval under the month lock', () => {
     expect(res.body.error).toMatchObject({ code: 'TOTAL_CHANGED', details: { expectedTotalNet: reviewed, totalNet: reviewed + 100 } });
     expect((await get(`/payroll/${ym(m3)}`).expect(200)).body.run).toBeNull();
     await post(`/payroll/${ym(m3)}/approve`, { expectedTotalNet: reviewed + 100 }).expect(200);
+  });
+
+  it('takes no connection besides its transaction while holding the lock, with the same numbers', async () => {
+    const m4 = monthsAgo(12);
+    const emp = await createEmployee({ workplaceId: base.workplaceId });
+    const shift = await newShift();
+    await assign(emp.id, shift, m4.toISODate()!, m4.endOf('month').toISODate()!);
+    for (const d of [0, 1, 2]) await attended(emp.id, shift, m4.plus({ days: d }).toISODate()!);
+    await put(`/payroll/pay/${emp.id}`, { payType: 'DAILY', amount: 700 }).expect(200);
+    await closeDays(m4);
+    const live = await registerOf(ym(m4));
+    expect(live.rows.find((r: any) => r.employeeId === emp.id).netPay).toBe(2100);
+
+    // Connections checked out of the company pool at once during the approval request.
+    const pool = getTenantPool();
+    let out = 0;
+    let most = 0;
+    const acquire = () => { out++; most = Math.max(most, out); };
+    const release = () => { out--; };
+    pool.on('acquire', acquire);
+    pool.on('release', release);
+    try {
+      const res = await post(`/payroll/${ym(m4)}/approve`).expect(200);
+      expect(res.body.total_net).toBe(live.totals.netPay); // identical to the live numbers
+    } finally {
+      pool.off('acquire', acquire);
+      pool.off('release', release);
+    }
+    expect(most).toBe(1); // the day-by-day attendance lookups ran on the approval's own connection
+    expect((await registerOf(ym(m4))).totals).toEqual(live.totals);
+  });
+
+  it('marks only the current approved run as paid: a reopened month answers 409 NOT_APPROVED', async () => {
+    const m5 = monthsAgo(13);
+    const emp = await createEmployee({ workplaceId: base.workplaceId });
+    await put(`/payroll/pay/${emp.id}`, { payType: 'MONTHLY', amount: 5000 }).expect(200);
+    await closeDays(m5);
+    const run = (await post(`/payroll/${ym(m5)}/approve`).expect(200)).body;
+    await post(`/payroll/${ym(m5)}/reopen`, { reason: 'Wrong salary' }).expect(200);
+    expect((await post(`/payroll/${ym(m5)}/paid`).expect(409)).body.error.code).toBe('NOT_APPROVED');
+    expect(await one(`SELECT status, paid_at FROM payroll_runs WHERE id = $1`, [run.id])).toEqual({ status: 'APPROVED', paid_at: null }); // superseded run untouched
+    const again = (await post(`/payroll/${ym(m5)}/approve`).expect(200)).body;
+    expect((await post(`/payroll/${ym(m5)}/paid`).expect(200)).body).toMatchObject({ id: again.id, status: 'PAID' });
+    expect((await post(`/payroll/${ym(m5)}/paid`).expect(409)).body.error.code).toBe('ALREADY_PAID');
   });
 });
 

@@ -11,7 +11,7 @@
  */
 import { Router } from 'express';
 import { z } from 'zod';
-import { one, q, tx } from '../../db/pool.js';
+import { one, onClient, q, tx } from '../../db/pool.js';
 import { badRequest, conflict, notFound } from '../../lib/errors.js';
 import { idParams, mount, route } from '../../lib/http.js';
 import { toCsv } from '../../lib/csv.js';
@@ -137,12 +137,13 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
     handler: async ({ params, body, user, req }) => {
       assertPayrollEnabled();
       if (body.basicMonthly != null && body.payType !== 'MONTHLY') throw badRequest('BASIC_MONTHLY_ONLY', 'A separate basic applies to monthly salaries only.');
-      if (body.basicMonthly != null && body.basicMonthly > body.amount) throw badRequest('BASIC_ABOVE_SALARY', 'The basic cannot be more than the monthly salary.');
       const otMultiplier = body.otMultiplier ?? (await getSettings(user.orgId)).workforce.overtimeMultiplier;
       const before = await one('SELECT * FROM employee_pay WHERE employee_id = $1', [params.id]);
       const keep = <T>(v: T | undefined, column: string, fallback: T) => (v !== undefined ? v : before ? before[column] : fallback);
       // Switching away from a monthly salary drops a separate basic, which only a monthly salary can have.
       const basic = body.payType !== 'MONTHLY' ? null : keep(body.basicMonthly, 'basic_monthly', null);
+      // The basic that will be saved (sent now or kept from before) against the new salary.
+      if (basic != null && Number(basic) > body.amount) throw badRequest('BASIC_ABOVE_SALARY', 'The basic cannot be more than the monthly salary.');
       await q(
         `INSERT INTO employee_pay (employee_id, pay_type, amount, ot_multiplier, hours_per_day, updated_by, pf_opt_out, esi_opt_out, pt_opt_out, tds_monthly, basic_monthly)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
@@ -278,7 +279,8 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
         await lockPayrollMonth(user.orgId, params.month, db, 'exclusive');
         if (await one('SELECT 1 FROM payroll_runs WHERE org_id = $1 AND month = $2 AND superseded_at IS NULL', [user.orgId, params.month], db)) throw conflict('MONTH_LOCKED', 'This month is already approved.');
         // Pay is computed from attendance, so every working day must be confirmed first.
-        const open = await unconfirmedDays(user.orgId, params.month);
+        // On the transaction's own connection: no other connection is taken while the lock is held.
+        const open = await onClient(db, () => unconfirmedDays(user.orgId, params.month));
         if (open.length) throw conflict('DAYS_UNCONFIRMED', `${open.length} day${open.length > 1 ? 's' : ''} of ${params.month} still need confirming in Daily close before payroll can be approved.`, { days: open });
         const rows = (await computeMonth(user.orgId, params.month, undefined, db)).filter((r) => r.result);
         if (!rows.length) throw badRequest('NOTHING_TO_PAY', 'Set the salary of at least one employee first.');
@@ -329,12 +331,18 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
     params: monthParam,
     handler: async ({ params, user, req }) => {
       assertPayrollEnabled();
-      const run = await runFor(user.orgId, params.month);
-      if (!run) throw notFound('Approved payroll');
-      if (run.status === 'PAID') throw conflict('ALREADY_PAID', 'This month is already marked as paid.');
-      await q(`UPDATE payroll_runs SET status = 'PAID', paid_at = now() WHERE id = $1`, [run.id]);
-      await audit({ actor: user, action: 'payroll.paid', resourceType: 'payroll_run', resourceId: run.id, req });
-      return runFor(user.orgId, params.month);
+      // Under the month lock (as approve and reopen), so a reopen cannot slip in between the check and the update;
+      // only the current run (not superseded) that is APPROVED is marked.
+      return tx(async (db) => {
+        await lockPayrollMonth(user.orgId, params.month, db, 'exclusive');
+        const run = await currentRun(user.orgId, params.month, db);
+        if (!run) throw conflict('NOT_APPROVED', 'This month is not approved (or was reopened). Approve it before marking it paid.');
+        if (run.status === 'PAID') throw conflict('ALREADY_PAID', 'This month is already marked as paid.');
+        const marked = await one(`UPDATE payroll_runs SET status = 'PAID', paid_at = now() WHERE id = $1 AND superseded_at IS NULL AND status = 'APPROVED' RETURNING id`, [run.id], db);
+        if (!marked) throw conflict('NOT_APPROVED', 'This month is not approved (or was reopened). Approve it before marking it paid.');
+        await audit({ actor: user, action: 'payroll.paid', resourceType: 'payroll_run', resourceId: run.id, req }, db);
+        return currentRun(user.orgId, params.month, db);
+      });
     },
   }),
   route({
