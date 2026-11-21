@@ -180,6 +180,12 @@ describe('statutory deductions (configurable; not filed returns)', () => {
     expect(p.statutory.professionalTax).toMatchObject({ due: 200, capped: false });
   });
 
+  it('never takes PF wages above the base pay earned (a basic above the salary)', () => {
+    const p = calculatePay(monthly(20000), month(), none, { ...ALL, pfApplyWageCeiling: false }, emp({ basicMonthly: 30000 }));
+    expect(p.statutory.pf.wages).toBe(20000);
+    expect(p.pf).toBe(2400);
+  });
+
   it('probe: ₹100 daily wage, one day present, only PT (₹200) and TDS (₹1,000) on', () => {
     const daily = { payType: 'DAILY' as const, amount: 100, otMultiplier: 1, hoursPerDay: 8 };
     const p = calculatePay(daily, month({ present: 1 }), none, { ...STATUTORY_OFF, ptEnabled: true }, emp({ tdsMonthly: 1000 }));

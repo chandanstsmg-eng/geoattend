@@ -21,7 +21,7 @@
  * Statutory deductions (employee share only; configurable deductions, NOT filed returns or challans):
  *  PF   rate% of PF wages. PF wages = the employee's separate monthly basic, prorated like the salary
  *       (basic × base earned ÷ full monthly amount), or, without one, basic share% of the base earned.
- *       Overtime, bonuses and allowances are not PF wages. Capped at the wage ceiling when that is on.
+ *       PF wages never exceed the base earned. Overtime, bonuses and allowances are not PF wages. Capped at the wage ceiling when that is on.
  *  ESI  rate% of gross, when gross for the month is above 0 and not above the threshold.
  *  PT   a fixed monthly amount set by the owner (state slabs vary and are not modelled).
  *  TDS  a fixed monthly amount entered per employee (income tax itself is not computed).
@@ -138,6 +138,7 @@ export function calculatePay(pay: PaySetup, a: MonthAttendance, adj: Adjustments
   else {
     const fromBasic = pay.payType === 'MONTHLY' && emp.basicMonthly != null && pay.amount > 0;
     pfWages = fromBasic ? emp.basicMonthly! * (baseEarned / pay.amount) : (baseEarned * company.pfBasicSharePercent) / 100;
+    pfWages = Math.min(pfWages, baseEarned); // never more than the base pay earned (e.g. a basic above the salary)
     if (company.pfApplyWageCeiling) pfWages = Math.min(pfWages, company.pfWageCeiling);
     pf = rupee((pfWages * company.pfEmployeeRate) / 100);
   }

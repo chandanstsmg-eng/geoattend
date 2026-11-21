@@ -137,12 +137,13 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
     handler: async ({ params, body, user, req }) => {
       assertPayrollEnabled();
       if (body.basicMonthly != null && body.payType !== 'MONTHLY') throw badRequest('BASIC_MONTHLY_ONLY', 'A separate basic applies to monthly salaries only.');
-      if (body.basicMonthly != null && body.basicMonthly > body.amount) throw badRequest('BASIC_ABOVE_SALARY', 'The basic cannot be more than the monthly salary.');
       const otMultiplier = body.otMultiplier ?? (await getSettings(user.orgId)).workforce.overtimeMultiplier;
       const before = await one('SELECT * FROM employee_pay WHERE employee_id = $1', [params.id]);
       const keep = <T>(v: T | undefined, column: string, fallback: T) => (v !== undefined ? v : before ? before[column] : fallback);
       // Switching away from a monthly salary drops a separate basic, which only a monthly salary can have.
       const basic = body.payType !== 'MONTHLY' ? null : keep(body.basicMonthly, 'basic_monthly', null);
+      // The basic that will be saved (sent now or kept from before) against the new salary.
+      if (basic != null && Number(basic) > body.amount) throw badRequest('BASIC_ABOVE_SALARY', 'The basic cannot be more than the monthly salary.');
       await q(
         `INSERT INTO employee_pay (employee_id, pay_type, amount, ot_multiplier, hours_per_day, updated_by, pf_opt_out, esi_opt_out, pt_opt_out, tds_monthly, basic_monthly)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)

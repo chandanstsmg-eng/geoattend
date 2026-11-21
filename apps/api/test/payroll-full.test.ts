@@ -128,6 +128,16 @@ describe('pay setup with statutory choices', () => {
     expect((await put(`/payroll/pay/${emp.id}`, { payType: 'DAILY', amount: 800 }).expect(200)).body.basic_monthly).toBeNull(); // only a monthly salary has one
     await put(`/payroll/pay/${emp.id}`, { payType: 'MONTHLY', amount: 30000, tdsMonthly: -1 }).expect(400);
   });
+
+  it('checks a kept basic against a lowered salary (BASIC_ABOVE_SALARY), not only a basic sent now', async () => {
+    const emp = await createEmployee({ workplaceId: base.workplaceId });
+    await put(`/payroll/pay/${emp.id}`, { payType: 'MONTHLY', amount: 30000, basicMonthly: 12000 }).expect(200);
+    expect((await put(`/payroll/pay/${emp.id}`, { payType: 'MONTHLY', amount: 10000 }).expect(400)).body.error.code).toBe('BASIC_ABOVE_SALARY');
+    expect((await get(`/payroll/pay/${emp.id}`).expect(200)).body).toMatchObject({ amount: 30000, basic_monthly: 12000 }); // unchanged
+    await put(`/payroll/pay/${emp.id}`, { payType: 'MONTHLY', amount: 12000 }).expect(200); // equal is fine
+    expect((await put(`/payroll/pay/${emp.id}`, { payType: 'MONTHLY', amount: 10000, basicMonthly: null }).expect(200)).body.basic_monthly).toBeNull();
+    await put(`/payroll/pay/${emp.id}`, { payType: 'DAILY', amount: 500 }).expect(200); // a daily wage drops the basic
+  });
 });
 
 describe('statutory deductions through the API', () => {
