@@ -239,7 +239,7 @@ export default function platformFlows(suite, run) {
     const page = await t.page();
     await open(page, '/platform/companies', { heading: 'Companies' });
     const [resp] = await Promise.all([
-      page.waitForResponse((r) => /\/platform\/companies\/[0-9a-f-]{36}(\?|$)/.test(r.url()), { timeout: 20_000 }),
+      page.waitForResponse((r) => /\/api\/v1\/platform\/companies\/[0-9a-f-]{36}(\?|$)/.test(r.url()), { timeout: 20_000 }),
       page.getByRole('row', { name: /Open Sample company/ }).first().click(),
     ]);
     const body = await resp.text();
@@ -257,7 +257,7 @@ export default function platformFlows(suite, run) {
     const card = page.locator('section, div').filter({ has: page.getByText('Usage', { exact: true }) }).filter({ hasText: 'Active employees' }).last();
     const text = ((await card.textContent()) ?? '').replace(/\s+/g, ' ');
     for (const k of ['Active employees', 'Active supervisors', 'Owners', 'Workplaces', 'Last activity']) assert(text.includes(k), `Usage lacks "${k}": ${text.slice(0, 200)}`);
-    assert(/Active employees\s*0/.test(text) && /Owners\s*[12]\b/.test(text), `Usage of the new company (0 employees, 1–2 owners) shows: ${text.slice(0, 200)}`);
+    assert(/Active employees\s*0/.test(text) && /Owners\s*[12](?!\d)/.test(text), `Usage of the new company (0 employees, 1–2 owners) shows: ${text.slice(0, 200)}`);
     t.note(text.slice(0, 260));
     await t.shot(page, 'usage');
   });
