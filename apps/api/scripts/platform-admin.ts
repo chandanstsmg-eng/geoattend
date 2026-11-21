@@ -65,6 +65,8 @@ await asSystem(async () => {
     const pw = tempPassword();
     await q('UPDATE platform_admins SET password_hash = $2, must_change_password = true, failed_login_count = 0, locked_until = NULL, updated_at = now() WHERE id = $1', [a.id, await hashPassword(pw)]);
     await q('UPDATE platform_sessions SET revoked_at = now() WHERE admin_id = $1 AND revoked_at IS NULL', [a.id]);
+    // A second-step ticket won with the old password must not finish signing in (the table exists from migration 035).
+    if (await one(`SELECT to_regclass('platform_login_challenges') AS t`).then((r) => r?.t)) await q('UPDATE platform_login_challenges SET used_at = now() WHERE admin_id = $1 AND used_at IS NULL', [a.id]);
     await log('platform.admin.reset_password', a.id);
     console.log(`Temporary password for ${email} (shown once): ${pw}\nEvery existing platform sign-in of this account has ended.`);
   } else if (command === 'reset-2fa') {
