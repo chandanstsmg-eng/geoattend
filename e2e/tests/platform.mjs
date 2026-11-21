@@ -1,25 +1,12 @@
 /** Flows as the PLATFORM ADMIN (/platform), including a company's owner being blocked while suspended. */
-import crypto from 'node:crypto';
-import { apiGet, assert, featureMissing, open, settle, signIn, skip, visible } from '../lib/harness.mjs';
+import { apiGet, assert, freshTotp, open, settle, signIn, skip, totp, visible } from '../lib/harness.mjs';
 
 const DEPENDS = 'not run: depends on "create a company with its first owner", which did not pass';
 
 const toast = (page, text) => page.getByText(text).first().waitFor({ timeout: 20_000 });
 const dialog = (page, name) => (name ? page.getByRole('dialog', { name }) : page.getByRole('dialog')).last();
 
-/** RFC 6238 TOTP (SHA-1, 6 digits, 30 s) from a base32 secret. */
-export function totp(secret, at = Date.now()) {
-  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-  const clean = secret.replace(/[\s=-]/g, '').toUpperCase();
-  let bits = '';
-  for (const c of clean) bits += alphabet.indexOf(c).toString(2).padStart(5, '0');
-  const key = Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)));
-  const counter = Buffer.alloc(8);
-  counter.writeBigUInt64BE(BigInt(Math.floor(at / 30_000)));
-  const h = crypto.createHmac('sha1', key).update(counter).digest();
-  const o = h[h.length - 1] & 0xf;
-  return String(((h.readUInt32BE(o) & 0x7fffffff) % 1_000_000)).padStart(6, '0');
-}
+export { totp };
 
 export default function platformFlows(suite, run) {
   const role = 'platform';
@@ -32,7 +19,7 @@ export default function platformFlows(suite, run) {
     const pa = t.state.platformAdmin;
     // A rerun on the same stack: the temporary password was already replaced by an earlier run.
     const current = pa.password ?? pa.tempPassword;
-    const r = await signIn(page, { email: pa.email, password: current, newPassword: pw, platform: true });
+    const r = await signIn(page, { email: pa.email, password: current, newPassword: pw, platform: true, totpSecret: pa.totpSecret });
     assert(r.ok, `platform sign-in failed: ${r.error}`);
     t.note(r.changedPassword ? 'temporary password changed at first sign-in' : 'signed in (password already changed by an earlier run)');
     t.data.platformPassword = r.changedPassword ? pw : current;
@@ -104,6 +91,7 @@ export default function platformFlows(suite, run) {
     const link = ((await details.locator('p.font-mono').first().textContent()) ?? '').trim();
     assert(/accept-invite/.test(link), `invitation link not shown: ${link}`);
     t.note(`invitation link shown (${link.replace(/token=.*/, 'token=…')})`);
+    t.data.inviteLink = link;
     await t.shot(page, 'invited');
     await page.keyboard.press('Escape');
     // The link opens the accept page
@@ -141,6 +129,7 @@ export default function platformFlows(suite, run) {
     await d.getByLabel('Reason').fill('E2E suspension check');
     await d.getByRole('button', { name: 'Suspend company' }).click();
     await toast(page, 'Company suspended');
+    await page.getByText('E2E suspension check').first().waitFor({ timeout: 10_000 }).then(() => t.note('suspension reason shown on the company page')).catch(() => t.note('suspension reason not shown on the company page (it is in the audit log)'));
     await t.shot(page, 'suspended');
     // The owner's open session is refused
     const ownerPage = await suite.page('newowner');
@@ -159,6 +148,7 @@ export default function platformFlows(suite, run) {
     await d2.getByLabel('Reason').fill('E2E reactivation');
     await d2.getByRole('button', { name: 'Reactivate company' }).click();
     await toast(page, 'Company reactivated');
+    assert(!(await visible(page.getByRole('button', { name: 'Reactivate…' }), 2000)), 'still shows Reactivate after reactivating');
     const r2 = await signIn(fp, t.data.newOwner);
     assert(r2.ok, `owner cannot sign in after reactivation: ${r2.error}`);
     await fp.getByRole('heading', { level: 1, name: 'Workforce Overview' }).waitFor({ timeout: 30_000 });
@@ -170,7 +160,7 @@ export default function platformFlows(suite, run) {
     if (!t.data.companyUrl) skip(DEPENDS);
     const page = await t.page();
     await open(page, t.data.companyUrl);
-    await page.getByRole('button', { name: 'Renew…' }).click();
+    await page.getByRole('button', { name: 'Renew or extend…' }).click();
     const d = dialog(page, /Renew /);
     const ext = d.getByLabel('Extend by');
     if (await visible(ext, 500)) {
@@ -178,7 +168,7 @@ export default function platformFlows(suite, run) {
       await d.getByLabel('Days').fill('30');
     }
     await d.getByRole('button', { name: 'Renew', exact: true }).click();
-    await page.getByText(/renew/i).first().waitFor({ timeout: 20_000 });
+    await toast(page, 'Subscription renewed');
     await d.waitFor({ state: 'detached', timeout: 20_000 });
     await t.shot(page, 'renewed');
   });
@@ -193,38 +183,166 @@ export default function platformFlows(suite, run) {
     await t.shot(page, 'audit');
   });
 
-  suite.flow('two-factor sign-in enrolment and login (client release)', role, async (t) => {
+  suite.flow('companies list: status and edition filters, sort', role, async (t) => {
     const page = await t.page();
-    await open(page, '/platform/settings', { heading: 'Platform settings' });
-    let start = page.getByRole('button', { name: /two-factor|2FA|authenticator|Set up|Enable/i });
-    if (!(await visible(start, 1500))) {
-      for (const p of ['/platform/account', '/platform/security', '/platform/settings/security']) {
-        const r = await page.goto(p, { waitUntil: 'domcontentloaded' });
-        if (r && r.status() < 400 && (await visible(page.getByText(/two-factor|2FA|authenticator/i), 3000))) break;
-      }
-      start = page.getByRole('button', { name: /two-factor|2FA|authenticator|Set up|Enable/i });
+    await open(page, '/platform/companies', { heading: 'Companies' });
+    const rows = page.locator('main tbody tr');
+    await rows.first().waitFor({ timeout: 15_000 });
+    const all = await rows.count();
+    const status = page.getByLabel('Status', { exact: true });
+    const sopts = await status.locator('option').evaluateAll((os) => os.map((o) => ({ v: o.value, t: (o.textContent ?? '').trim() })));
+    const seen = [];
+    for (const o of sopts.filter((x) => x.v)) {
+      await status.selectOption(o.v);
+      await settle(page, 4000);
+      const n = (await visible(rows, 1500)) ? await rows.count() : 0;
+      const texts = n ? await page.locator('main tbody tr td:nth-child(2)').allTextContents() : [];
+      seen.push(`${o.t}: ${n}`);
+      // every listed company shows the chosen status
+      if (n && !/All|Any/i.test(o.t)) assert(texts.every((x) => x.toLowerCase().includes(o.t.toLowerCase().split(' ')[0])), `status filter ${o.t} lists other statuses: ${texts.join(', ')}`);
     }
-    if (!(await visible(start, 1500))) featureMissing('no two-factor (2FA) enrolment in the platform console');
-    await start.first().click();
-    const mainText = (await page.locator('body').textContent()) ?? '';
-    const secret = mainText.match(/\b([A-Z2-7]{16,64})\b/)?.[1];
-    assert(secret, 'no 2FA secret (base32) shown for manual entry');
-    const code = page.getByLabel(/code/i).first();
-    await code.fill(totp(secret));
-    await page.getByRole('button', { name: /Verify|Confirm|Enable|Turn on/i }).first().click();
-    await page.getByText(/enabled|turned on|active/i).first().waitFor({ timeout: 20_000 });
-    t.data.totpSecret = secret;
-    // Sign in again with the code
+    await status.selectOption('');
+    const edition = page.getByLabel('Edition', { exact: true });
+    const eopts = await edition.locator('option').evaluateAll((os) => os.map((o) => ({ v: o.value, t: (o.textContent ?? '').trim() })).filter((o) => o.v));
+    for (const o of eopts) {
+      await edition.selectOption(o.v);
+      await settle(page, 4000);
+      const texts = (await visible(rows, 1500)) ? await page.locator('main tbody tr td:nth-child(3)').allTextContents() : [];
+      seen.push(`${o.t}: ${texts.length}`);
+      assert(texts.every((x) => x.includes(o.t)), `edition filter ${o.t} lists ${texts.join(', ')}`);
+    }
+    await edition.selectOption('');
+    const sort = page.getByLabel('Sort by');
+    const sorts = await sort.locator('option').evaluateAll((os) => os.map((o) => o.value));
+    for (const v of sorts) {
+      await sort.selectOption(v);
+      await settle(page, 3000);
+      if (v === 'name:asc' || v === 'name:desc') {
+        const names = (await page.locator('main tbody tr td:nth-child(1)').allTextContents()).map((x) => x.trim().toLowerCase());
+        const sorted = [...names].sort((a, b) => a.localeCompare(b));
+        if (v === 'name:desc') sorted.reverse();
+        assert(JSON.stringify(names) === JSON.stringify(sorted), `sort ${v} is not in order: ${names.join(' | ')}`);
+      }
+    }
+    t.note(`${all} companies; ${seen.join('; ')}; sorts: ${sorts.join(', ')}`);
+    await t.shot(page, 'companies');
+  });
+
+  suite.flow('company detail: usage figures', role, async (t) => {
+    const page = await t.page();
+    await open(page, '/platform/companies', { heading: 'Companies' });
+    await page.getByRole('row', { name: /Open Sample company/ }).first().click();
+    await page.waitForURL(/\/platform\/companies\/[0-9a-f-]{36}/, { timeout: 20_000 });
+    await page.getByRole('heading', { name: 'Usage' }).waitFor({ timeout: 20_000 });
+    const card = page.locator('section, div').filter({ has: page.getByRole('heading', { name: 'Usage', exact: true }) }).last();
+    const text = ((await card.textContent()) ?? '').replace(/\s+/g, ' ');
+    for (const k of ['Active employees', 'Active supervisors', 'Owners', 'Workplaces', 'Last activity']) assert(text.includes(k), `Usage lacks "${k}": ${text.slice(0, 200)}`);
+    assert(/Active employees\s*4\d/.test(text), `Usage does not show the sample's ~42 employees: ${text.slice(0, 200)}`);
+    t.note(text.slice(0, 260));
+    await t.shot(page, 'usage');
+  });
+
+  suite.flow('owners: resend invitation and password-reset link', role, async (t) => {
+    if (!t.data.companyUrl) skip(DEPENDS);
+    const page = await t.page();
+    await open(page, t.data.companyUrl);
+    // The second owner never signed in: send the invitation again
+    const again = page.getByRole('button', { name: 'Send invitation again' });
+    await again.first().waitFor({ timeout: 15_000 });
+    await again.first().click();
+    await dialog(page, /a new invitation\?/).getByRole('button', { name: 'Send invitation' }).click();
+    const details = dialog(page, 'Owner sign-in details');
+    await details.waitFor({ timeout: 20_000 });
+    const link = ((await details.locator('p.font-mono').first().textContent()) ?? '').trim();
+    assert(/accept-invite/.test(link), `new invitation link not shown: ${link}`);
+    assert(!t.data.inviteLink || link !== t.data.inviteLink, 'the resent invitation link is the same as the first one');
+    t.note('a new invitation link was shown (different from the first)');
+    await t.shot(page, 'reinvited');
+    await page.keyboard.press('Escape');
+    const p2 = await suite.browser.newPage({ baseURL: suite.baseURL });
+    await p2.goto(link.replace(/^https?:\/\/[^/]+/, ''), { waitUntil: 'domcontentloaded' });
+    await p2.getByLabel('Choose a password').waitFor({ timeout: 20_000 });
+    await p2.close();
+    // The first owner has signed in: e-mail a password-reset link
+    const reset = page.getByRole('button', { name: 'Send password-reset link' });
+    await reset.first().waitFor({ timeout: 10_000 });
+    const [resp] = await Promise.all([
+      page.waitForResponse((r) => /\/owners\/[0-9a-f-]{36}\/password-reset/.test(r.url()), { timeout: 20_000 }),
+      (async () => {
+        await reset.first().click();
+        await dialog(page, /password-reset link\?/).getByRole('button', { name: 'Send reset link' }).click();
+      })(),
+    ]);
+    const body = await resp.json().catch(() => null);
+    assert(resp.status() < 300, `password-reset → ${resp.status()} ${JSON.stringify(body)}`);
+    const note = ((await page.locator('main [role="status"], main [role="alert"], main div').filter({ hasText: body?.message ?? '§' }).last().textContent().catch(() => '')) ?? '').trim();
+    assert(body?.message && note.includes(body.message), `the reset result is not shown on the page: ${JSON.stringify(body)}`);
+    t.note(`reset link: emailed=${body.emailed}; "${body.message}"`);
+    await t.shot(page, 'reset');
+  });
+
+  suite.flow('two-step sign-in: enrol (QR), sign out, sign in with TOTP and with a recovery code, require it', role, async (t) => {
+    const page = await t.page();
+    const pa = t.state.platformAdmin;
+    const password = t.data.platformPassword ?? pa.password ?? pa.tempPassword;
+    await open(page, '/platform/account', { heading: 'Your account' });
+    if (pa.totpSecret) skip('two-step sign-in was enrolled by an earlier run on this stack');
+    await page.getByRole('button', { name: 'Set up two-step sign-in' }).click();
+    await page.getByLabel('Your password').fill(password);
+    await page.getByRole('button', { name: 'Continue' }).click();
+    const qr = page.getByRole('img', { name: /QR code for the authenticator app/ });
+    await qr.waitFor({ timeout: 20_000 });
+    assert(/^data:image\/svg/.test((await qr.getAttribute('src')) ?? ''), 'the QR code is not an image');
+    const secret = ((await page.locator('code.select-all').first().textContent()) ?? '').replace(/\s+/g, '');
+    assert(/^[A-Z2-7]{16,}$/.test(secret), `setup key is not base32: ${secret}`);
+    await t.shot(page, 'qr');
+    // A wrong code is refused
+    await page.getByLabel('Enter the 6-digit code the app now shows.').fill(String((Number(totp(secret)) + 1) % 1_000_000).padStart(6, '0'));
+    await page.getByRole('button', { name: 'Turn on two-step sign-in' }).click();
+    await page.locator('[role="alert"]').filter({ hasText: /\S{4,}/ }).first().waitFor({ timeout: 10_000 });
+    await page.getByLabel('Enter the 6-digit code the app now shows.').fill(await freshTotp(secret));
+    await page.getByRole('button', { name: 'Turn on two-step sign-in' }).click();
+    const list = page.getByRole('list', { name: 'Recovery codes' });
+    await list.waitFor({ timeout: 20_000 });
+    const codes = (await list.locator('li').allTextContents()).map((c) => c.trim());
+    assert(codes.length === 10, `${codes.length} recovery codes shown, expected 10`);
+    pa.totpSecret = secret;
+    suite.saveState?.();
+    t.data.platformPassword = password;
+    await t.shot(page, 'recovery-codes');
+    const doneBtn = page.getByRole('button', { name: 'I have saved them' });
+    assert(await doneBtn.isDisabled(), '"I have saved them" is enabled before the codes were copied or downloaded');
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => undefined);
+    await page.getByRole('button', { name: 'Copy codes' }).click();
+    await doneBtn.click();
+    await page.getByText('Recovery codes left').waitFor({ timeout: 15_000 });
+    // A second browser: password, then the authenticator code; sign out; then a recovery code
     const ctx = await suite.browser.newContext({ baseURL: suite.baseURL });
     const p = await ctx.newPage();
-    await p.goto('/platform/login');
-    await p.getByLabel('Email').fill(t.state.platformAdmin.email);
-    await p.getByLabel('Password', { exact: true }).fill(t.data.platformPassword);
-    await p.getByRole('button', { name: 'Sign in' }).click();
-    await p.getByLabel(/code/i).first().fill(totp(secret));
-    await p.getByRole('button', { name: /Verify|Sign in|Continue/i }).first().click();
+    const r1 = await signIn(p, { email: pa.email, password, platform: true, totpSecret: secret });
+    assert(r1.ok && r1.secondStep, `TOTP sign-in: ${JSON.stringify(r1)}`);
     await p.getByRole('heading', { level: 1, name: 'Platform overview' }).waitFor({ timeout: 30_000 });
+    await p.getByRole('button', { name: 'Sign out' }).first().click();
+    await p.waitForURL(/\/platform\/login/, { timeout: 20_000 });
+    const r2 = await signIn(p, { email: pa.email, password, platform: true, recoveryCode: codes[0] });
+    assert(r2.ok && r2.secondStep, `recovery-code sign-in: ${JSON.stringify(r2)}`);
+    await p.getByRole('heading', { level: 1, name: 'Platform overview' }).waitFor({ timeout: 30_000 });
+    await p.goto('/platform/account');
+    await p.getByText(/9 of 10/).waitFor({ timeout: 15_000 });
+    await p.getByRole('button', { name: 'Sign out' }).first().click();
+    await p.waitForURL(/\/platform\/login/, { timeout: 20_000 });
+    // The used recovery code does not work twice; a wrong TOTP is refused
+    const r3 = await signIn(p, { email: pa.email, password, platform: true, recoveryCode: codes[0] });
+    assert(!r3.ok, 'a recovery code worked twice');
+    t.note(`used recovery code refused: "${r3.error}"`);
     await ctx.close();
-    await t.shot(page, '2fa');
-  });
+    // Require two-step sign-in for every platform administrator
+    await open(page, '/platform/settings', { heading: 'Platform settings' });
+    const req = page.getByRole('checkbox', { name: /Require two-step sign-in for all platform administrators/ });
+    if (!(await req.isChecked())) await req.check();
+    await page.getByRole('button', { name: 'Save security' }).click();
+    await toast(page, 'Two-step sign-in is now required for every platform administrator');
+    t.note(`enrolled (secret ${secret.length} chars, 10 recovery codes); TOTP sign-in, sign-out, recovery-code sign-in (9 of 10 left), reuse refused; "require two-step" saved`);
+    await t.shot(page, 'required');
+  }, { timeout: 300_000 });
 }

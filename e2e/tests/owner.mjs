@@ -1,5 +1,8 @@
 /** Flows as the company OWNER (owner@sample.test in the sample company). */
-import { apiGet, apiSend, assert, expectDownload, featureMissing, open, selectNth, settle, signIn, skip, visible } from '../lib/harness.mjs';
+import { apiGet, apiSend, assert, describeFailures, downloadEveryMenu, expectDownload, exportTriggers, open, selectNth, settle, signIn, skip, visible } from '../lib/harness.mjs';
+
+const listItems = (body) => body?.items ?? body?.employees ?? body?.data ?? (Array.isArray(body) ? body : []);
+const curMonth = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 7);
 
 const toast = (page, text) => page.getByText(text).first().waitFor({ timeout: 20_000 });
 const dialog = (page, name) => (name ? page.getByRole('dialog', { name }) : page.getByRole('dialog')).last();
@@ -35,13 +38,12 @@ export default function ownerFlows(suite, run) {
     t.data.ownerEmployeeTotal = total;
     await page.getByRole('heading', { name: 'Right now' }).waitFor();
     await t.shot(page, 'overview');
-    // The Export menu
-    for (const item of ['Hours summary (CSV)', 'Overtime (CSV)']) {
-      await page.getByRole('button', { name: 'Export report' }).click();
-      const entry = page.getByRole('menuitem', { name: item }).or(page.getByRole('link', { name: item })).first();
-      const d = await expectDownload(suite, page, entry, 'csv', `overview-${item}`);
-      t.note(`${item}: ${d.name}, ${d.bytes} bytes`);
-    }
+    // The Export menu: every report in every format (CSV, Excel, PDF)
+    const ex = await downloadEveryMenu(suite, page, page.locator('main'), 'overview');
+    assert(ex.menus.length > 0, 'no Export menu on the Overview');
+    for (const d of ex.done) t.note(d);
+    assert(!ex.failures.length, `Overview exports failed:\n${describeFailures(ex.failures)}`);
+    assert(ex.done.some((d) => /\.pdf/.test(d)) && ex.done.some((d) => /\.xlsx/.test(d)) && ex.done.some((d) => /\.csv/.test(d)), 'the Overview menu does not offer CSV, Excel and PDF');
     // Every date-range choice renders
     const range = page.getByLabel('Date range').first();
     for (const v of ['today', '7d', '14d', '30d', 'month', 'lastMonth']) {
@@ -104,20 +106,9 @@ export default function ownerFlows(suite, run) {
     await d.getByLabel('Phone').fill('9800000099');
     await d.getByLabel('Department').fill('QA');
     await d.getByLabel('Designation').fill('Tester');
-    // Client release: employment type In-house / Contract (+ agency). Optional until merged.
-    const empType = d.getByLabel(/Employment type/i);
-    if (await visible(empType, 1000)) {
-      const opts = await empType.locator('option').allTextContents();
-      const contract = opts.find((o) => /contract/i.test(o));
-      if (contract) await empType.selectOption({ label: contract });
-      const agency = d.getByLabel(/Agency/i);
-      if (await visible(agency, 1500)) {
-        if ((await agency.evaluate((e) => e.tagName)) === 'SELECT') await selectNth(agency, 1);
-        else await agency.fill('E2E Staffing Agency');
-      }
-      t.note(`employment type set to ${contract ?? opts.join('/')}`);
-      t.data.employmentTypePresent = true;
-    } else t.note('no Employment type field in the create dialog (pre-client-release)');
+    // The default employment type is In-house (a Contract employee is created in the next flow).
+    assert((await d.getByLabel('Employment type').inputValue()) === 'IN_HOUSE', 'the New employee dialog does not default to In-house');
+    assert(!(await visible(d.getByLabel('Contractor / agency'), 300)), 'the agency box shows for an in-house employee');
     const wp = d.getByLabel('Workplace');
     if (await visible(wp, 500)) await selectNth(wp, 1);
     await d.getByRole('button', { name: 'Create employee' }).click();
@@ -145,6 +136,63 @@ export default function ownerFlows(suite, run) {
     t.data.createdEmployee = name;
   });
 
+  suite.flow('contract employee with an agency: create, list column, type and agency filters', role, async (t) => {
+    const page = await t.page();
+    await open(page, '/employees', { heading: 'Employees' });
+    await page.getByRole('button', { name: 'New employee' }).click();
+    const d = dialog(page, 'New employee');
+    await d.waitFor();
+    const tag = run.tag;
+    const name = `E2E Contract ${tag}`;
+    const agency = `E2E Staffing ${tag}`;
+    await d.getByLabel('Full name').fill(name);
+    await d.getByLabel('Email').fill(`e2e.contract.${tag}@e2e.test`);
+    await d.getByLabel('Employee ID').fill(`E2EC-${tag}`);
+    await d.getByLabel('Employment type').selectOption('CONTRACT');
+    await d.getByLabel('Contractor / agency').fill(agency);
+    await d.getByRole('button', { name: 'Create employee' }).click();
+    await d.getByText(/temporary password|invitation/i).first().waitFor({ timeout: 20_000 });
+    await d.getByRole('button', { name: 'Continue to assignment' }).click();
+    const drawer = dialog(page);
+    await drawer.getByRole('button', { name: 'Save profile' }).waitFor({ timeout: 20_000 });
+    assert((await drawer.getByLabel('Employment type').inputValue()) === 'CONTRACT', 'the drawer does not show the new employee as Contract');
+    assert((await drawer.getByLabel('Contractor / agency').inputValue()) === agency, 'the drawer does not show the agency');
+    // "Monthly report" in the drawer opens the employee's statement
+    const monthly = drawer.getByRole('link', { name: 'Monthly report' });
+    const href = await monthly.getAttribute('href');
+    assert(/\/reports\/employee-month\?employeeId=[0-9a-f-]{36}/.test(href ?? ''), `drawer "Monthly report" link: ${href}`);
+    t.data.contractEmployeeId = href.match(/employeeId=([0-9a-f-]{36})/)[1];
+    await t.shot(page, 'drawer');
+    await page.keyboard.press('Escape');
+    // The list: Contract only + this agency shows them, with the agency under the name
+    await open(page, '/employees', { heading: 'Employees' });
+    await page.getByLabel('Employment type', { exact: true }).first().selectOption('CONTRACT');
+    const agencySel = page.getByLabel('Agency', { exact: true }).first();
+    await page.waitForFunction((a) => [...document.querySelectorAll('select[aria-label="Agency"] option')].some((o) => o.value === a), agency, { timeout: 20_000 });
+    await agencySel.selectOption(agency);
+    await settle(page);
+    const row = page.locator(`[aria-label="${name}, open employee"]`).first();
+    await row.waitFor({ timeout: 15_000 });
+    const rows = await page.locator('[aria-label$=", open employee"]').count();
+    assert(rows === 1, `Contract + "${agency}" lists ${rows} employees, expected only ${name}`);
+    const rowText = ((await row.textContent()) ?? '').replace(/\s+/g, ' ');
+    assert(rowText.includes(agency), `the list row does not show the agency: ${rowText.slice(0, 160)}`);
+    await t.shot(page, 'filtered');
+    // In-house only hides them (and hides the agency filter)
+    await page.getByLabel('Employment type', { exact: true }).first().selectOption('IN_HOUSE');
+    await settle(page);
+    assert(!(await visible(page.getByLabel('Agency', { exact: true }), 500)), 'Agency filter still shown for In-house only');
+    assert(!(await visible(page.locator(`[aria-label="${name}, open employee"]`), 1500)), 'the contract employee is listed under In-house only');
+    // The API agrees
+    const api = await apiGet(page, `/employees?employmentType=CONTRACT&agency=${encodeURIComponent(agency.toLowerCase())}&status=all`);
+    const items = listItems(api.body);
+    assert(api.status === 200 && items.length === 1 && items[0].employment_type === 'CONTRACT' && items[0].contractor_agency === agency, `GET /employees?employmentType=CONTRACT&agency=… → ${api.status} ${JSON.stringify(items.map((e) => [e.full_name, e.employment_type, e.contractor_agency]))}`);
+    const ag = await apiGet(page, '/employees/agencies');
+    assert((ag.body ?? []).some((a) => a.agency === agency), `/employees/agencies lacks ${agency}`);
+    t.data.contractAgency = agency;
+    t.note(`created ${name} (Contract, ${agency}); Contract+agency filter lists exactly 1; In-house hides them`);
+  });
+
   suite.flow('import employees from CSV', role, async (t) => {
     const page = await t.page();
     await open(page, '/employees', { heading: 'Employees' });
@@ -152,7 +200,8 @@ export default function ownerFlows(suite, run) {
     const d = dialog(page, 'Import employees');
     await d.waitFor();
     const tag = run.tag;
-    const csv = `Full name,Email,Employee ID,Phone,Department,Designation\nE2E Import One ${tag},e2e.imp1.${tag}@e2e.test,IMP1-${tag},9800000101,Stores,Helper\n"E2E Import, Two ${tag}",e2e.imp2.${tag}@e2e.test,IMP2-${tag},9800000102,Stores,Helper\n`;
+    const impAgency = `E2E Import Agency ${tag}`;
+    const csv = `Full name,Email,Employee ID,Phone,Department,Designation,Employment type,Agency\nE2E Import One ${tag},e2e.imp1.${tag}@e2e.test,IMP1-${tag},9800000101,Stores,Helper,In-house,\n"E2E Import, Two ${tag}",e2e.imp2.${tag}@e2e.test,IMP2-${tag},9800000102,Stores,Helper,Contract,${impAgency}\n`;
     await d.getByLabel('Rows').fill(csv);
     await d.getByText(/Ready to import 2 employee/).waitFor();
     await d.getByRole('button', { name: 'Import', exact: true }).click();
@@ -161,6 +210,12 @@ export default function ownerFlows(suite, run) {
     t.note(`sign-in details ${dl.name}, ${dl.bytes} bytes`);
     await t.shot(page, 'imported');
     await d.getByRole('button', { name: 'Done' }).click();
+    // The "Employment type" / "Agency" columns were imported
+    const one = listItems((await apiGet(page, `/employees?search=${encodeURIComponent(`IMP1-${tag}`)}&status=all`)).body)[0];
+    const two = listItems((await apiGet(page, `/employees?search=${encodeURIComponent(`IMP2-${tag}`)}&status=all`)).body)[0];
+    assert(one?.employment_type === 'IN_HOUSE' && !one?.contractor_agency, `imported row 1: ${JSON.stringify([one?.employment_type, one?.contractor_agency])} (expected In-house, no agency)`);
+    assert(two?.employment_type === 'CONTRACT' && two?.contractor_agency === impAgency, `imported row 2: ${JSON.stringify([two?.employment_type, two?.contractor_agency])} (expected Contract, ${impAgency})`);
+    t.note(`Employment type / Agency columns imported: ${one.employment_type}; ${two.employment_type} · ${two.contractor_agency}`);
   });
 
   suite.flow('workplaces list, detail and create', role, async (t) => {
@@ -266,17 +321,36 @@ export default function ownerFlows(suite, run) {
     // Filters render
     await page.getByLabel('Late').first().selectOption('true');
     await settle(page);
+    await page.getByLabel('Late').first().selectOption('').catch(() => undefined);
+    // Employment type / agency filters (client release)
+    for (const v of ['CONTRACT', 'IN_HOUSE', '']) {
+      const [resp] = await Promise.all([
+        page.waitForResponse((r) => /\/api\/v1\/attendance\?/.test(r.url()), { timeout: 15_000 }).catch(() => null),
+        page.getByLabel('Employment type', { exact: true }).first().selectOption(v),
+      ]);
+      assert(!resp || resp.status() === 200, `attendance with employment type ${v} → ${resp?.status()}`);
+      if (v) assert(!resp || resp.url().includes(`employmentType=${v}`), `the attendance list request does not carry employmentType=${v}: ${resp?.url()}`);
+      await settle(page, 4000);
+    }
+    if (t.data.contractAgency) {
+      await page.getByLabel('Employment type', { exact: true }).first().selectOption('CONTRACT');
+      const ag = page.getByLabel('Agency', { exact: true }).first();
+      const opt = await selectNth(ag, 1);
+      await settle(page, 4000);
+      t.note(`attendance filtered to Contract · ${opt}`);
+      await page.getByLabel('Employment type', { exact: true }).first().selectOption('');
+    }
+    await settle(page);
+    let ex = await downloadEveryMenu(suite, page, page.locator('main'), 'attendance');
+    if (!ex.menus.length) {
+      await page.getByRole('tab', { name: 'Records' }).click().catch(() => undefined);
+      ex = await downloadEveryMenu(suite, page, page.locator('main'), 'attendance');
+    }
+    assert(ex.menus.length > 0, 'no Export menu on Attendance');
+    for (const d of ex.done) t.note(d);
+    assert(!ex.failures.length, `Attendance exports failed:\n${describeFailures(ex.failures)}`);
     await page.getByRole('tab', { name: /Reviews/ }).click();
     await settle(page);
-    const dl = page.getByRole('link', { name: 'CSV, all statuses' });
-    if (await visible(dl, 2000)) {
-      const f = await expectDownload(suite, page, dl, 'csv', 'attendance-csv');
-      t.note(`attendance CSV ${f.bytes} bytes`);
-    } else {
-      await page.getByRole('tab', { name: 'Records' }).click();
-      const f = await expectDownload(suite, page, page.getByRole('link', { name: 'CSV, all statuses' }), 'csv', 'attendance-csv');
-      t.note(`attendance CSV ${f.bytes} bytes`);
-    }
   });
 
   suite.flow('leave approve and reject', role, async (t) => {
@@ -404,24 +478,29 @@ export default function ownerFlows(suite, run) {
       await settle(page, 4000);
     }
     // Client release: employment-type / agency filters.
-    const et = page.getByLabel(/Employment type/i).first();
-    if (await visible(et, 1000)) {
-      const opts = await et.locator('option').allTextContents();
-      for (let i = 1; i < opts.length; i++) {
-        await selectNth(et, i);
-        await settle(page, 6000);
-        assert(await visible(h), `reports broke on employment type ${opts[i]}`);
-      }
-      await selectNth(et, 0);
-      t.note(`employment type filter: ${opts.join(' / ')}`);
-    } else t.note('no Employment type filter (pre-client-release)');
-    const agency = page.getByLabel(/Agency/i).first();
-    if (await visible(agency, 500)) {
-      const chosen = await selectNth(agency, 1);
+    const et = page.getByLabel('Employment type', { exact: true }).first();
+    assert(await visible(et, 3000), 'no Employment type filter on Reports');
+    const opts = await et.locator('option').allTextContents();
+    for (const v of ['CONTRACT', 'IN_HOUSE']) {
+      const [resp] = await Promise.all([page.waitForResponse((r) => /\/reports\/workforce-split\?/.test(r.url()) && r.url().includes(`employmentType=${v}`), { timeout: 15_000 }).catch(() => null), et.selectOption(v)]);
       await settle(page, 6000);
-      t.note(`agency → ${chosen}`);
-      await selectNth(agency, 0);
+      assert(await visible(h), `reports broke on employment type ${v}`);
+      assert(resp && resp.status() === 200 && resp.url().includes(`employmentType=${v}`), `workforce split for ${v}: ${resp?.status()} ${resp?.url()}`);
+      const split = await resp.json();
+      const other = split.types.filter((x) => x.employmentType !== v && x.headcount > 0);
+      assert(!other.length, `filter ${v} still counts ${other.map((x) => `${x.headcount} ${x.label}`).join(', ')}`);
     }
+    await et.selectOption('');
+    t.note(`employment type filter: ${opts.join(' / ')}; each choice narrows the In-house vs Contract figures`);
+    await et.selectOption('CONTRACT');
+    const agency = page.getByLabel('Agency', { exact: true }).first();
+    assert(await visible(agency, 2000), 'no Agency filter on Reports for Contract staff');
+    const chosen = await selectNth(agency, 1);
+    await settle(page, 6000);
+    assert(await visible(h), `reports broke on agency ${chosen}`);
+    t.note(`agency → ${chosen}`);
+    await agency.selectOption('');
+    await et.selectOption('');
     const sim = page.getByLabel(/Include demo & simulated/);
     if (await visible(sim, 500)) {
       await sim.check();
@@ -434,125 +513,131 @@ export default function ownerFlows(suite, run) {
     await t.shot(page, 'reports');
   });
 
-  suite.flow('reports: every export downloads a non-empty file of the right type', role, async (t) => {
+  suite.flow('reports: every Export menu downloads CSV, Excel and PDF', role, async (t) => {
     const page = await t.page();
     await open(page, '/reports', { heading: 'Reports' });
     await page.getByLabel('Date range').first().selectOption('30d');
     await settle(page, 8000);
-    const links = page.locator('main a[href^="/api/"]');
-    const count = await links.count();
-    assert(count > 0, 'no export links on the reports page');
-    const done = [];
-    for (let i = 0; i < count; i++) {
-      const a = links.nth(i);
-      const href = await a.getAttribute('href');
-      const text = ((await a.textContent()) ?? '').trim();
-      if ((await a.getAttribute('aria-disabled')) === 'true') {
-        t.note(`disabled (no rows): ${text}`);
-        continue;
-      }
-      const expect = /\.pdf|format=pdf/i.test(href) ? 'pdf' : /\.xlsx|format=xlsx|excel/i.test(href) ? 'xlsx' : 'csv';
-      const f = await expectDownload(suite, page, a, expect, `reports-${i}-${text}`);
-      done.push(`${text} → ${f.name} (${f.bytes} B, ${expect})`);
-    }
-    // Client release: PDF / Excel on every report, possibly as buttons rather than links.
-    const extra = page.locator('main button, main [role="menuitem"]').filter({ hasText: /\b(PDF|Excel|XLSX)\b/i });
-    const nExtra = await extra.count();
-    for (let i = 0; i < nExtra; i++) {
-      const b = extra.nth(i);
-      const text = ((await b.textContent()) ?? '').trim();
-      if (await b.isDisabled()) continue;
-      const f = await expectDownload(suite, page, b, /pdf/i.test(text) ? 'pdf' : 'xlsx', `reports-btn-${i}-${text}`);
-      done.push(`${text} → ${f.name} (${f.bytes} B)`);
-    }
-    for (const d of done) t.note(d);
-    const kinds = new Set(done.map((d) => d.match(/\.(\w+) \(/)?.[1]));
-    t.data.reportExportKinds = [...kinds];
-    if (!kinds.has('pdf') && !kinds.has('xlsx')) t.note('no PDF / Excel exports on the reports page (pre-client-release)');
+    const ex = await downloadEveryMenu(suite, page, page.locator('main'), 'reports');
+    t.note(`menus: ${ex.menus.join(', ')}`);
+    for (const d of ex.done) t.note(d);
+    assert(ex.menus.length >= 6, `only ${ex.menus.length} Export menus on Reports: ${ex.menus.join(', ')}`);
+    for (const k of ['csv', 'xlsx', 'pdf']) assert(ex.done.some((d) => new RegExp(`\\.${k} —`).test(d)), `no ${k} file came from the Reports page`);
     await t.shot(page, 'exports');
-  });
+    assert(!ex.failures.length, `${ex.failures.length} Reports export(s) failed:\n${describeFailures(ex.failures)}`);
+  }, { timeout: 420_000 });
 
-  suite.flow('reports: PDF and Excel exports (client release)', role, async (t) => {
+  suite.flow('reports: In-house vs Contract section shows the API numbers', role, async (t) => {
     const page = await t.page();
-    await open(page, '/reports', { heading: 'Reports' });
-    const pdf = page.locator('main').getByRole('link', { name: /PDF/i }).or(page.locator('main').getByRole('button', { name: /PDF/i }));
-    const xlsx = page.locator('main').getByRole('link', { name: /Excel|XLSX/i }).or(page.locator('main').getByRole('button', { name: /Excel|XLSX/i }));
-    const np = await pdf.count();
-    const nx = await xlsx.count();
-    if (!np && !nx) featureMissing('no PDF or Excel export on /reports');
-    assert(np > 0, 'Excel exports exist but no PDF export');
-    assert(nx > 0, 'PDF exports exist but no Excel export');
-    const p = await expectDownload(suite, page, pdf.first(), 'pdf', 'reports-pdf');
-    const x = await expectDownload(suite, page, xlsx.first(), 'xlsx', 'reports-xlsx');
-    t.note(`${np} PDF and ${nx} Excel controls; first: ${p.name} (${p.bytes} B), ${x.name} (${x.bytes} B)`);
-  });
-
-  suite.flow('reports: In-house vs Contract section (client release)', role, async (t) => {
-    const page = await t.page();
-    await open(page, '/reports', { heading: 'Reports' });
-    const section = page.getByRole('heading', { name: /In-house.*Contract|Contract.*In-house|Employment type/i });
-    if (!(await visible(section, 3000))) featureMissing('no In-house vs Contract section on /reports');
-    await section.first().scrollIntoViewIfNeeded();
-    const box = section.first().locator('xpath=ancestor::section[1] | ancestor::div[contains(@class,"rounded")][1]').first();
-    const text = ((await box.textContent().catch(() => '')) ?? '').replace(/\s+/g, ' ');
-    assert(/in-house/i.test(text) && /contract/i.test(text), `section does not show both In-house and Contract: ${text.slice(0, 200)}`);
-    t.note(text.slice(0, 200));
+    const [resp] = await Promise.all([
+      page.waitForResponse((r) => /\/reports\/workforce-split\?/.test(r.url()), { timeout: 30_000 }),
+      open(page, '/reports', { heading: 'Reports' }),
+    ]);
+    assert(resp.status() === 200, `GET workforce-split → ${resp.status()}`);
+    const split = await resp.json();
+    const section = page.getByRole('heading', { name: 'In-house vs Contract' });
+    await section.scrollIntoViewIfNeeded();
+    const lines = [];
+    for (const ty of split.types) {
+      const strip = page.getByLabel(`${ty.label}: key figures`);
+      await strip.waitFor({ timeout: 15_000 });
+      const text = ((await strip.textContent()) ?? '').replace(/\s+/g, ' ');
+      assert(text.includes(`Headcount${ty.headcount}${ty.scheduled} rostered`), `${ty.label} headcount: UI "${text.slice(0, 80)}" vs API ${ty.headcount}`);
+      if (ty.attendanceRate != null) assert(text.includes(`${Math.round(ty.attendanceRate * 100)}`), `${ty.label} attendance rate ${Math.round(ty.attendanceRate * 100)}% not shown: ${text.slice(0, 160)}`);
+      assert(text.includes(`${ty.present} present`) && text.includes(`${ty.absent} absent`), `${ty.label} present/absent ${ty.present}/${ty.absent} not shown: ${text.slice(0, 200)}`);
+      lines.push(`${ty.label}: headcount ${ty.headcount}, ${ty.present} present, ${ty.absent} absent, rate ${ty.attendanceRate == null ? '—' : Math.round(ty.attendanceRate * 100) + '%'}`);
+    }
+    assert(split.types.some((x) => x.employmentType === 'IN_HOUSE' && x.headcount > 0) && split.types.some((x) => x.employmentType === 'CONTRACT' && x.headcount > 0), `the sample company should have both in-house and contract staff rostered: ${JSON.stringify(split.types.map((x) => [x.employmentType, x.headcount]))}`);
+    assert(split.types.reduce((a, x) => a + x.headcount, 0) === split.total.headcount, `In-house + Contract headcount ≠ total ${split.total.headcount}`);
+    if (split.agencies?.length) {
+      await page.getByRole('heading', { name: 'By agency' }).first().waitFor({ timeout: 5000 });
+      for (const a of split.agencies.filter((x) => x.agency).slice(0, 5)) await page.getByRole('cell', { name: a.agency, exact: true }).first().waitFor({ timeout: 5000 });
+      lines.push(`agencies: ${split.agencies.map((a) => `${a.agency ?? 'No agency'} ${a.headcount}`).join(', ')}`);
+    }
+    for (const l of lines) t.note(l);
     await t.shot(page, 'inhouse-contract');
   });
 
-  suite.flow('employee monthly report (client release)', role, async (t) => {
+  suite.flow('employee monthly report: day table, totals, exports and bulk', role, async (t) => {
     const page = await t.page();
     await open(page, '/reports', { heading: 'Reports' });
-    let link = page.getByRole('link', { name: /monthly report|employee month/i }).first();
-    let found = await visible(link, 1500);
-    if (!found) {
-      await page.goto('/', { waitUntil: 'domcontentloaded' });
-      link = page.locator('aside').getByRole('link', { name: /monthly report|employee month/i }).first();
-      found = await visible(link, 3000);
+    await page.getByRole('link', { name: 'Employee monthly report' }).first().click();
+    await page.waitForURL(/\/reports\/employee-month/, { timeout: 20_000 });
+    await page.getByRole('heading', { level: 1, name: 'Employee monthly report' }).waitFor({ timeout: 20_000 });
+    await page.getByText('Choose an employee', { exact: true }).first().waitFor({ timeout: 10_000 });
+    const emp = page.getByLabel('Employee', { exact: true }).first();
+    await page.waitForFunction(() => document.querySelectorAll('select[aria-label="Employee"] option').length > 1, null, { timeout: 20_000 });
+    const options = await emp.locator('option').evaluateAll((os) => os.map((o) => ({ v: o.value, t: (o.textContent ?? '').trim() })).filter((o) => o.v));
+    assert(options.length > 10, `the employee picker lists only ${options.length} employees for the owner`);
+    t.data.ownerEmployeeMonthOptions = options.length;
+    const m = prevMonth();
+    await page.getByLabel('Month', { exact: true }).fill(m);
+    const pick = options[0];
+    const [resp] = await Promise.all([
+      page.waitForResponse((r) => r.url().includes(`/reports/employee-month/${pick.v}`) && r.url().includes(`month=${m}`), { timeout: 30_000 }),
+      emp.selectOption(pick.v),
+    ]);
+    assert(resp.status() === 200, `GET employee-month → ${resp.status()} ${await resp.text()}`);
+    const s = await resp.json();
+    await page.getByRole('heading', { name: 'Day by day' }).waitFor({ timeout: 20_000 });
+    const days = new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0).getDate();
+    const rows = await page.locator('table').filter({ has: page.getByRole('columnheader', { name: 'Worked' }) }).locator('tbody tr').count();
+    assert(rows >= days, `day table has ${rows} rows for a ${days}-day month`);
+    const totals = ((await page.getByLabel('Month totals').textContent()) ?? '').replace(/\s+/g, ' ');
+    const tt = s.totals ?? {};
+    assert(totals.includes(`Present${tt.present}of ${tt.scheduled} rostered`), `"Present" total in the UI (${totals.slice(0, 120)}) vs API ${tt.present}`);
+    assert(totals.includes(`of ${tt.scheduled} rostered`), `rostered days ${tt.scheduled} not shown: ${totals.slice(0, 160)}`);
+    t.note(`${pick.t} ${m}: ${rows} day rows; totals ${totals.slice(0, 200)}`);
+    assert(new URL(page.url()).search.includes(`employeeId=${pick.v}`), `the address does not follow the choice: ${page.url()}`);
+    await t.shot(page, 'statement');
+    // Exports for one employee and the bulk "All employees"
+    const ex = await downloadEveryMenu(suite, page, page.locator('main'), 'employee-month');
+    for (const d of ex.done) t.note(d);
+    assert(ex.menus.includes('Export') && ex.menus.includes('All employees (PDF / Excel)'), `menus: ${ex.menus.join(', ')}`);
+    assert(!ex.failures.length, `employee monthly exports failed:\n${describeFailures(ex.failures)}`);
+    assert(ex.done.filter((d) => /^Export › /.test(d) && !/disabled$/.test(d)).length === 3, `single-employee Export did not give CSV, Excel and PDF: ${ex.done.join('; ')}`);
+    assert(ex.done.filter((d) => /^All employees/.test(d) && !/disabled$/.test(d)).length === 2, 'All employees did not give PDF and Excel');
+    // The drawer's Monthly report link opens the same page for that employee
+    if (t.data.contractEmployeeId) {
+      await open(page, `/reports/employee-month?employeeId=${t.data.contractEmployeeId}`, { heading: 'Employee monthly report' });
+      await page.waitForFunction(() => document.querySelectorAll('select[aria-label="Employee"] option').length > 1, null, { timeout: 20_000 });
+      assert((await emp.inputValue()) === t.data.contractEmployeeId, 'opening with ?employeeId= does not pick that employee');
     }
-    if (found) await link.click();
-    else {
-      for (const p of ['/reports/employee-monthly', '/reports/monthly', '/reports/employee', '/employee-monthly', '/reports/monthly-employee']) {
-        const r = await page.goto(p, { waitUntil: 'domcontentloaded' });
-        if (r && r.status() < 400 && !(await visible(page.getByText(/404|could not be found/i), 1500))) {
-          found = true;
-          break;
-        }
-      }
-    }
-    if (!found) featureMissing('no Employee monthly report page (no link on /reports or in the menu, no known route)');
-    await page.locator('h1').first().waitFor({ timeout: 20_000 });
-    await settle(page);
-    const emp = page.getByLabel(/Employee/).first();
-    if (await visible(emp, 2000)) {
-      if ((await emp.evaluate((e) => e.tagName)) === 'SELECT') await selectNth(emp, 1);
-    }
-    const month = page.getByLabel(/Month/).first();
-    if (await visible(month, 1000)) await month.fill(prevMonth()).catch(() => undefined);
-    await settle(page, 8000);
-    t.note(`page: ${page.url()} — ${await page.locator('h1').first().textContent()}`);
-    await t.shot(page, 'employee-monthly');
-    const exports = page.locator('main a[href^="/api/"], main button').filter({ hasText: /PDF|Excel|XLSX|CSV/i });
-    const n = await exports.count();
-    for (let i = 0; i < n; i++) {
-      const e = exports.nth(i);
-      const text = ((await e.textContent()) ?? '').trim();
-      if ((await e.getAttribute('aria-disabled')) === 'true' || (await e.isDisabled().catch(() => false))) continue;
-      const kind = /pdf/i.test(text) ? 'pdf' : /excel|xlsx/i.test(text) ? 'xlsx' : 'csv';
-      const f = await expectDownload(suite, page, e, kind, `employee-monthly-${i}`);
-      t.note(`${text}: ${f.name} ${f.bytes} B`);
-    }
-  });
+  }, { timeout: 300_000 });
 
-  suite.flow('other exports: absences, payroll salary sheet', role, async (t) => {
+  suite.flow('absences: type/agency filters and every export', role, async (t) => {
     const page = await t.page();
     await open(page, '/absences', { heading: 'Absence events' });
-    const a = await expectDownload(suite, page, page.getByRole('link', { name: 'CSV, all statuses' }), 'csv', 'absences-csv');
-    t.note(`absences ${a.name} ${a.bytes} B`);
-    await open(page, '/payroll', { heading: 'Payroll' });
-    const s = await expectDownload(suite, page, page.getByRole('link', { name: /Salary sheet/ }), 'csv', 'salary-sheet');
-    t.note(`salary sheet ${s.name} ${s.bytes} B`);
+    for (const v of ['CONTRACT', 'IN_HOUSE', '']) {
+      const [resp] = await Promise.all([
+        page.waitForResponse((r) => /\/api\/v1\/absence-intervals\?/.test(r.url()), { timeout: 15_000 }).catch(() => null),
+        page.getByLabel('Employment type', { exact: true }).first().selectOption(v),
+      ]);
+      assert(!resp || resp.status() === 200, `absences with employment type ${v} → ${resp?.status()}`);
+      if (v) assert(!resp || resp.url().includes(`employmentType=${v}`), `the absences request does not carry employmentType=${v}`);
+      await settle(page, 4000);
+    }
+    const ex = await downloadEveryMenu(suite, page, page.locator('main'), 'absences');
+    assert(ex.menus.length > 0, 'no Export menu on Absences');
+    for (const d of ex.done) t.note(d);
+    assert(!ex.failures.length, `Absences exports failed:\n${describeFailures(ex.failures)}`);
   });
+
+  suite.flow('payroll: salary sheet and register exports in every format', role, async (t) => {
+    const page = await t.page();
+    await open(page, '/payroll', { heading: 'Payroll' });
+    if (await visible(page.getByText('Payroll is not part of this release'), 1000)) skip('payroll is switched off on this server');
+    const results = [];
+    for (const m of [curMonth(), prevMonth()]) {
+      await page.getByLabel('Month', { exact: true }).first().fill(m);
+      await settle(page, 8000);
+      const ex = await downloadEveryMenu(suite, page, page.locator('main'), `payroll-${m}`);
+      for (const d of ex.done) t.note(`${m}: ${d}`);
+      assert(ex.done.some((d) => /Salary sheet/.test(d)) && ex.done.some((d) => /Payroll register/.test(d)), `${m}: the payroll Export menu lacks the salary sheet or the register: ${ex.done.join('; ')}`);
+      results.push(...ex.failures.map((f) => ({ ...f, what: `${m} ${f.what}` })));
+    }
+    assert(!results.length, `payroll exports failed:\n${describeFailures(results)}`);
+  }, { timeout: 300_000 });
 
   suite.flow('payroll month view, set pay and an adjustment', role, async (t) => {
     const page = await t.page();
@@ -574,52 +659,143 @@ export default function ownerFlows(suite, run) {
     await a.getByLabel(/Amount/).fill('500');
     await a.getByLabel(/Note/).fill('E2E bonus');
     await a.getByRole('button', { name: 'Add' }).click();
-    await page.getByText(/E2E bonus|\+₹500/).first().waitFor({ timeout: 15_000 });
+    // The bonus shows in the earnings columns, not as its note: check the month's data instead.
+    let found = false;
+    for (let i = 0; i < 15 && !found; i++) {
+      found = JSON.stringify((await apiGet(page, `/payroll/${curMonth()}`)).body ?? '').includes('E2E bonus');
+      if (!found) await page.waitForTimeout(1000);
+    }
+    assert(found, 'the E2E bonus adjustment is not in GET /payroll/<month>');
     if (await visible(a, 500)) await page.keyboard.press('Escape');
     t.note(`${rows} people on the current month`);
     await t.shot(page, 'payroll');
   });
 
-  suite.flow('payroll settings PF / ESI / PT / TDS (client release)', role, async (t) => {
+  suite.flow('payroll deduction settings PF / ESI / PT save', role, async (t) => {
     const page = await t.page();
     await open(page, '/payroll', { heading: 'Payroll' });
-    let entry = page.getByRole('link', { name: /settings|statutory/i }).or(page.getByRole('button', { name: /settings|statutory/i })).or(page.getByRole('tab', { name: /settings|statutory/i }));
-    entry = entry.filter({ hasNotText: /^Settings$/ }).first();
-    const inMain = page.locator('main').getByRole('link', { name: /settings|statutory/i }).or(page.locator('main').getByRole('button', { name: /settings|statutory/i })).or(page.locator('main').getByRole('tab', { name: /settings|statutory/i }));
-    if (await visible(inMain, 1500)) await inMain.first().click();
-    else {
-      const r = await page.goto('/payroll/settings', { waitUntil: 'domcontentloaded' });
-      if (!r || r.status() >= 400) featureMissing('no payroll settings (no control on /payroll, /payroll/settings missing)');
+    if (await visible(page.getByText('Payroll is not part of this release'), 1000)) skip('payroll is switched off on this server');
+    await page.getByRole('button', { name: 'Deduction settings' }).click();
+    const d = dialog(page, 'Deduction settings');
+    await d.getByRole('button', { name: 'Review and save' }).waitFor({ timeout: 20_000 });
+    for (const [box, fields] of [
+      [/Deduct the employee.s PF share/, []],
+      [/Deduct the employee.s ESI share/, []],
+      [/Deduct professional tax/, []],
+    ]) {
+      const cb = d.getByRole('checkbox', { name: box });
+      if (!(await cb.isChecked())) await cb.check();
+      void fields;
     }
-    await settle(page);
-    const body = (await page.locator('main').textContent()) ?? '';
-    const found = ['PF|Provident', 'ESI', 'PT|Professional tax', 'TDS'].filter((k) => new RegExp(`\\b(${k})\\b`, 'i').test(body));
-    if (!found.length) featureMissing('payroll settings page has no PF / ESI / PT / TDS');
-    assert(found.length === 4, `payroll settings show only ${found.join(', ')} of PF / ESI / PT / TDS`);
-    const save = page.locator('main').getByRole('button', { name: /^Save/ }).first();
-    if (await visible(save, 1000)) {
-      await save.click();
-      await page.getByText(/saved/i).first().waitFor({ timeout: 15_000 });
-    }
-    t.note(`found ${found.join(', ')}`);
-    await t.shot(page, 'payroll-settings');
+    // PF: 12 % of a 50 % basic share, capped at 15 000; ESI 0.75 % up to 21 000; PT 200 a month.
+    const pf = d.getByRole('group', { name: 'Provident fund (PF)' });
+    await pf.getByLabel('Employee rate (%)').fill('12');
+    await pf.getByLabel('Basic share (%)').fill('50');
+    const esi = d.getByRole('group', { name: 'ESI' });
+    await esi.getByLabel('Employee rate (%)').fill('0.75');
+    await esi.getByLabel(/Gross up to/).fill('21000');
+    await d.getByRole('group', { name: 'Professional tax' }).getByLabel(/Amount/).fill('200');
+    await d.getByRole('button', { name: 'Review and save' }).click();
+    await d.getByText('Save these deduction settings?').waitFor({ timeout: 10_000 });
+    const summary = ((await d.textContent()) ?? '').replace(/\s+/g, ' ');
+    await t.shot(page, 'settings-review');
+    await d.getByRole('button', { name: 'Save settings' }).click();
+    await toast(page, 'Deduction settings saved');
+    const s = await apiGet(page, '/payroll/settings');
+    assert(s.status === 200, `GET /payroll/settings → ${s.status}`);
+    const flat = JSON.stringify(s.body);
+    t.note(`review: ${summary.slice(0, 220)}`);
+    t.note(`saved: ${flat.slice(0, 300)}`);
+    const b = s.body?.settings ?? s.body;
+    const pfOn = b?.pf?.enabled ?? b?.pfEnabled;
+    const esiOn = b?.esi?.enabled ?? b?.esiEnabled;
+    const ptOn = b?.professionalTax?.enabled ?? b?.pt?.enabled ?? b?.ptEnabled;
+    assert(pfOn === true && esiOn === true && ptOn === true, `settings after save: PF ${pfOn}, ESI ${esiOn}, PT ${ptOn}`);
+    t.data.statutoryOn = true;
   });
 
-  suite.flow('payroll approve a month and open a payslip', role, async (t) => {
+  suite.flow('payroll pay form TDS, register deductions and totals, approval waits for month end', role, async (t) => {
+    const page = await t.page();
+    await open(page, '/payroll', { heading: 'Payroll' });
+    if (await visible(page.getByText('Payroll is not part of this release'), 1000)) skip('payroll is switched off on this server');
+    const m = curMonth();
+    await page.getByLabel('Month', { exact: true }).first().fill(m);
+    await settle(page, 8000);
+    // Set pay with a monthly TDS on the first row
+    const setPay = page.getByRole('button', { name: 'Set pay' }).first();
+    await setPay.waitFor({ timeout: 20_000 });
+    const rowEl = setPay.locator('xpath=ancestor::tr[1]');
+    const who = ((await rowEl.locator('td').first().textContent()) ?? '').trim();
+    await setPay.click();
+    const d = dialog(page, /Pay for /);
+    await d.waitFor();
+    const name = ((await d.locator('h1,h2,h3').first().textContent()) ?? '').replace(/^Pay for /, '').trim();
+    await d.getByLabel('Paid').selectOption('MONTHLY');
+    await d.getByLabel(/^Amount/).fill('30000');
+    for (const box of [/Deduct PF/, /Deduct ESI/, /Deduct professional tax/]) {
+      const cb = d.getByRole('checkbox', { name: box });
+      if (!(await cb.isChecked())) await cb.check();
+    }
+    await d.getByLabel('TDS per month (₹)').fill('1500');
+    await t.shot(page, 'pay-form');
+    const [saveResp] = await Promise.all([
+      page.waitForResponse((r) => /\/payroll\/pay\//.test(r.url()) && r.request().method() === 'PUT', { timeout: 20_000 }),
+      d.getByRole('button', { name: 'Save pay' }).click(),
+    ]);
+    assert(saveResp.status() < 300, `PUT pay → ${saveResp.status()} ${await saveResp.text()}`);
+    await d.waitFor({ state: 'detached', timeout: 20_000 });
+    const empId = saveResp.url().match(/\/pay\/([0-9a-f-]{36})/)?.[1];
+    // The register (API and table) carries the TDS, and the footer totals equal the sum of rows
+    await settle(page, 6000);
+    const reg = await apiGet(page, `/payroll/${m}/register`);
+    assert(reg.status === 200, `GET register → ${reg.status}`);
+    const row = reg.body.rows.find((r) => r.employeeId === empId) ?? reg.body.rows.find((r) => r.fullName === name);
+    assert(row, `register has no row for ${name} (${empId})`);
+    assert(Number(row.deductions.tds) === 1500, `${name}: TDS in the register is ${row.deductions.tds}, expected 1500 (unless pay is too low: earned ${JSON.stringify(row.earnings)})`);
+    t.note(`${name}: earnings ${JSON.stringify(row.earnings).slice(0, 120)}; deductions ${JSON.stringify(row.deductions)}`);
+    const tot = reg.body.totals;
+    const sum = (f) => reg.body.rows.reduce((a, r) => a + Number(f(r) ?? 0), 0);
+    const near = (a, b) => Math.abs(a - b) < 1.01;
+    assert(tot.employees === reg.body.rows.length, `totals.employees ${tot.employees} ≠ ${reg.body.rows.length} rows`);
+    assert(near(sum((r) => r.netPay), tot.netPay), `sum of row net pay ${sum((r) => r.netPay)} ≠ totals.netPay ${tot.netPay}`);
+    assert(near(sum((r) => r.deductions.tds), tot.deductions.tds), `sum of row TDS ${sum((r) => r.deductions.tds)} ≠ totals ${tot.deductions.tds}`);
+    for (const k of ['pf', 'esi', 'professionalTax']) assert(near(sum((r) => r.deductions[k]), tot.deductions[k]), `sum of row ${k} ≠ totals ${tot.deductions[k]}`);
+    assert(tot.deductions.pf > 0 && tot.deductions.esi >= 0 && tot.deductions.professionalTax > 0, `statutory deductions after turning them on: ${JSON.stringify(tot.deductions)}`);
+    const foot = page.locator('main table tfoot tr').first();
+    await foot.waitFor({ timeout: 10_000 });
+    const footText = ((await foot.textContent()) ?? '').replace(/\s+/g, ' ');
+    assert(footText.includes(`Total · ${tot.employees}`), `register footer: ${footText.slice(0, 120)}`);
+    const inr = (n) => Math.round(n).toLocaleString('en-IN');
+    assert(footText.includes(inr(tot.netPay)), `register footer does not show net ${inr(tot.netPay)}: ${footText}`);
+    t.note(`register totals: ${tot.employees} employees, net ₹${inr(tot.netPay)}, TDS ₹${inr(tot.deductions.tds)}, PF ₹${inr(tot.deductions.pf)}, ESI ₹${inr(tot.deductions.esi)}, PT ₹${inr(tot.deductions.professionalTax)}`);
+    // "Approve month" is disabled until the month has ended, and says when
+    const approve = page.getByRole('button', { name: 'Approve month' });
+    await approve.waitFor({ timeout: 10_000 });
+    assert(await approve.isDisabled(), `"Approve month" is enabled for the current month ${m}`);
+    const why = ((await page.locator('#approve-not-yet').textContent().catch(() => '')) ?? '').trim();
+    assert(/You can approve \w+ after it ends on \d+ \w{3}\./.test(why), `no "You can approve … after it ends" note: "${why}"`);
+    t.note(`current month: Approve disabled — "${why}"`);
+    const direct = await apiSend(page, 'POST', `/payroll/${m}/approve`, {});
+    assert(direct.status >= 400 && direct.status < 500, `POST /payroll/${m}/approve for the running month → ${direct.status} ${JSON.stringify(direct.body)}`);
+    t.note(`API refuses approving ${m}: ${direct.status} ${direct.body?.error?.code ?? ''} "${direct.body?.error?.message ?? ''}"`);
+    await t.shot(page, 'register');
+    void who;
+  });
+
+  suite.flow('payroll approve a past (reopened) month with its totals, payslip page and PDF', role, async (t) => {
     const page = await t.page();
     await open(page, '/payroll', { heading: 'Payroll' });
     if (await visible(page.getByText('Payroll is not part of this release'), 1000)) skip('payroll is switched off on this server');
     const month = page.getByLabel('Month').first();
-    const payslip = page.getByRole('link', { name: 'Payslip' }).or(page.getByRole('button', { name: 'Payslip' }));
+    const payslip = page.getByRole('link', { name: 'Payslip' });
     const approve = page.getByRole('button', { name: 'Approve month' });
-    // Only an ended month can be approved, and the sample history has already approved (and paid) past months.
-    // So: reopen last month in the UI, confirm any open days (the Overview's daily close, via its API),
-    // approve it again, mark it paid, and open a payslip.
+    // The sample history has already approved (and paid) past months: reopen last month, confirm any open
+    // days (the Overview's daily close, via its API), approve it again with the totals dialog, mark it paid.
     const m = prevMonth();
     await month.fill(m);
     await settle(page, 8000);
     const reopen = page.getByRole('button', { name: 'Reopen', exact: true });
-    if (await visible(reopen, 3000)) {
+    if (await visible(reopen, 5000)) {
       await reopen.click();
       const d = dialog(page, /Reopen /);
       await d.getByLabel(/Reason/).fill('E2E: reopen to test approval');
@@ -628,53 +804,57 @@ export default function ownerFlows(suite, run) {
       await approve.waitFor({ timeout: 20_000 });
       t.note(`reopened ${m}`);
     }
-    if (await visible(payslip, 2000)) t.note(`${m} is approved and has no Reopen control`);
-    else {
-      const un = await apiGet(page, `/insights/unconfirmed?month=${m}`);
-      const days = un.body?.days ?? [];
-      for (const day of days) {
-        const r = await apiSend(page, 'POST', '/insights/day/close', { date: day, note: 'E2E daily close' });
-        assert(r.status < 300, `closing ${day} → ${r.status} ${JSON.stringify(r.body?.error)}`);
-      }
-      t.note(`confirmed ${days.length} open day(s): ${days.join(', ')}`);
-      await page.reload();
-      await month.fill(m);
-      await settle(page, 8000);
-      await approve.waitFor({ timeout: 20_000 });
-      assert(await approve.isEnabled(), `"Approve month" is still disabled for ${m} after confirming its days`);
-      await approve.click();
-      await page.getByRole('button', { name: 'Approve and lock month' }).click();
-      const outcome = await Promise.race([
-        page.getByText('Payroll approved and locked').first().waitFor({ timeout: 30_000 }).then(() => 'ok'),
-        page.locator('[role="alert"]').filter({ hasText: /\S{4,}/ }).first().waitFor({ timeout: 30_000 }).then(() => 'error'),
-      ]);
-      if (outcome === 'error') throw new Error(`approving ${m} failed: ${await page.locator('[role="alert"]').filter({ hasText: /\S{4,}/ }).first().textContent()}`);
-      t.note(`approved ${m} in the UI`);
-      const paid = page.getByRole('button', { name: 'Mark as paid' });
-      if (await visible(paid, 5000)) {
-        await paid.click();
-        await page.getByRole('dialog').getByRole('button', { name: 'Mark as paid' }).click();
-        await page.getByText('Marked as paid').first().waitFor({ timeout: 20_000 });
-        t.note('marked as paid');
-      }
+    const un = await apiGet(page, `/insights/unconfirmed?month=${m}`);
+    const days = un.body?.days ?? [];
+    for (const day of days) {
+      const r = await apiSend(page, 'POST', '/insights/day/close', { date: day, note: 'E2E daily close' });
+      assert(r.status < 300, `closing ${day} → ${r.status} ${JSON.stringify(r.body?.error)}`);
+    }
+    t.note(`confirmed ${days.length} open day(s)${days.length ? `: ${days.join(', ')}` : ''}`);
+    await page.reload();
+    await month.fill(m);
+    await settle(page, 8000);
+    await approve.waitFor({ timeout: 20_000 });
+    await page.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => /Approve month/.test(b.textContent ?? '') && !b.disabled), null, { timeout: 20_000 }).catch(() => undefined);
+    assert(await approve.isEnabled(), `"Approve month" is still disabled for the ended month ${m} after confirming its days: ${(await page.locator('#approve-not-yet').textContent().catch(() => '')) ?? ''}`);
+    const reg = await apiGet(page, `/payroll/${m}/register`);
+    const tot = reg.body?.totals;
+    await approve.click();
+    const dlg = dialog(page, /Approve payroll for /);
+    await dlg.waitFor({ timeout: 10_000 });
+    const dtext = ((await dlg.textContent()) ?? '').replace(/\s+/g, ' ');
+    const inr = (n) => Math.round(n).toLocaleString('en-IN');
+    for (const k of ['Employees paid', 'Gross earnings', 'Deductions', 'Net pay']) assert(dtext.includes(k), `the approval dialog lacks "${k}": ${dtext.slice(0, 300)}`);
+    if (tot) {
+      assert(dtext.includes(`Employees paid${tot.employees}`) || dtext.includes(`Employees paid ${tot.employees}`), `approval dialog employees vs register ${tot.employees}: ${dtext.slice(0, 200)}`);
+      assert(dtext.includes(inr(tot.netPay)), `approval dialog does not show the register's net pay ₹${inr(tot.netPay)}: ${dtext.slice(0, 300)}`);
+    }
+    t.note(`approval dialog: ${dtext.slice(0, 260)}`);
+    await t.shot(page, 'approve-dialog');
+    await dlg.getByRole('button', { name: 'Approve and lock month' }).click();
+    const outcome = await Promise.race([
+      page.getByText('Payroll approved and locked').first().waitFor({ timeout: 30_000 }).then(() => 'ok'),
+      dlg.locator('[role="alert"]').filter({ hasText: /\S{4,}/ }).first().waitFor({ timeout: 30_000 }).then(() => 'error'),
+    ]);
+    if (outcome === 'error') throw new Error(`approving ${m} failed: ${await dlg.locator('[role="alert"]').filter({ hasText: /\S{4,}/ }).first().textContent()}`);
+    t.note(`approved ${m} in the UI`);
+    const paid = page.getByRole('button', { name: 'Mark as paid' });
+    if (await visible(paid, 5000)) {
+      await paid.click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Mark as paid' }).click();
+      await page.getByText('Marked as paid').first().waitFor({ timeout: 20_000 });
+      t.note('marked as paid');
     }
     await t.shot(page, 'approved');
-    // Client release: payroll register
-    const register = page.locator('main').getByRole('link', { name: /register/i }).or(page.locator('main').getByRole('button', { name: /register/i }));
-    if (await visible(register, 1000)) t.note('payroll register control present');
-    else t.note('no payroll register control (pre-client-release)');
     await payslip.first().click();
     await page.waitForURL(/\/payroll\/payslip\//, { timeout: 20_000 });
-    await page.getByRole('button', { name: /Print|PDF/ }).first().waitFor({ timeout: 20_000 });
     await page.getByText('Net pay').first().waitFor({ timeout: 20_000 });
-    const body = (await page.locator('body').textContent()) ?? '';
+    const body = (await page.locator('main').textContent()) ?? '';
     assert(/₹\s?[\d,]+/.test(body), 'payslip shows no amounts');
-    const pdf = page.locator('main a[href^="/api/"]').filter({ hasText: /PDF/i });
-    if (await visible(pdf, 1000)) {
-      const f = await expectDownload(suite, page, pdf.first(), 'pdf', 'payslip-pdf');
-      t.note(`payslip PDF ${f.bytes} B`);
-    }
+    const f = await expectDownload(suite, page, page.getByRole('button', { name: 'Download PDF' }), 'pdf', 'payslip-pdf');
+    t.note(`payslip PDF ${f.name} ${f.bytes} B`);
     t.data.payslipUrl = new URL(page.url()).pathname;
+    t.data.payslipId = t.data.payslipUrl.split('/').pop();
     await t.shot(page, 'payslip');
   });
 

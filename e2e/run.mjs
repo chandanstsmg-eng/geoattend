@@ -34,6 +34,7 @@ const ownerFlows = (await import('./tests/owner.mjs')).default;
 const supervisorFlows = (await import('./tests/supervisor.mjs')).default;
 const platformFlows = (await import('./tests/platform.mjs')).default;
 const qualityFlows = (await import('./tests/quality.mjs')).default;
+const employeeFlows = (await import('./tests/employee.mjs')).default;
 
 let exitCode = 1;
 try {
@@ -62,6 +63,7 @@ try {
 
   ownerFlows(suite, runInfo);
   supervisorFlows(suite, runInfo);
+  employeeFlows(suite, runInfo);
   platformFlows(suite, runInfo);
   qualityFlows(suite, runInfo);
 

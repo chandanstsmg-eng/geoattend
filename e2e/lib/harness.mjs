@@ -2,6 +2,7 @@
  * A small test harness on playwright-core: flows run in order, each with pass / fail / skip, a screenshot at
  * the end (and on failure), uncaught page errors captured per page, and a JSON + Markdown report.
  */
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -284,6 +285,163 @@ export async function expectDownload(suite, page, clickable, expectKind, label) 
   return { name, bytes: buf.length, kind, file };
 }
 
+/**
+ * Opens an .xlsx with exceljs from the target checkout's node_modules (when it has one) and returns
+ * { sheets, rows } — or { skipped } when exceljs is not installed there. Throws when the workbook does not open.
+ */
+let excelJs;
+export async function openXlsx(repo, file) {
+  if (excelJs === undefined) {
+    try {
+      const req = createRequire(path.join(repo, 'package.json'));
+      excelJs = req(req.resolve('exceljs'));
+    } catch {
+      excelJs = null;
+    }
+  }
+  if (!excelJs) return { skipped: 'exceljs not in the target node_modules' };
+  const wb = new (excelJs.Workbook ?? excelJs.default.Workbook)();
+  await wb.xlsx.readFile(file);
+  const sheets = wb.worksheets.map((ws) => ({ name: ws.name, rows: ws.actualRowCount }));
+  return { sheets, rows: sheets.reduce((a, s) => a + s.rows, 0) };
+}
+
+/** Checks a downloaded file's bytes by kind; for xlsx also opens it. Returns a short description. */
+export async function validateFile(suite, file, kind) {
+  const buf = fs.readFileSync(file);
+  assert(buf.length > 0, `${path.basename(file)} is empty`);
+  assert(MAGIC[kind]?.(buf), `${path.basename(file)} does not look like a ${kind} file (first bytes: ${JSON.stringify(buf.subarray(0, 16).toString('latin1'))})`);
+  if (kind === 'xlsx') {
+    const x = await openXlsx(suite.state.repo, file);
+    if (x.skipped) return `${buf.length} B (${x.skipped})`;
+    assert(x.rows > 0, `${path.basename(file)} opens but has no rows`);
+    return `${buf.length} B, ${x.sheets.map((s) => `${s.name}:${s.rows} rows`).join(', ')}`;
+  }
+  if (kind === 'csv') {
+    const lines = buf.toString('utf8').split(/\r?\n/).filter(Boolean).length;
+    return `${buf.length} B, ${lines} lines`;
+  }
+  return `${buf.length} B`;
+}
+
+/** The Export menus (components/export-menu.tsx) inside `scope`: buttons named "<label>: choose a format". */
+export const exportTriggers = (scope) => scope.locator('button[aria-haspopup="menu"][aria-label$=": choose a format"]').filter({ visible: true });
+
+const formatKind = (text) => (/^CSV/i.test(text) ? 'csv' : /Excel|xlsx/i.test(text) ? 'xlsx' : /^PDF/i.test(text) ? 'pdf' : null);
+
+/**
+ * Downloads every format from every report of one Export menu, validating each file. Never throws for a single
+ * failed format: returns { done: [...], failures: [...] } with the API status / body of a refused download.
+ */
+/** Opens an Export menu. Any scroll closes the menu, so the trigger is scrolled into view and settled first; retried. */
+async function openMenu(page, trigger, menu) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    await trigger.scrollIntoViewIfNeeded().catch(() => undefined);
+    await page.waitForTimeout(250);
+    if ((await trigger.getAttribute('aria-expanded')) !== 'true') await trigger.click();
+    if (await menu.waitFor({ timeout: 3000 }).then(() => true).catch(() => false)) return;
+  }
+  await menu.waitFor({ timeout: 5000 });
+}
+
+export async function downloadEveryFormat(suite, page, trigger, label) {
+  const name = ((await trigger.getAttribute('aria-label')) ?? '').replace(/: choose a format$/, '');
+  const menu = page.locator('[role="menu"]').last();
+  // A download still being prepared by the previous menu keeps every menu's items disabled.
+  await page.waitForFunction(() => ![...document.querySelectorAll('button[aria-haspopup="menu"]')].some((b) => /preparing/i.test(b.getAttribute('aria-label') ?? '')), null, { timeout: 60_000 }).catch(() => undefined);
+  await openMenu(page, trigger, menu);
+  // The menu's sequence: headings (report labels) and items (formats), to name each download.
+  const entries = await menu.evaluate((m) => {
+    const out = [];
+    let heading = '';
+    for (const el of m.querySelectorAll('[role="menuitem"], div, span, p')) {
+      if (el.getAttribute('role') === 'menuitem') out.push({ text: (el.textContent ?? '').trim(), disabled: el.getAttribute('aria-disabled') === 'true' || el.hasAttribute('disabled'), heading });
+      else if (el.closest('[role="menuitem"]') === null && el.children.length === 0 && (el.textContent ?? '').trim()) heading = (el.textContent ?? '').trim();
+    }
+    return out;
+  });
+  await page.keyboard.press('Escape');
+  const done = [];
+  const failures = [];
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i];
+    const kind = formatKind(e.text);
+    if (!kind) continue;
+    const what = `${name}${e.heading && e.heading !== name ? ` › ${e.heading}` : ''} › ${e.text}`;
+    if (process.env.E2E_DEBUG) console.log(`    [export] ${what}`);
+    if (e.disabled) {
+      done.push(`${what}: disabled`);
+      continue;
+    }
+    const responses = [];
+    const onResp = (r) => {
+      if (/\/api\/v1\//.test(r.url()) && r.request().resourceType() === 'fetch' && (r.status() >= 400 || r.headers()['content-disposition'])) responses.push(r);
+    };
+    page.on('response', onResp);
+    try {
+      await openMenu(page, trigger, menu);
+      const item = menu.getByRole('menuitem').nth(i);
+      const dlP = page.waitForEvent('download', { timeout: 90_000 }).catch((err) => ({ timeout: err }));
+      const errToast = page.getByText(/could not be downloaded|This file is too large/).first().waitFor({ timeout: 90_000 }).then(() => 'error').catch(() => new Promise(() => {}));
+      await item.dispatchEvent("click"); // a real click may scroll the menu, and any scroll closes it
+      const outcome = await Promise.race([dlP, errToast]);
+      if (outcome?.timeout) throw outcome.timeout;
+      if (outcome === 'error') {
+        await page.waitForTimeout(300);
+        const r = responses.at(-1);
+        const body = r ? await r.text().catch(() => '') : '';
+        const msg = ((await page.getByText(/could not be downloaded|This file is too large/).first().textContent().catch(() => '')) ?? '').trim();
+        failures.push({ what, message: msg, status: r?.status(), url: r ? r.url().replace(suite.baseURL, '') : undefined, body: body.slice(0, 300) });
+        const shot = suite.shotPath(`export-failed-${label}-${i}`);
+        await page.screenshot({ path: shot }).catch(() => undefined);
+        failures.at(-1).screenshot = path.relative(suite.outDir, shot);
+        // close the dialog / let the toast go
+        await page.keyboard.press('Escape').catch(() => undefined);
+        await page.getByRole('button', { name: 'Close' }).first().click({ timeout: 1000 }).catch(() => undefined);
+        await page.getByText(/could not be downloaded|This file is too large/).first().waitFor({ state: 'hidden', timeout: 15_000 }).catch(() => undefined);
+        continue;
+      }
+      const dl = outcome;
+      const fname = dl.suggestedFilename();
+      const file = path.join(suite.outDir, 'downloads', `${label}-${i}-${fname}`.replace(/[^a-z0-9._-]+/gi, '-'));
+      await dl.saveAs(file);
+      const r = responses.find((x) => x.headers()['content-disposition']);
+      try {
+        const info = await validateFile(suite, file, kind);
+        const extOk = new RegExp(`\\.${kind}$`, 'i').test(fname);
+        if (!extOk) failures.push({ what, message: `file name ${fname} does not end in .${kind}` });
+        done.push(`${what}: ${fname} — ${info}${r ? ` [${r.headers()['content-type']}]` : ''}`);
+      } catch (err) {
+        failures.push({ what, message: err.message, file: path.relative(suite.outDir, file), url: r?.url().replace(suite.baseURL, '') });
+      }
+    } catch (err) {
+      failures.push({ what, message: `no download: ${err.message.split('\n')[0]}`, status: responses.at(-1)?.status() });
+      await page.keyboard.press('Escape').catch(() => undefined);
+    } finally {
+      page.off('response', onResp);
+    }
+    // One download at a time: wait until the menu trigger says it is no longer preparing.
+    await page.waitForFunction((el) => !/preparing/i.test(el.getAttribute('aria-label') ?? ''), await trigger.elementHandle(), { timeout: 30_000 }).catch(() => undefined);
+  }
+  return { name, done, failures };
+}
+
+/** Every Export menu in `scope`: returns { menus, done, failures }. */
+export async function downloadEveryMenu(suite, page, scope, label) {
+  const triggers = exportTriggers(scope);
+  const n = await triggers.count();
+  const all = { menus: [], done: [], failures: [] };
+  for (let i = 0; i < n; i++) {
+    const r = await downloadEveryFormat(suite, page, triggers.nth(i), `${label}-${i}`);
+    all.menus.push(r.name);
+    all.done.push(...r.done);
+    all.failures.push(...r.failures);
+  }
+  return all;
+}
+
+export const describeFailures = (fs_) => fs_.map((f) => `${f.what}: ${f.message}${f.status ? ` (HTTP ${f.status} ${f.url ?? ''} ${f.body ?? ''})` : ''}${f.screenshot ? ` [${f.screenshot}]` : ''}${f.file ? ` [${f.file}]` : ''}`).join('\n');
+
 /** GET through the signed-in browser context; returns { status, body }. */
 export async function apiGet(page, p) {
   const r = await page.request.get(p.startsWith('/api') ? p : `/api/v1${p}`, { failOnStatusCode: false });
@@ -317,7 +475,43 @@ export async function phoneCheck(page) {
 }
 
 /** Signs in at /login (or /platform/login) and handles a forced first-sign-in password change. */
-export async function signIn(page, { email, password, newPassword, platform = false }) {
+/** RFC 6238 TOTP (HMAC-SHA1, 6 digits, 30 s steps) from a base32 secret. */
+export function totp(secret, at = Date.now()) {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  const clean = secret.replace(/[\s=-]/g, '').toUpperCase();
+  let bits = '';
+  for (const c of clean) {
+    const v = alphabet.indexOf(c);
+    if (v < 0) throw new Error(`not a base32 secret: ${secret}`);
+    bits += v.toString(2).padStart(5, '0');
+  }
+  const key = Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(at / 30_000)));
+  const h = crypto.createHmac('sha1', key).update(counter).digest();
+  const o = h[h.length - 1] & 0xf;
+  return String((h.readUInt32BE(o) & 0x7fffffff) % 1_000_000).padStart(6, '0');
+}
+
+/**
+ * A code that has not been used yet: servers refuse a code's time step twice, so after a code was used this
+ * waits for the next 30-second step. Also avoids the last 3 s of a step.
+ */
+const usedSteps = new Map();
+export async function freshTotp(secret) {
+  for (;;) {
+    const now = Date.now();
+    const step = Math.floor(now / 30_000);
+    const left = 30_000 - (now % 30_000);
+    if (step > (usedSteps.get(secret) ?? -1) && left > 3000) {
+      usedSteps.set(secret, step);
+      return totp(secret, now);
+    }
+    await new Promise((r) => setTimeout(r, Math.min(left + 200, 30_000)));
+  }
+}
+
+export async function signIn(page, { email, password, newPassword, platform = false, totpSecret, recoveryCode }) {
   await page.goto(platform ? '/platform/login' : '/login', { waitUntil: 'domcontentloaded' });
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password', { exact: true }).fill(password);
@@ -325,11 +519,27 @@ export async function signIn(page, { email, password, newPassword, platform = fa
   await btn.waitFor();
   await page.waitForFunction(() => !document.querySelector('button[type=submit][disabled]'), null, { timeout: 15_000 }).catch(() => undefined);
   await btn.click();
-  const outcome = await Promise.race([
+  let outcome = await Promise.race([
     page.waitForURL((u) => !/\/login/.test(u.pathname), { timeout: 30_000 }).then(() => 'in'),
     page.getByText('Choose your own password').waitFor({ timeout: 30_000 }).then(() => 'change'),
     page.locator('form [role="alert"]').filter({ hasText: /\S/ }).first().waitFor({ timeout: 30_000 }).then(() => 'alert'),
+    page.getByLabel('Authenticator code').waitFor({ timeout: 30_000 }).then(() => 'second-step'),
   ]).catch(() => 'timeout');
+  if (outcome === 'second-step') {
+    // Platform two-step sign-in (client release): a code from the enrolled secret, or a recovery code.
+    if (recoveryCode) {
+      await page.getByRole('button', { name: 'Use a recovery code instead' }).click();
+      await page.getByLabel('Recovery code').fill(recoveryCode);
+    } else if (totpSecret) await page.getByLabel('Authenticator code').fill(await freshTotp(totpSecret));
+    else return { ok: false, error: 'two-step sign-in asked for, but no TOTP secret is known', secondStep: true };
+    await page.getByRole('button', { name: 'Verify and sign in' }).click();
+    outcome = await Promise.race([
+      page.waitForURL((u) => !/\/login/.test(u.pathname), { timeout: 30_000 }).then(() => 'in'),
+      page.getByText('Choose your own password').waitFor({ timeout: 30_000 }).then(() => 'change'),
+      page.locator('form [role="alert"]').filter({ hasText: /\S/ }).first().waitFor({ timeout: 30_000 }).then(() => 'alert'),
+    ]).catch(() => 'timeout');
+    if (outcome === 'in') return { ok: true, secondStep: true };
+  }
   if (outcome === 'alert') {
     const text = (await page.locator('form [role="alert"]').filter({ hasText: /\S/ }).first().textContent())?.trim();
     return { ok: false, error: text };
