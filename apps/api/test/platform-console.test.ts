@@ -301,6 +301,39 @@ describe('two-step sign-in for platform administrators', () => {
     expect(await q('SELECT 1 FROM platform_admin_recovery_codes WHERE admin_id = $1', [a.id])).toEqual([]);
   });
 
+  it('moving it to a new phone needs a current code or an unused recovery code, not just the password', async () => {
+    const a = await platformAdmin();
+    const agent = await platformAgent(a.email);
+    const { secret, recoveryCodes } = await enrol(agent);
+    // A stolen session with a phished password: no code, a wrong code, or a made-up recovery code are refused.
+    const none = await send(agent, 'post', '/api/v1/platform/auth/two-factor/setup', { password: PASSWORD }).expect(400);
+    expect(none.body.error.code).toBe('CURRENT_CODE_REQUIRED');
+    const wrong = await send(agent, 'post', '/api/v1/platform/auth/two-factor/setup', { password: PASSWORD, code: nextCode(secret) === '000000' ? '111111' : '000000' }).expect(400);
+    expect(wrong.body.error.code).toBe('WRONG_CODE');
+    await send(agent, 'post', '/api/v1/platform/auth/two-factor/setup', { password: PASSWORD, recoveryCode: 'AAAAA-BBBBB' }).expect(400);
+    // The code does not stand in for the password.
+    await send(agent, 'post', '/api/v1/platform/auth/two-factor/setup', { password: 'Wrong-password-1', code: nextCode(secret) }).expect(400);
+    // Nothing was set up by the refused attempts: the old authenticator is still the one in use.
+    expect((await one('SELECT totp_pending_box FROM platform_admins WHERE id = $1', [a.id])).totp_pending_box).toBeNull();
+
+    // A pending secret from before the factor was (re-)enabled cannot be confirmed: set one up by hand and age it.
+    const setup = await send(agent, 'post', '/api/v1/platform/auth/two-factor/setup', { password: PASSWORD, code: nextCode(secret) }).expect(200);
+    const fresh = base32Decode(setup.body.secret);
+    await q(`UPDATE platform_admins SET totp_pending_at = totp_enabled_at - interval '1 second' WHERE id = $1`, [a.id]);
+    await send(agent, 'post', '/api/v1/platform/auth/two-factor/enable', { code: totp(fresh) }).expect(400);
+
+    // With an unused recovery code (used up by this), the new phone is set up and the old authenticator stops working.
+    const viaRecovery = await send(agent, 'post', '/api/v1/platform/auth/two-factor/setup', { password: PASSWORD, recoveryCode: recoveryCodes[0] }).expect(200);
+    await send(agent, 'post', '/api/v1/platform/auth/two-factor/setup', { password: PASSWORD, recoveryCode: recoveryCodes[0] }).expect(400);
+    const newPhone = base32Decode(viaRecovery.body.secret);
+    const on = await send(agent, 'post', '/api/v1/platform/auth/two-factor/enable', { code: totp(newPhone) }).expect(200);
+    agent.csrf = on.body.csrfToken;
+    const s = await request(app).post('/api/v1/platform/auth/login').send({ email: a.email, password: PASSWORD }).expect(200);
+    await request(app).post('/api/v1/platform/auth/login/verify').send({ challenge: s.body.challenge, code: nextCode(secret, -1) }).expect(401);
+    const actions = (await q('SELECT action FROM platform_audit_logs WHERE target_id = $1', [a.id])).map((r) => r.action);
+    expect(actions).toContain('platform.auth.two_factor_replaced');
+  });
+
   it('the platform can require it: without it set up, an administrator can do nothing but set it up', async () => {
     const owner = await platformAdmin();
     const ownerAgent = await platformAgent(owner.email);

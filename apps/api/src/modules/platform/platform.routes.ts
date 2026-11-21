@@ -215,12 +215,24 @@ mount(platformAuthRouter, '/api/v1/platform/auth', 'platform', [
   route({
     method: 'post',
     path: '/two-factor/setup',
-    summary: 'Start setting up (or replacing) your authenticator app: returns a QR code and the secret, shown once',
+    summary: 'Start setting up (or replacing) your authenticator app: returns a QR code and the secret, shown once. Replacing one needs a current code or a recovery code too',
     access: 'platform',
     pre: [codeLimiter],
-    body: z.object({ password: z.string().min(1).max(200) }),
+    body: z
+      .object({
+        password: z.string().min(1).max(200),
+        code: z.string().trim().regex(/^\d{3}\s?\d{3}$/).optional(),
+        recoveryCode: z.string().trim().min(10).max(20).optional(),
+      })
+      .refine((b) => !(b.code && b.recoveryCode), { message: 'Give either the code or a recovery code, not both.' }),
     handler: async ({ body, platform }) => {
       await confirmPassword(platform.id, body.password);
+      // Already on: a stolen session plus a phished password must not be enough to move it to another phone.
+      if ((await twoFactorStatus(platform.id)).enabled) {
+        if (!body.code && !body.recoveryCode) throw badRequest('CURRENT_CODE_REQUIRED', 'Enter a code from your current authenticator app, or one of your recovery codes.');
+        const ok = await tx((db) => checkSecondFactor(platform.id, { code: body.code, recoveryCode: body.recoveryCode }, db));
+        if (!ok) throw badRequest('WRONG_CODE', body.code ? 'That code is not right. Try the newest code from your current authenticator app.' : 'That recovery code is not right, or was already used.');
+      }
       return beginEnrolment(platform);
     },
   }),
