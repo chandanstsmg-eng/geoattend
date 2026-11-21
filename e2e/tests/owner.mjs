@@ -394,10 +394,11 @@ export default function ownerFlows(suite, run) {
       if (!(await buttons.nth(i).isVisible().catch(() => false))) break; // the list re-rendered and emptied
       const row = buttons.nth(i).locator('xpath=ancestor::li[1] | ancestor::div[contains(@class,"flex")][2]').first();
       const who = ((await row.textContent().catch(() => '')) ?? '').replace(/\s+/g, ' ').slice(0, 140);
-      const [resp] = await Promise.all([
-        page.waitForResponse((r) => r.request().method() !== 'GET' && /\/api\/v1\//.test(r.url()), { timeout: 15_000 }).catch(() => null),
-        buttons.nth(i).click(),
-      ]);
+      const respP = page.waitForResponse((r) => r.request().method() !== 'GET' && /\/api\/v1\//.test(r.url()), { timeout: 15_000 }).catch(() => null);
+      // The inbox re-renders after each decision, so the button can be replaced under the click: retry then.
+      const clicked = await buttons.nth(i).click({ timeout: 5000 }).then(() => true).catch(() => false);
+      if (!clicked) continue;
+      const resp = await respP;
       if (resp && resp.status() < 300) {
         ok++;
         await settle(page, 4000);
