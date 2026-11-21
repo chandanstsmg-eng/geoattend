@@ -30,10 +30,12 @@ export const attended = (r: { attendance_id?: string | null; verification_status
  * Past days use the facts of that day, not today's: the shift as it was then (shift_revisions), people
  * employed then (joined_on, left_on) and workspaces not yet disabled.
  */
-export async function roster(orgId: string, date: string, workplaceId: string | null, includeSimulated = true, sites: string[] | null = null, employment: EmploymentFilter = {}) {
+export async function roster(orgId: string, date: string, workplaceId: string | null, includeSimulated = true, sites: string[] | null = null, employment: EmploymentFilter = {}, employeeId: string | null = null) {
   // Prepared because a 30-day report runs this up to 60 times, and planning it took longer than running it.
+  // One employee (a statement): a statement of its own, so the company-wide plan stays as it was and this one reads
+  // only that person's assignments.
   return qPrepared(
-    'roster',
+    employeeId ? 'roster_employee' : 'roster',
     `SELECT u.id AS employee_id, u.full_name, ep.employee_code, u.is_demo, ep.employment_type, ep.contractor_agency,
             w.id AS workplace_id, w.name AS workplace_name, sh.id AS shift_id, sh.name AS shift_name,
             COALESCE(rev.start_time, sh.start_time) AS start_time, COALESCE(rev.end_time, sh.end_time) AS end_time, COALESCE(rev.timezone, sh.timezone) AS timezone,
@@ -63,9 +65,9 @@ export async function roster(orgId: string, date: string, workplaceId: string | 
        AND (CASE WHEN ep.left_on IS NOT NULL THEN $1::date <= ep.left_on ELSE u.is_active END)
        AND EXTRACT(ISODOW FROM $1::date)::smallint = ANY (COALESCE(rev.days_of_week, sh.days_of_week))
        AND ($2::uuid IS NULL OR w.id = $2) AND ($3 OR NOT u.is_demo) AND u.org_id = $4 AND ${siteFilter('w.id', '$5', 'u.id')}
-       AND ${employmentMatch('ep', '$6', '$7')}
+       AND ${employmentMatch('ep', '$6', '$7')}${employeeId ? ' AND esa.employee_id = $8' : ''}
      ORDER BY w.name, start_time, u.full_name`,
-    [date, workplaceId, includeSimulated, orgId, sites, ...employmentParams(employment)],
+    [date, workplaceId, includeSimulated, orgId, sites, ...employmentParams(employment), ...(employeeId ? [employeeId] : [])],
   );
 }
 
@@ -124,7 +126,7 @@ const DAY_COUNT_CHUNK_DAYS = 31;
  * instead of three or four queries per day. The rows, filters and rules are the roster's own:
  * test/report-speed.test.ts checks that both give the same rows for every date.
  */
-export async function rosterDayCounts(orgId: string, from: string, to: string, workplaceId: string | null, includeSimulated = true, sites: string[] | null = null, now = new Date(), employment: EmploymentFilter = {}) {
+export async function rosterDayCounts(orgId: string, from: string, to: string, workplaceId: string | null, includeSimulated = true, sites: string[] | null = null, now = new Date(), employment: EmploymentFilter = {}, employeeId: string | null = null) {
   const byDate = new Map<string, DayCountRow[]>();
   if (to < from) return byDate;
   const chunks: [string, string][] = [];
@@ -141,9 +143,9 @@ export async function rosterDayCounts(orgId: string, from: string, to: string, w
         // the planner fetched each person's every record of the shift and checked company isolation on each.
         `WITH ar AS MATERIALIZED (
            SELECT id, employee_id, shift_id, shift_date, verification_status, is_late FROM attendance_records
-           WHERE shift_date BETWEEN $1::date AND $2::date AND verification_status <> 'VOIDED'
+           WHERE shift_date BETWEEN $1::date AND $2::date AND verification_status <> 'VOIDED'${employeeId ? ' AND employee_id = $9' : ''}
          ), s AS MATERIALIZED (
-           SELECT id, employee_id, shift_id, shift_date, ended_at FROM tracking_sessions WHERE shift_date BETWEEN $1::date AND $2::date
+           SELECT id, employee_id, shift_id, shift_date, ended_at FROM tracking_sessions WHERE shift_date BETWEEN $1::date AND $2::date${employeeId ? ' AND employee_id = $9' : ''}
          )
          SELECT to_char(d.day, 'YYYY-MM-DD') AS date, u.id AS employee_id, w.id AS workplace_id,
                 COALESCE(rev.start_time, sh.start_time) AS start_time, COALESCE(rev.timezone, sh.timezone) AS timezone,
@@ -166,8 +168,8 @@ export async function rosterDayCounts(orgId: string, from: string, to: string, w
            AND (CASE WHEN ep.left_on IS NOT NULL THEN d.day <= ep.left_on ELSE u.is_active END)
            AND EXTRACT(ISODOW FROM d.day)::smallint = ANY (COALESCE(rev.days_of_week, sh.days_of_week))
            AND ($3::uuid IS NULL OR w.id = $3) AND ($4 OR NOT u.is_demo) AND u.org_id = $5 AND ${siteFilter('w.id', '$6')}
-           AND ${employmentMatch('ep', '$7', '$8')}`,
-        [a, b, workplaceId, includeSimulated, orgId, sites, ...employmentParams(employment)],
+           AND ${employmentMatch('ep', '$7', '$8')}${employeeId ? ' AND esa.employee_id = $9' : ''}`,
+        [a, b, workplaceId, includeSimulated, orgId, sites, ...employmentParams(employment), ...(employeeId ? [employeeId] : [])],
       )),
     );
   }
@@ -262,7 +264,7 @@ export async function periodSummary(orgId: string, from: string, until: string, 
   // Filtered by a supervisor: their workplaces and, as they see it, only their own team (approved policy, Phase I).
   const asThem = <T,>(fn: () => Promise<T>) => (scope.supervisorId ? asSupervisor(scope.supervisorId, fn) : fn());
   const employment = { employmentType: scope.employmentType ?? null, agency: scope.agency ?? null };
-  const rowsByDay = await mapLimit(dates, DAY_LOOKUPS_AT_ONCE, async (date) => asThem(async () => withLeaveAndNoShow(orgId, date, await roster(orgId, date, workplaceId, includeSimulated, sites, employment))));
+  const rowsByDay = await mapLimit(dates, DAY_LOOKUPS_AT_ONCE, async (date) => asThem(async () => withLeaveAndNoShow(orgId, date, await roster(orgId, date, workplaceId, includeSimulated, sites, employment, scope.employeeId ?? null))));
   for (const [i, date] of dates.entries()) {
     const isToday = date === today.toISODate();
     const byEmployee = new Map<string, any[]>();

@@ -15,6 +15,8 @@ import { DateTime } from 'luxon';
 import { one, q } from '../src/db/pool.js';
 import { createApp } from '../src/app.js';
 import { PDF_MAX_ROWS, sendReport } from '../src/lib/export.js';
+import { roster, rosterDayCounts } from '../src/modules/reports/reports.routes.js';
+import { setStatementLimitForTests } from '../src/modules/reports/statement.js';
 import { adminAgent, assignTeam, createEmployee, createTestDatabase, mobileLogin, PASSWORD, seedBase, WP } from './helpers.js';
 
 let app: Express;
@@ -419,5 +421,39 @@ describe('monthly statement per employee', () => {
     expect(pdf.headers['content-type']).toBe('application/pdf');
     await request(app).get(`/api/v1/me/month-statement?month=${month}&format=xlsx`).set(auth).expect(400);
     await request(app).get(`/api/v1/reports/employee-month/${asha.id}?month=${month}`).set(auth).expect(403);
+  });
+
+  it("one employee's roster reads only that employee: the same rows as the company's, filtered", async () => {
+    const strip = (rows: any[]) => rows.map((r) => JSON.stringify(r));
+    for (let n = 1; n <= DateTime.fromISO(monthStart).daysInMonth!; n++) {
+      const all = await roster(base.orgId, day(n), null, true);
+      for (const id of [asha.id, ben.id]) {
+        expect(strip(await roster(base.orgId, day(n), null, true, null, {}, id))).toEqual(strip(all.filter((r) => r.employee_id === id)));
+      }
+    }
+    const now = new Date();
+    const all = await rosterDayCounts(base.orgId, monthStart, monthEnd, null, true, null, now);
+    const one = await rosterDayCounts(base.orgId, monthStart, monthEnd, null, true, null, now, {}, asha.id);
+    for (const [date, rows] of all) expect(one.get(date) ?? []).toEqual(rows.filter((r) => r.employee_id === asha.id));
+    expect([...one.values()].flat().length).toBeGreaterThan(0);
+  });
+
+  it('statements are rate limited per signed-in user', async () => {
+    // Two people who have not asked for a statement yet in this minute.
+    const pa = await createEmployee({ workplaceId: base.workplaceId, shiftId: shiftA });
+    const pb = await createEmployee({ workplaceId: base.workplaceId, shiftId: shiftA });
+    const a = { Authorization: `Bearer ${await mobileLogin(app, pa.email)}` };
+    const b = { Authorization: `Bearer ${await mobileLogin(app, pb.email)}` };
+    setStatementLimitForTests(2);
+    try {
+      await request(app).get(`/api/v1/me/month-statement?month=${month}`).set(a).expect(200);
+      await request(app).get(`/api/v1/me/month-statement?month=${month}`).set(a).expect(200);
+      const third = await request(app).get(`/api/v1/me/month-statement?month=${month}`).set(a).expect(429);
+      expect(third.body.error.code).toBe('RATE_LIMITED');
+      // Someone else (same address) is not affected.
+      await request(app).get(`/api/v1/me/month-statement?month=${month}`).set(b).expect(200);
+    } finally {
+      setStatementLimitForTests(null);
+    }
   });
 });
