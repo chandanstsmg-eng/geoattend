@@ -280,7 +280,8 @@ describe('reports honour the employment filters', () => {
     expect(m.map((r: any) => r.employee_id).sort()).toEqual(ids(CONTRACT));
     expect(m.every((r: any) => r.employment_type === 'CONTRACT')).toBe(true);
     const c = csv((await get(`/api/v1/reports/monthly.csv?month=${month}&agency=${P}`)).text);
-    expect(c.head.slice(0, 6)).toEqual(['Month', 'Employee ID', 'Employee', 'Employment type', 'Agency', 'Workplace']);
+    expect(c.head.slice(0, 4)).toEqual(['Month', 'Employee ID', 'Employee', 'Workplace']);
+    expect(c.head.slice(-2)).toEqual(['Employment type', 'Agency']);
     expect(c.rows.map((r) => [r.Employee, r['Employment type'], r.Agency]).sort()).toEqual([[E.cP1!.name, 'Contract', PRIME], [E.cP2!.name, 'Contract', PRIME]]);
     const inh = csv((await get(`/api/v1/reports/monthly.csv?month=${month}&employmentType=IN_HOUSE`)).text);
     expect(inh.rows.map((r) => [r['Employment type'], r.Agency])).toEqual([['In-house', ''], ['In-house', '']]);
@@ -298,7 +299,8 @@ describe('reports honour the employment filters', () => {
 
   it('/attendance.csv: filtered, with type and agency columns', async () => {
     const c = csv((await get(`/api/v1/reports/attendance.csv?${range}&employmentType=CONTRACT`)).text);
-    expect(c.head.slice(0, 6)).toEqual(['Date', 'Employee ID', 'Employee', 'Employment type', 'Agency', 'Workplace']);
+    expect(c.head.slice(0, 4)).toEqual(['Date', 'Employee ID', 'Employee', 'Workplace']);
+    expect(c.head.slice(-2)).toEqual(['Employment type', 'Agency']);
     expect(c.rows).toHaveLength(5); // cP1 ×2, cS1, cN ×2
     expect(c.rows.find((r) => r.Employee === E.cS1!.name)).toMatchObject({ 'Employment type': 'Contract', Agency: SRI });
     expect(c.rows.find((r) => r.Employee === E.cN!.name)).toMatchObject({ 'Employment type': 'Contract', Agency: '' });
@@ -307,7 +309,8 @@ describe('reports honour the employment filters', () => {
 
   it('/absences.csv: filtered, with type and agency columns', async () => {
     const c = csv((await get(`/api/v1/reports/absences.csv?${range}&agency=${P}`)).text);
-    expect(c.head.slice(0, 5)).toEqual(['Employee ID', 'Employee', 'Employment type', 'Agency', 'Workplace']);
+    expect(c.head.slice(0, 3)).toEqual(['Employee ID', 'Employee', 'Workplace']);
+    expect(c.head.slice(-2)).toEqual(['Employment type', 'Agency']);
     expect(c.rows.map((r) => [r.Employee, r['Employment type'], r.Agency])).toEqual([[E.cP1!.name, 'Contract', PRIME]]);
     expect(csv((await get(`/api/v1/reports/absences.csv?${range}&employmentType=IN_HOUSE`)).text).rows).toHaveLength(0);
   });

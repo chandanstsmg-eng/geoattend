@@ -214,11 +214,11 @@ describe('report exports in Excel and PDF', () => {
     const m = await workbook((await bytes(owner.agent.get(`/api/v1/reports/monthly.csv?month=${month}&includeSimulated=true&format=xlsx`)).expect(200)).body);
     const mt = table(m.worksheets[0]!, 'Month');
     expect(mt.header).toHaveLength(17);
-    expect(mt.header.slice(3, 5)).toEqual(['Employment type', 'Agency']); // the in-house / contract columns, as in the CSV
+    expect(mt.header.slice(15)).toEqual(['Employment type', 'Agency']); // the in-house / contract columns, appended after the original 15, as in the CSV
     const ashaRow = mt.body.find((r) => r[2] === 'Asha Rao')!;
     expect(ashaRow[0]).toBe(month); // the month stays text, not a number
-    expect(ashaRow[3]).toBe('In-house');
-    expect(ashaRow[7]).toBe(3); // present
+    expect(ashaRow[15]).toBe('In-house');
+    expect(ashaRow[5]).toBe(3); // present
 
     const ds = await owner.agent.get(`/api/v1/reports/daily-summary?${range}`).expect(200);
     expect(Array.isArray(ds.body)).toBe(true); // JSON unchanged by default
@@ -231,7 +231,7 @@ describe('report exports in Excel and PDF', () => {
     const att = await workbook((await bytes(owner.agent.get(`/api/v1/reports/attendance.csv?${range}&format=xlsx`)).expect(200)).body);
     const at = table(att.worksheets[0]!, 'Date');
     expect(at.header).toHaveLength(27);
-    expect(at.header.slice(3, 5)).toEqual(['Employment type', 'Agency']);
+    expect(at.header.slice(25)).toEqual(['Employment type', 'Agency']);
     expect(at.body).toHaveLength(6); // Asha 4 (pending one included, as in the CSV), the "=" employee 1, Ben 1
     expect(at.body[0]![0]).toBeInstanceOf(Date);
     const attPdf = await bytes(owner.agent.get(`/api/v1/reports/attendance.csv?${range}&format=pdf`)).expect(200);
