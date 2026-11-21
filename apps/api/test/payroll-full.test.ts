@@ -11,7 +11,8 @@ import { DateTime } from 'luxon';
 import type pg from 'pg';
 import { one, q, tx } from '../src/db/pool.js';
 import { createApp } from '../src/app.js';
-import { calculatePay } from '../src/modules/payroll/calc.js';
+import { calculatePay, EMPLOYEE_STATUTORY_DEFAULT, STATUTORY_OFF } from '../src/modules/payroll/calc.js';
+import { salarySheet } from '../src/modules/payroll/payroll-files.js';
 import { assertPayrollMonthOpen } from '../src/modules/payroll/guard.js';
 import { carryNote, nextMonth, payslipLines, registerRow, registerTotals } from '../src/modules/payroll/payroll.service.js';
 import { DEFAULT_ORG_ID } from '../src/lib/tenancy.js';
@@ -248,9 +249,34 @@ describe('payroll register', () => {
     expect(header).toContain('PF (employee),ESI (employee),Professional tax,TDS,Total deductions,Carried forward to next month');
     const code = (await one(`SELECT employee_code FROM employee_profiles WHERE user_id = $1`, [a.id])).employee_code;
     const line = lines.find((l) => l.includes(code))!.split(',');
-    expect(line.slice(10, 16)).toEqual(['30000', '0', '0', '2500', '3250', '28250']);
+    // Column 15 "Advances + deductions" is every deduction together (statutory included), as in earlier releases.
+    expect(line.slice(10, 16)).toEqual(['30000', '0', '0', '2500', '4250', '28250']);
     expect(line[22]).toBe('1000'); // TDS
     expect(line[23]).toBe('4250'); // total deductions
+    expect(Number(line[17]) - Number(line[14])).toBe(Number(line[15])); // gross − col 15 = net
+  });
+
+  it('salary sheet golden header: the 16 earlier columns exactly, then the new ones', () => {
+    const { head } = salarySheet('2026-01', { month: '2026-01', status: 'DRAFT', run: null, rows: [], totals: registerTotals([]) });
+    expect(head).toEqual([
+      'Month', 'Status', 'Employee ID', 'Employee', 'Pay type', 'Rate', 'Payable days', 'Loss-of-pay days', 'Hours worked', 'Overtime hours', 'Basic', 'Loss of pay', 'Overtime pay', 'Bonus + allowance', 'Advances + deductions', 'Net pay',
+      'Department', 'Gross earnings', 'Carried forward from last month', 'PF (employee)', 'ESI (employee)', 'Professional tax', 'TDS', 'Total deductions', 'Carried forward to next month',
+    ]);
+  });
+
+  it('salary sheet: Gross − "Advances + deductions" = Net pay with statutory deductions on', () => {
+    const on = { ...STATUTORY_OFF, pfEnabled: true, esiEnabled: true, ptEnabled: true };
+    const pay = { payType: 'MONTHLY' as const, amount: 20000, otMultiplier: 1.5, hoursPerDay: 8 };
+    const att = { daysInMonth: 30, scheduled: 26, present: 24, paidLeave: 0, unpaidLeave: 0, holidays: 0, absent: 2, workedMinutes: 24 * 480, overtimeMinutes: 240 };
+    const result = calculatePay(pay, att, { advance: 2000, bonus: 1000, allowance: 0, deduction: 0 }, on, { ...EMPLOYEE_STATUTORY_DEFAULT, tdsMonthly: 500 });
+    const d = { employee: { id: 'e1', fullName: 'X', employeeCode: 'E1' }, pay, attendance: att, adjustments: [], result };
+    const row = registerRow(d, 'DRAFT');
+    const { table } = salarySheet('2026-01', { month: '2026-01', status: 'DRAFT', run: null, rows: [row], totals: registerTotals([row]) });
+    const line = table[0]!;
+    expect(line[14]).toBe(result.deductions);
+    expect(result.statutoryTotal).toBeGreaterThan(0);
+    expect(Math.round((line[17] as number) - (line[14] as number))).toBe(line[15]);
+    expect(line[15]).toBe(16196);
   });
 
   it('reads payslips approved before the breakdown existed', () => {

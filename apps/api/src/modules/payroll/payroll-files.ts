@@ -20,15 +20,21 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 
 type Register = { month: string; status: RunStatus; run: { revision: number } | null; rows: RegisterRow[]; totals: RegisterTotals };
 
-/** The salary sheet: the first 16 columns are unchanged from earlier releases; the statutory breakdown follows them. */
+/**
+ * The salary sheet. The first 16 columns keep the headers, order and meaning of earlier releases (people's
+ * spreadsheets read them by position): "Advances + deductions" is every deduction together, statutory and
+ * carried-forward included, so Gross − "Advances + deductions" = "Net pay" as before. New columns only follow them.
+ */
+export const SALARY_SHEET_LEGACY_HEAD = ['Month', 'Status', 'Employee ID', 'Employee', 'Pay type', 'Rate', 'Payable days', 'Loss-of-pay days', 'Hours worked', 'Overtime hours', 'Basic', 'Loss of pay', 'Overtime pay', 'Bonus + allowance', 'Advances + deductions', 'Net pay'] as const;
+
 export function salarySheet(month: string, register: Register) {
   const head = [
-    'Month', 'Status', 'Employee ID', 'Employee', 'Pay type', 'Rate', 'Payable days', 'Loss-of-pay days', 'Hours worked', 'Overtime hours', 'Basic', 'Loss of pay', 'Overtime pay', 'Bonus + allowance', 'Advances + deductions', 'Net pay',
+    ...SALARY_SHEET_LEGACY_HEAD,
     'Department', 'Gross earnings', 'Carried forward from last month', 'PF (employee)', 'ESI (employee)', 'Professional tax', 'TDS', 'Total deductions', 'Carried forward to next month',
   ];
   const table = register.rows.map((r) => [
     month, register.status, r.employeeCode, r.fullName, r.payType, r.rate, r.daysPayable ?? '', r.lossOfPayDays,
-    r.hoursWorked.toFixed(2), r.overtimeHours, r.earnings.basic, r.earnings.lossOfPay, r.earnings.overtime, r2(r.earnings.bonus + r.earnings.allowance), r2(r.deductions.advance + r.deductions.other), r.netPay,
+    r.hoursWorked.toFixed(2), r.overtimeHours, r.earnings.basic, r.earnings.lossOfPay, r.earnings.overtime, r2(r.earnings.bonus + r.earnings.allowance), r.deductions.total, r.netPay,
     r.department ?? '', r.earnings.gross, r.deductions.carriedForward, r.deductions.pf, r.deductions.esi, r.deductions.professionalTax, r.deductions.tds, r.deductions.total, r.carryForwardToNextMonth,
   ]);
   return { head, table };
