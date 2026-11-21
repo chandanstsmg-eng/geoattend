@@ -123,7 +123,8 @@ describe('while a record waits for verification', () => {
     const detail = (await owner.agent.get(`/api/v1/reports/attendance.csv?${range}&employeeId=${a.emp.id}`).expect(200)).text;
     expect(detail).toContain('PENDING_VERIFICATION');
     expect(detail.split('\n')[0]).toContain('Pending worked (min, not counted)');
-    expect(detail.split('\n')[1]?.trim().endsWith('480')).toBe(true);
+    // Pending worked is the last of the original columns; Employment type and Agency (empty) follow it.
+    expect(detail.split('\n')[1]?.trim().endsWith(',480,In-house,')).toBe(true);
     expect((await owner.agent.get(`/api/v1/reports/monthly.csv?month=${month}`).expect(200)).text.split('\n')[0]).toContain('Pending hours (not counted)');
     expect((await owner.agent.get(`/api/v1/reports/hours.csv?${range}`).expect(200)).text).not.toContain(name);
     expect((await owner.agent.get(`/api/v1/reports/overtime.csv?${range}`).expect(200)).text).not.toContain(name);

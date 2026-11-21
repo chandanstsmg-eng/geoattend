@@ -82,20 +82,30 @@ export function RecoveryCodes({ email, codes, onDone }: { email: string; codes: 
 }
 
 /**
- * Sets up (or replaces) the authenticator: 1) password, 2) scan the QR code or type the secret, 3) the first code.
+ * Sets up (or replaces) the authenticator: 1) password (and, when replacing one, a code from it or a recovery code),
+ * 2) scan the QR code or type the secret, 3) the first code.
  * Then the recovery codes are shown once. Turning it on ends the administrator's other sign-ins (this one stays).
  */
 export function TwoFactorEnrol({ email, replacing, onFinished, onCancel }: { email: string; replacing?: boolean; onFinished: () => void; onCancel?: () => void }) {
   const [password, setPassword] = useState('');
+  const [current, setCurrent] = useState('');
+  const [currentMode, setCurrentMode] = useState<'code' | 'recovery'>('code');
   const [code, setCode] = useState('');
   const [setup, setSetup] = useState<TwoFactorSetup | null>(null);
   const [codes, setCodes] = useState<string[] | null>(null);
   const { copied, copy } = useCopy();
   const start = useMutation({
-    mutationFn: () => ppost<TwoFactorSetup>('/auth/two-factor/setup', { password }),
+    mutationFn: () => {
+      // Replacing an authenticator that is on: the API also needs a code from it, or an unused recovery code.
+      if (!replacing) return ppost<TwoFactorSetup>('/auth/two-factor/setup', { password });
+      const f = secondFactorInput(current, currentMode);
+      if (!f) return Promise.reject(new Error(currentMode === 'code' ? 'Enter the 6-digit code from your current authenticator app.' : 'Enter one of your recovery codes.'));
+      return ppost<TwoFactorSetup>('/auth/two-factor/setup', { password, ...f });
+    },
     onSuccess: (s) => {
       setSetup(s);
       setPassword('');
+      setCurrent('');
     },
   });
   const enable = useMutation({
@@ -123,6 +133,26 @@ export function TwoFactorEnrol({ email, replacing, onFinished, onCancel }: { ema
           {replacing ? 'Moving to a new phone? Set the authenticator up again: the old one stops working once the new one is confirmed.' : 'Use an authenticator app such as Google Authenticator, Microsoft Authenticator or 1Password. You will need a code from it each time you sign in.'}
         </p>
         <Field label="Your password"><Input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
+        {replacing && (
+          <>
+            {currentMode === 'code' ? (
+              <Field label="Code from your current authenticator app"><CodeInput value={current} onChange={setCurrent} /></Field>
+            ) : (
+              <Field label="Recovery code"><Input autoComplete="off" spellCheck={false} required placeholder="K7QF2-MX9DA" className="max-w-48 font-mono" value={current} onChange={(e) => setCurrent(e.target.value)} /></Field>
+            )}
+            <button
+              type="button"
+              className="text-xs text-primary-700 underline"
+              onClick={() => {
+                setCurrentMode(currentMode === 'code' ? 'recovery' : 'code');
+                setCurrent('');
+                start.reset();
+              }}
+            >
+              {currentMode === 'code' ? 'Lost the old phone? Use a recovery code instead' : 'Use a code from the authenticator app instead'}
+            </button>
+          </>
+        )}
         <InlineError error={start.error} />
         <div className="flex flex-wrap justify-end gap-2">
           {onCancel && <Button type="button" onClick={onCancel}>Cancel</Button>}

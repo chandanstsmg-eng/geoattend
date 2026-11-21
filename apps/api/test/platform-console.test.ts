@@ -301,6 +301,39 @@ describe('two-step sign-in for platform administrators', () => {
     expect(await q('SELECT 1 FROM platform_admin_recovery_codes WHERE admin_id = $1', [a.id])).toEqual([]);
   });
 
+  it('moving it to a new phone needs a current code or an unused recovery code, not just the password', async () => {
+    const a = await platformAdmin();
+    const agent = await platformAgent(a.email);
+    const { secret, recoveryCodes } = await enrol(agent);
+    // A stolen session with a phished password: no code, a wrong code, or a made-up recovery code are refused.
+    const none = await send(agent, 'post', '/api/v1/platform/auth/two-factor/setup', { password: PASSWORD }).expect(400);
+    expect(none.body.error.code).toBe('CURRENT_CODE_REQUIRED');
+    const wrong = await send(agent, 'post', '/api/v1/platform/auth/two-factor/setup', { password: PASSWORD, code: nextCode(secret) === '000000' ? '111111' : '000000' }).expect(400);
+    expect(wrong.body.error.code).toBe('WRONG_CODE');
+    await send(agent, 'post', '/api/v1/platform/auth/two-factor/setup', { password: PASSWORD, recoveryCode: 'AAAAA-BBBBB' }).expect(400);
+    // The code does not stand in for the password.
+    await send(agent, 'post', '/api/v1/platform/auth/two-factor/setup', { password: 'Wrong-password-1', code: nextCode(secret) }).expect(400);
+    // Nothing was set up by the refused attempts: the old authenticator is still the one in use.
+    expect((await one('SELECT totp_pending_box FROM platform_admins WHERE id = $1', [a.id])).totp_pending_box).toBeNull();
+
+    // A pending secret from before the factor was (re-)enabled cannot be confirmed: set one up by hand and age it.
+    const setup = await send(agent, 'post', '/api/v1/platform/auth/two-factor/setup', { password: PASSWORD, code: nextCode(secret) }).expect(200);
+    const fresh = base32Decode(setup.body.secret);
+    await q(`UPDATE platform_admins SET totp_pending_at = totp_enabled_at - interval '1 second' WHERE id = $1`, [a.id]);
+    await send(agent, 'post', '/api/v1/platform/auth/two-factor/enable', { code: totp(fresh) }).expect(400);
+
+    // With an unused recovery code (used up by this), the new phone is set up and the old authenticator stops working.
+    const viaRecovery = await send(agent, 'post', '/api/v1/platform/auth/two-factor/setup', { password: PASSWORD, recoveryCode: recoveryCodes[0] }).expect(200);
+    await send(agent, 'post', '/api/v1/platform/auth/two-factor/setup', { password: PASSWORD, recoveryCode: recoveryCodes[0] }).expect(400);
+    const newPhone = base32Decode(viaRecovery.body.secret);
+    const on = await send(agent, 'post', '/api/v1/platform/auth/two-factor/enable', { code: totp(newPhone) }).expect(200);
+    agent.csrf = on.body.csrfToken;
+    const s = await request(app).post('/api/v1/platform/auth/login').send({ email: a.email, password: PASSWORD }).expect(200);
+    await request(app).post('/api/v1/platform/auth/login/verify').send({ challenge: s.body.challenge, code: nextCode(secret, -1) }).expect(401);
+    const actions = (await q('SELECT action FROM platform_audit_logs WHERE target_id = $1', [a.id])).map((r) => r.action);
+    expect(actions).toContain('platform.auth.two_factor_replaced');
+  });
+
   it('the platform can require it: without it set up, an administrator can do nothing but set it up', async () => {
     const owner = await platformAdmin();
     const ownerAgent = await platformAgent(owner.email);
@@ -325,6 +358,88 @@ describe('two-step sign-in for platform administrators', () => {
       await send(ownerAgent, 'put', '/api/v1/platform/settings', { security: { requireTwoFactor: false } }).expect(200);
       invalidatePlatformSettings();
     }
+  });
+
+  // Access tokens name their sign-in; ending the sign-in stops them at once, not 10 minutes later.
+  const accessOf = (res: any) => cookieOf(res, 'ga_pat')!.split('=')[1]!;
+  const me = (token: string) => request(app).get('/api/v1/platform/auth/me').set('Authorization', `Bearer ${token}`);
+
+  it('access tokens from before a password change, sign-out, or turning the second factor on, off or onto a new phone stop working', async () => {
+    const a = await platformAdmin();
+    const signIn = async () => accessOf(await request(app).post('/api/v1/platform/auth/login').send({ email: a.email, password: PASSWORD }).expect(200));
+    const agent = await platformAgent(a.email);
+
+    // Sign-out ends that sign-in's access token.
+    const loggedIn = await request(app).post('/api/v1/platform/auth/login').send({ email: a.email, password: PASSWORD }).expect(200);
+    await me(accessOf(loggedIn)).expect(200);
+    await request(app).post('/api/v1/platform/auth/logout').set('Cookie', cookieOf(loggedIn, 'ga_prt')!).expect(200);
+    expect((await me(accessOf(loggedIn)).expect(401)).body.error.code).toBe('TOKEN_EXPIRED');
+
+    // Password change: the other sign-in's token stops; the one that changed it gets a fresh one.
+    let other = await signIn();
+    const changed = await send(agent, 'post', '/api/v1/platform/auth/change-password', { currentPassword: PASSWORD, newPassword: 'Another-password-42' }).expect(200);
+    agent.csrf = changed.body.csrfToken;
+    await me(other).expect(401);
+    await me(accessOf(changed)).expect(200);
+    await agent.agent.get('/api/v1/platform/auth/me').expect(200);
+    agent.csrf = (await send(agent, 'post', '/api/v1/platform/auth/change-password', { currentPassword: 'Another-password-42', newPassword: PASSWORD }).expect(200)).body.csrfToken;
+
+    // Turning it on.
+    other = await signIn();
+    const { secret } = await enrol(agent);
+    await me(other).expect(401);
+    await agent.agent.get('/api/v1/platform/auth/me').expect(200);
+
+    // Moving it to a new phone.
+    const signInWithCode = async (k: number) => {
+      const s = await request(app).post('/api/v1/platform/auth/login').send({ email: a.email, password: PASSWORD }).expect(200);
+      return accessOf(await request(app).post('/api/v1/platform/auth/login/verify').send({ challenge: s.body.challenge, code: nextCode(secret, k) }).expect(200));
+    };
+    other = await signInWithCode(1);
+    await q('UPDATE platform_admins SET totp_last_step = NULL WHERE id = $1', [a.id]); // each step's code works once
+    const setup = await send(agent, 'post', '/api/v1/platform/auth/two-factor/setup', { password: PASSWORD, code: nextCode(secret, 0) }).expect(200);
+    const newPhone = base32Decode(setup.body.secret);
+    agent.csrf = (await send(agent, 'post', '/api/v1/platform/auth/two-factor/enable', { code: totp(newPhone) }).expect(200)).body.csrfToken;
+    await me(other).expect(401);
+
+    // Turning it off.
+    await q('UPDATE platform_admins SET totp_last_step = NULL WHERE id = $1', [a.id]);
+    const s = await request(app).post('/api/v1/platform/auth/login').send({ email: a.email, password: PASSWORD }).expect(200);
+    other = accessOf(await request(app).post('/api/v1/platform/auth/login/verify').send({ challenge: s.body.challenge, code: nextCode(newPhone, 1) }).expect(200));
+    await q('UPDATE platform_admins SET totp_last_step = NULL WHERE id = $1', [a.id]);
+    const off = await send(agent, 'post', '/api/v1/platform/auth/two-factor/disable', { password: PASSWORD, code: nextCode(newPhone, 0) }).expect(200);
+    agent.csrf = off.body.csrfToken;
+    await me(other).expect(401);
+    await agent.agent.get('/api/v1/platform/auth/me').expect(200);
+    await send(agent, 'post', '/api/v1/platform/auth/two-factor/setup', { password: PASSWORD }).expect(200);
+  });
+
+  it('an access token after a refresh keeps working; one without a sign-in named in it is refused', async () => {
+    const a = await platformAdmin();
+    const login = await request(app).post('/api/v1/platform/auth/login').send({ email: a.email, password: PASSWORD }).expect(200);
+    const r = await request(app).post('/api/v1/platform/auth/refresh').set('Cookie', cookieOf(login, 'ga_prt')!).send({}).expect(200);
+    // The sign-in lives on in the new refresh token, so both access tokens of it still work.
+    await me(accessOf(r)).expect(200);
+    await me(accessOf(login)).expect(200);
+    const { SignJWT } = await import('jose');
+    const { config } = await import('../src/config.js');
+    const key = crypto.createHmac('sha256', config.jwtSecret).update('geoattend:platform-access-token').digest();
+    const noSid = await new SignJWT({ typ: 'platform' }).setProtectedHeader({ alg: 'HS256' }).setSubject(a.id).setIssuedAt().setIssuer('geoattend').setAudience('geoattend-platform').setExpirationTime('5m').sign(key);
+    await me(noSid).expect(401);
+  });
+
+  it('a second-step ticket won before a password change cannot finish signing in after it', async () => {
+    const a = await platformAdmin();
+    const agent = await platformAgent(a.email);
+    const { secret } = await enrol(agent);
+    const step1 = await request(app).post('/api/v1/platform/auth/login').send({ email: a.email, password: PASSWORD }).expect(200);
+    await send(agent, 'post', '/api/v1/platform/auth/change-password', { currentPassword: PASSWORD, newPassword: 'Another-password-42' }).expect(200);
+    const gone = await request(app).post('/api/v1/platform/auth/login/verify').send({ challenge: step1.body.challenge, code: nextCode(secret) }).expect(400);
+    expect(gone.body.error.code).toBe('CHALLENGE_EXPIRED');
+    // A ticket won with the new password works.
+    await q('UPDATE platform_admins SET totp_last_step = NULL WHERE id = $1', [a.id]);
+    const step2 = await request(app).post('/api/v1/platform/auth/login').send({ email: a.email, password: 'Another-password-42' }).expect(200);
+    await request(app).post('/api/v1/platform/auth/login/verify').send({ challenge: step2.body.challenge, code: nextCode(secret) }).expect(200);
   });
 });
 

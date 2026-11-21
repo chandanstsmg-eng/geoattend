@@ -14,11 +14,13 @@
  * counted (docs/PENDING-VERIFICATION.md). Days after the company's today are listed but not counted ("Upcoming").
  */
 import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { DateTime } from 'luxon';
 import { asSupervisor, one, q } from '../../db/pool.js';
 import { DAY_LOOKUPS_AT_ONCE, mapLimit } from '../../lib/concurrency.js';
 import { mount, route } from '../../lib/http.js';
+import { config } from '../../config.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { audit } from '../../lib/audit.js';
 import { toCsv } from '../../lib/csv.js';
@@ -134,7 +136,7 @@ export async function buildStatements(s: StatementScope): Promise<Statement[]> {
   const asThem = <T,>(fn: () => Promise<T>) => (scope.supervisorId ? asSupervisor(scope.supervisorId, fn) : fn());
   const byDay = await mapLimit(dates, DAY_LOOKUPS_AT_ONCE, async (date) =>
     asThem(async () => {
-      const rows = (await roster(s.orgId, date, workplaceId, s.includeSimulated, sites, employment)).filter((r) => !s.employeeId || r.employee_id === s.employeeId);
+      const rows = await roster(s.orgId, date, workplaceId, s.includeSimulated, sites, employment, s.employeeId);
       return rows.length ? withLeaveAndNoShow(s.orgId, date, rows) : [];
     }),
   );
@@ -414,11 +416,28 @@ export async function sendAllStatements(w: Who, list: Statement[], format: 'xlsx
 const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Expected YYYY-MM');
 const supervisorOf = (user: AuthUser, asked?: string) => (user.access === 'SUPERVISOR' ? user.id : asked ?? null);
 
+/**
+ * Per signed-in user: a statement reads a month of the roster, so one person (or a script with their session)
+ * refreshing it in a loop must not load the database for everyone. Generous for a person, low for a loop.
+ */
+let testLimit: number | null = null;
+/** Tests only: the limit per minute (null: the test default, effectively none). */
+export const setStatementLimitForTests = (n: number | null) => void (testLimit = n);
+export const statementLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: () => (config.isTest ? (testLimit ?? 100_000) : 30),
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  keyGenerator: (req) => `statement|${(req as any).user?.id ?? ''}`,
+  message: { error: { code: 'RATE_LIMITED', message: 'Too many statements requested. Try again in a minute.' } },
+});
+
 export const statementRouter = Router();
 mount(statementRouter, '/api/v1/reports', 'reports', [
   route({
     method: 'get',
     path: '/employee-month/all',
+    afterAuth: [statementLimiter],
     summary: 'Monthly statements of every employee in scope (optionally in-house or contract staff, or one agency): one XLSX sheet or one PDF section per employee (at most 300)',
     access: 'admin',
     raw: true,
@@ -431,6 +450,7 @@ mount(statementRouter, '/api/v1/reports', 'reports', [
   route({
     method: 'get',
     path: '/employee-month/:id',
+    afterAuth: [statementLimiter],
     summary: "One employee's monthly statement: a row per day (shift, status, check-in/out, hours, late, early leave, overtime, notes) and the month's totals",
     access: 'admin',
     scope: 'employee',
@@ -451,6 +471,7 @@ mount(meStatementRouter, '/api/v1/me', 'me', [
   route({
     method: 'get',
     path: '/month-statement',
+    afterAuth: [statementLimiter],
     summary: 'My monthly attendance statement (JSON or PDF)',
     access: 'employee',
     raw: true,

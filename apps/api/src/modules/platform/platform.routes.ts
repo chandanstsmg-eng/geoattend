@@ -41,8 +41,10 @@ import {
   revokePlatformSession,
   rotatePlatformSession,
   setPlatformCookies,
-  signPlatformAccessToken,
 } from '../../lib/platform-auth.js';
+
+/** Sets the cookies of a sign-in just started; returns its CSRF token. */
+const cookiesFor = (res: Parameters<typeof setPlatformCookies>[0], s: { accessToken: string; refreshToken: string }) => setPlatformCookies(res, s.accessToken, s.refreshToken);
 
 const LOCK_AFTER = 5;
 const LOCK_MINUTES = 15;
@@ -125,7 +127,7 @@ mount(platformAuthRouter, '/api/v1/platform/auth', 'platform', [
         return { twoFactorRequired: true, challenge: challenge.token, expiresInSeconds: challenge.expiresInSeconds };
       }
       await q('UPDATE platform_admins SET failed_login_count = 0, locked_until = NULL, last_login_at = now() WHERE id = $1', [a.id]);
-      const csrfToken = setPlatformCookies(res, await signPlatformAccessToken(a.id), await issuePlatformSession(a.id, req));
+      const csrfToken = cookiesFor(res, await issuePlatformSession(a.id, req));
       await platformAudit({ adminId: a.id, action: 'platform.auth.login', targetType: 'platform_admin', targetId: a.id, req });
       return { admin: await adminView(a), csrfToken };
     },
@@ -171,7 +173,7 @@ mount(platformAuthRouter, '/api/v1/platform/auth', 'platform', [
       if (outcome.kind === 'expired') throw badRequest('CHALLENGE_EXPIRED', 'This sign-in step has expired or was used up. Sign in again with your password.');
       if (outcome.kind === 'locked') throw new HttpError(423, 'ACCOUNT_LOCKED', 'Too many failed attempts. Try again later.');
       if (outcome.kind === 'wrong') throw new HttpError(401, 'WRONG_CODE', 'That code is not right. Check the time on your phone and try the newest code.', { attemptsLeft: outcome.attemptsLeft });
-      const csrfToken = setPlatformCookies(res, await signPlatformAccessToken(outcome.adminId), await issuePlatformSession(outcome.adminId, req));
+      const csrfToken = cookiesFor(res, await issuePlatformSession(outcome.adminId, req));
       await platformAudit({ adminId: outcome.adminId, action: 'platform.auth.login', targetType: 'platform_admin', targetId: outcome.adminId, after: { secondFactor: outcome.how === 'RECOVERY' ? 'recovery code' : 'authenticator' }, req });
       const a = await one('SELECT * FROM platform_admins WHERE id = $1', [outcome.adminId]);
       return { admin: await adminView(a), csrfToken };
@@ -215,12 +217,24 @@ mount(platformAuthRouter, '/api/v1/platform/auth', 'platform', [
   route({
     method: 'post',
     path: '/two-factor/setup',
-    summary: 'Start setting up (or replacing) your authenticator app: returns a QR code and the secret, shown once',
+    summary: 'Start setting up (or replacing) your authenticator app: returns a QR code and the secret, shown once. Replacing one needs a current code or a recovery code too',
     access: 'platform',
     pre: [codeLimiter],
-    body: z.object({ password: z.string().min(1).max(200) }),
+    body: z
+      .object({
+        password: z.string().min(1).max(200),
+        code: z.string().trim().regex(/^\d{3}\s?\d{3}$/).optional(),
+        recoveryCode: z.string().trim().min(10).max(20).optional(),
+      })
+      .refine((b) => !(b.code && b.recoveryCode), { message: 'Give either the code or a recovery code, not both.' }),
     handler: async ({ body, platform }) => {
       await confirmPassword(platform.id, body.password);
+      // Already on: a stolen session plus a phished password must not be enough to move it to another phone.
+      if ((await twoFactorStatus(platform.id)).enabled) {
+        if (!body.code && !body.recoveryCode) throw badRequest('CURRENT_CODE_REQUIRED', 'Enter a code from your current authenticator app, or one of your recovery codes.');
+        const ok = await tx((db) => checkSecondFactor(platform.id, { code: body.code, recoveryCode: body.recoveryCode }, db));
+        if (!ok) throw badRequest('WRONG_CODE', body.code ? 'That code is not right. Try the newest code from your current authenticator app.' : 'That recovery code is not right, or was already used.');
+      }
       return beginEnrolment(platform);
     },
   }),
@@ -237,7 +251,7 @@ mount(platformAuthRouter, '/api/v1/platform/auth', 'platform', [
       if (!codes) throw badRequest('WRONG_CODE', 'That code is not right, or the setup took longer than 30 minutes. Try the newest code, or start again.');
       await revokeAllPlatformSessions(platform.id);
       await platformAudit({ adminId: platform.id, action: before.enabled ? 'platform.auth.two_factor_replaced' : 'platform.auth.two_factor_enabled', targetType: 'platform_admin', targetId: platform.id, req });
-      return { recoveryCodes: codes, csrfToken: setPlatformCookies(res, await signPlatformAccessToken(platform.id), await issuePlatformSession(platform.id, req)) };
+      return { recoveryCodes: codes, csrfToken: cookiesFor(res, await issuePlatformSession(platform.id, req)) };
     },
   }),
   route({
@@ -258,17 +272,18 @@ mount(platformAuthRouter, '/api/v1/platform/auth', 'platform', [
   route({
     method: 'post',
     path: '/two-factor/disable',
-    summary: 'Turn two-step sign-in off; needs your password and a current code (refused while the platform requires it)',
+    summary: 'Turn two-step sign-in off; needs your password and a current code (refused while the platform requires it). Ends your other sign-ins',
     access: 'platform',
     pre: [codeLimiter],
     body: z.object({ password: z.string().min(1).max(200), code: z.string().trim().regex(/^\d{3}\s?\d{3}$/) }),
-    handler: async ({ body, platform, req }) => {
+    handler: async ({ body, platform, req, res }) => {
       if ((await getPlatformSettings()).security.requireTwoFactor) throw conflict('TWO_FACTOR_REQUIRED', 'The platform requires two-step sign-in. To move to a new phone, set the authenticator up again instead.');
       await confirmPassword(platform.id, body.password);
       await confirmCode(platform.id, body.code);
       await disableTwoFactor(platform.id);
+      await revokeAllPlatformSessions(platform.id);
       await platformAudit({ adminId: platform.id, action: 'platform.auth.two_factor_disabled', targetType: 'platform_admin', targetId: platform.id, req });
-      return { ok: true };
+      return { ok: true, csrfToken: cookiesFor(res, await issuePlatformSession(platform.id, req)) };
     },
   }),
   route({
@@ -287,7 +302,7 @@ mount(platformAuthRouter, '/api/v1/platform/auth', 'platform', [
       await q('UPDATE platform_admins SET password_hash = $2, must_change_password = false, updated_at = now() WHERE id = $1', [platform.id, await hashPassword(body.newPassword)]);
       await revokeAllPlatformSessions(platform.id);
       await platformAudit({ adminId: platform.id, action: 'platform.auth.change_password', targetType: 'platform_admin', targetId: platform.id, req });
-      return { ok: true, csrfToken: setPlatformCookies(res, await signPlatformAccessToken(platform.id), await issuePlatformSession(platform.id, req)) };
+      return { ok: true, csrfToken: cookiesFor(res, await issuePlatformSession(platform.id, req)) };
     },
   }),
 ]);

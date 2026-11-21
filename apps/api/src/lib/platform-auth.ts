@@ -39,8 +39,14 @@ const AUDIENCE = 'geoattend-platform';
 const key = () => crypto.createHmac('sha256', config.jwtSecret).update('geoattend:platform-access-token').digest();
 const sha256 = (v: string) => crypto.createHash('sha256').update(v).digest('hex');
 
-export async function signPlatformAccessToken(adminId: string) {
-  return new SignJWT({ typ: 'platform' })
+/**
+ * An access token names the sign-in (session family) it belongs to (`sid`), and requirePlatform checks on each
+ * request that this sign-in is still alive. So a sign-out, a password change, or turning the second factor on,
+ * off or onto a new phone (each ends every sign-in) also stops the access tokens already handed out, at once
+ * rather than up to PLATFORM_ACCESS_TTL_SEC later.
+ */
+export async function signPlatformAccessToken(adminId: string, familyId: string) {
+  return new SignJWT({ typ: 'platform', sid: familyId })
     .setProtectedHeader({ alg: 'HS256' })
     .setSubject(adminId)
     .setIssuedAt()
@@ -50,16 +56,18 @@ export async function signPlatformAccessToken(adminId: string) {
     .sign(key());
 }
 
+/** Starts a platform sign-in: a refresh token (a new session family) and an access token bound to it. */
 export async function issuePlatformSession(adminId: string, req: Request) {
-  const token = crypto.randomBytes(32).toString('base64url');
-  await asSystem(() =>
-    q(
+  const refreshToken = crypto.randomBytes(32).toString('base64url');
+  const row = await asSystem(() =>
+    one(
       `INSERT INTO platform_sessions (admin_id, token_hash, family_id, expires_at, family_expires_at, ip, user_agent)
-       VALUES ($1, $2, gen_random_uuid(), LEAST(now() + make_interval(hours => $3), now() + make_interval(hours => $4)), now() + make_interval(hours => $4), $5, $6)`,
-      [adminId, sha256(token), PLATFORM_IDLE_HOURS, PLATFORM_SESSION_MAX_HOURS, req.ip ?? null, req.headers['user-agent']?.slice(0, 300) ?? null],
+       VALUES ($1, $2, gen_random_uuid(), LEAST(now() + make_interval(hours => $3), now() + make_interval(hours => $4)), now() + make_interval(hours => $4), $5, $6)
+       RETURNING family_id`,
+      [adminId, sha256(refreshToken), PLATFORM_IDLE_HOURS, PLATFORM_SESSION_MAX_HOURS, req.ip ?? null, req.headers['user-agent']?.slice(0, 300) ?? null],
     ),
   );
-  return token;
+  return { refreshToken, accessToken: await signPlatformAccessToken(adminId, row.family_id as string) };
 }
 
 /** A rotated token presented again this soon is a second tab (or a retry after a lost answer), not theft. Same as company sign-ins (lib/auth.ts). */
@@ -111,7 +119,7 @@ export async function rotatePlatformSession(token: string, requestId?: string) {
       if (!ended && row.revoked_at && row.replaced_by && requestId && row.successor_box && row.rotation_key_hash === sha256(requestId) && Date.now() - new Date(row.revoked_at).getTime() < REDELIVERY_MS) {
         const next = await one('SELECT token_hash, revoked_at, expires_at FROM platform_sessions WHERE id = $1 FOR UPDATE', [row.replaced_by], db);
         const same = next && !next.revoked_at && new Date(next.expires_at) > new Date() ? openSuccessor(row.successor_box, token, requestId) : null;
-        if (same && sha256(same) === next.token_hash) return { adminId: row.admin_id as string, refreshToken: same, used: null };
+        if (same && sha256(same) === next.token_hash) return { adminId: row.admin_id as string, familyId: row.family_id as string, refreshToken: same, used: null };
       }
       if (row.revoked_at) {
         // Only while the sign-in is alive: after a sign-out or a password change the newer token is revoked too,
@@ -134,13 +142,13 @@ export async function rotatePlatformSession(token: string, requestId?: string) {
       if (!row.revoked_at) {
         await q('UPDATE platform_sessions SET revoked_at = now(), replaced_by = $2, rotation_key_hash = $3, successor_box = $4 WHERE id = $1', [row.id, next.id, requestId ? sha256(requestId) : null, requestId ? sealSuccessor(fresh, token, requestId) : null], db);
       }
-      return { adminId: row.admin_id as string, refreshToken: fresh, used: row.id as string };
+      return { adminId: row.admin_id as string, familyId: row.family_id as string, refreshToken: fresh, used: row.id as string };
     }),
   );
   if (!out) throw unauthorized('Your platform session has ended. Please sign in again.');
   // This token is now in use, so the answer that delivered it is no longer needed. After the commit, as in lib/auth.ts.
   if (out.used) await asSystem(() => q('UPDATE platform_sessions SET successor_box = NULL WHERE replaced_by = $1 AND successor_box IS NOT NULL', [out.used])).catch(() => undefined);
-  return { adminId: out.adminId, refreshToken: out.refreshToken, accessToken: await signPlatformAccessToken(out.adminId) };
+  return { adminId: out.adminId, refreshToken: out.refreshToken, accessToken: await signPlatformAccessToken(out.adminId, out.familyId) };
 }
 
 export async function revokePlatformSession(token: string) {
@@ -151,8 +159,16 @@ export async function revokePlatformSession(token: string) {
   });
 }
 
+/**
+ * Ends every sign-in of an administrator (password changed, second factor turned on, off or moved): their refresh
+ * tokens, the access tokens bound to them (see signPlatformAccessToken), and any open second-step ticket, so a
+ * password checked before the change cannot finish signing in after it.
+ */
 export const revokeAllPlatformSessions = (adminId: string) =>
-  asSystem(() => q('UPDATE platform_sessions SET revoked_at = now() WHERE admin_id = $1 AND revoked_at IS NULL', [adminId]));
+  asSystem(async () => {
+    await q('UPDATE platform_sessions SET revoked_at = now() WHERE admin_id = $1 AND revoked_at IS NULL', [adminId]);
+    await q('UPDATE platform_login_challenges SET used_at = now() WHERE admin_id = $1 AND used_at IS NULL', [adminId]);
+  });
 
 const base = () => ({ httpOnly: true, secure: config.cookieSecure, sameSite: 'strict' as const });
 
@@ -188,15 +204,27 @@ export function requirePlatform() {
       }
       if (!token) throw unauthorized();
       let sub: string;
+      let sid: string;
       try {
         const { payload } = await jwtVerify(token, key(), { issuer: 'geoattend', audience: AUDIENCE });
-        if (payload.typ !== 'platform') throw new Error('not a platform token');
+        if (payload.typ !== 'platform' || typeof payload.sid !== 'string') throw new Error('not a platform token');
         sub = payload.sub as string;
+        sid = payload.sid;
       } catch {
         throw new HttpError(401, 'TOKEN_EXPIRED', 'Access token expired or invalid');
       }
-      const a = await asSystem(() => one('SELECT id, email, full_name, is_active, must_change_password, totp_enabled_at FROM platform_admins WHERE id = $1', [sub]));
+      // Same read as before plus one indexed lookup (platform_sessions_family_idx): is this token's sign-in still alive?
+      const a = await asSystem(() =>
+        one(
+          `SELECT id, email, full_name, is_active, must_change_password, totp_enabled_at,
+                  EXISTS (SELECT 1 FROM platform_sessions s WHERE s.family_id = $2::uuid AND s.admin_id = a.id AND s.revoked_at IS NULL AND s.family_expires_at > now()) AS live
+           FROM platform_admins a WHERE id = $1`,
+          [sub, sid],
+        ),
+      );
       if (!a || !a.is_active) throw unauthorized('Account is inactive');
+      // Signed out, or every sign-in ended (password or second factor changed): the console refreshes, fails, and signs in again.
+      if (!a.live) throw new HttpError(401, 'TOKEN_EXPIRED', 'Your platform session has ended. Please sign in again.');
       if (via === 'cookie' && !SAFE.has(req.method)) {
         const h = req.headers['x-csrf-token'];
         const c = req.cookies?.[PLATFORM_CSRF_COOKIE];

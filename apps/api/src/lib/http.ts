@@ -27,6 +27,8 @@ export interface RouteDef<B extends z.ZodType = z.ZodType, Q extends z.ZodType =
   raw?: boolean;
   /** Extra middleware run before validation (e.g. rate limiters, raw body parsers). */
   pre?: Array<(req: Request, res: Response, next: NextFunction) => void>;
+  /** Extra middleware run after sign-in is checked, so `req.user` is set (e.g. per-user rate limiters). */
+  afterAuth?: Array<(req: Request, res: Response, next: NextFunction) => void>;
   /** Admin routes with `:id`: what the id refers to. Ids from another company (or a supervisor's other sites) are refused (404). */
   scope?: Scope;
   /** Company owners only — supervisors get 403 (settings, payroll, audit log, setup changes, exports). */
@@ -70,7 +72,7 @@ export function mount(router: Router, basePath: string, tag: string, defs: Route
     registry.push({ tag, fullPath: basePath + def.path, def });
     const guards =
       def.access === 'public' ? [] : def.access === 'platform' ? [requirePlatform()] : [requireAuth(def.access === 'authenticated' ? undefined : def.access === 'admin' ? 'ADMIN' : 'EMPLOYEE')];
-    router[def.method](def.path, ...(def.pre ?? []), ...guards, async (req: Request, res: Response, next: NextFunction) => {
+    router[def.method](def.path, ...(def.pre ?? []), ...guards, ...(def.afterAuth ?? []), async (req: Request, res: Response, next: NextFunction) => {
       const user = (req as any).user as AuthUser | undefined;
       const platform = (req as any).platformAdmin as PlatformAdmin | undefined;
       const run = async () => {

@@ -80,12 +80,16 @@ const PENDING_MINUTES = 30;
 /**
  * Confirms a pending secret with a code from it. Turns the second factor on (or replaces the authenticator)
  * and issues a fresh set of recovery codes, returned once. Null when the code is wrong or nothing is pending.
+ *
+ * Replacing an authenticator that is on needs the current one (or a recovery code) at /two-factor/setup, so a
+ * pending secret started before the factor was last turned on was never confirmed that way, and is refused.
  */
 export async function confirmEnrolment(adminId: string, code: string): Promise<string[] | null> {
   return asSystem(() =>
     tx(async (db) => {
-      const a = await one('SELECT totp_pending_box, totp_pending_at FROM platform_admins WHERE id = $1 FOR UPDATE', [adminId], db);
+      const a = await one('SELECT totp_pending_box, totp_pending_at, totp_enabled_at FROM platform_admins WHERE id = $1 FOR UPDATE', [adminId], db);
       if (!a?.totp_pending_box || Date.now() - new Date(a.totp_pending_at).getTime() > PENDING_MINUTES * 60_000) return null;
+      if (a.totp_enabled_at && new Date(a.totp_pending_at) <= new Date(a.totp_enabled_at)) return null;
       const secret = open(a.totp_pending_box);
       const step = secret ? verifyTotp(secret, code) : null;
       if (step === null) return null;
