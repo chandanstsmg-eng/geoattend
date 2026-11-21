@@ -169,7 +169,11 @@ export default function ownerFlows(suite, run) {
     await page.getByLabel('Employment type', { exact: true }).first().selectOption('CONTRACT');
     const agencySel = page.getByLabel('Agency', { exact: true }).first();
     await page.waitForFunction((a) => [...document.querySelectorAll('select[aria-label="Agency"] option')].some((o) => o.value === a), agency, { timeout: 20_000 });
-    await agencySel.selectOption(agency);
+    await Promise.all([
+      page.waitForResponse((r) => /\/api\/v1\/employees\?/.test(r.url()) && r.url().includes('agency='), { timeout: 15_000 }).catch(() => null),
+      agencySel.selectOption(agency),
+    ]);
+    await page.waitForTimeout(500);
     await settle(page);
     const row = page.locator(`[aria-label="${name}, open employee"]`).first();
     await row.waitFor({ timeout: 15_000 });
@@ -325,7 +329,7 @@ export default function ownerFlows(suite, run) {
     // Employment type / agency filters (client release)
     for (const v of ['CONTRACT', 'IN_HOUSE', '']) {
       const [resp] = await Promise.all([
-        page.waitForResponse((r) => /\/api\/v1\/attendance\?/.test(r.url()), { timeout: 15_000 }).catch(() => null),
+        page.waitForResponse((r) => /\/api\/v1\/attendance\?/.test(r.url()) && (v ? r.url().includes(`employmentType=${v}`) : !r.url().includes('employmentType=')), { timeout: 15_000 }).catch(() => null),
         page.getByLabel('Employment type', { exact: true }).first().selectOption(v),
       ]);
       assert(!resp || resp.status() === 200, `attendance with employment type ${v} → ${resp?.status()}`);
@@ -386,6 +390,8 @@ export default function ownerFlows(suite, run) {
     const failures = [];
     let ok = 0;
     for (let i = 0, guard = 0; guard < 8 && i < (await buttons.count()); guard++) {
+      await settle(page, 3000);
+      if (!(await buttons.nth(i).isVisible().catch(() => false))) break; // the list re-rendered and emptied
       const row = buttons.nth(i).locator('xpath=ancestor::li[1] | ancestor::div[contains(@class,"flex")][2]').first();
       const who = ((await row.textContent().catch(() => '')) ?? '').replace(/\s+/g, ' ').slice(0, 140);
       const [resp] = await Promise.all([
@@ -610,7 +616,7 @@ export default function ownerFlows(suite, run) {
     await open(page, '/absences', { heading: 'Absence events' });
     for (const v of ['CONTRACT', 'IN_HOUSE', '']) {
       const [resp] = await Promise.all([
-        page.waitForResponse((r) => /\/api\/v1\/absence-intervals\?/.test(r.url()), { timeout: 15_000 }).catch(() => null),
+        page.waitForResponse((r) => /\/api\/v1\/absence-intervals\?/.test(r.url()) && (v ? r.url().includes(`employmentType=${v}`) : !r.url().includes('employmentType=')), { timeout: 15_000 }).catch(() => null),
         page.getByLabel('Employment type', { exact: true }).first().selectOption(v),
       ]);
       assert(!resp || resp.status() === 200, `absences with employment type ${v} → ${resp?.status()}`);

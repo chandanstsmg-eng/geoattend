@@ -523,14 +523,14 @@ export async function signIn(page, { email, password, newPassword, platform = fa
     page.waitForURL((u) => !/\/login/.test(u.pathname), { timeout: 30_000 }).then(() => 'in'),
     page.getByText('Choose your own password').waitFor({ timeout: 30_000 }).then(() => 'change'),
     page.locator('form [role="alert"]').filter({ hasText: /\S/ }).first().waitFor({ timeout: 30_000 }).then(() => 'alert'),
-    page.getByLabel('Authenticator code').waitFor({ timeout: 30_000 }).then(() => 'second-step'),
+    page.locator('form[aria-label="Two-step sign-in"]').waitFor({ timeout: 30_000 }).then(() => 'second-step'),
   ]).catch(() => 'timeout');
   if (outcome === 'second-step') {
     // Platform two-step sign-in (client release): a code from the enrolled secret, or a recovery code.
     if (recoveryCode) {
       await page.getByRole('button', { name: 'Use a recovery code instead' }).click();
-      await page.getByLabel('Recovery code').fill(recoveryCode);
-    } else if (totpSecret) await page.getByLabel('Authenticator code').fill(await freshTotp(totpSecret));
+      await page.locator('form[aria-label="Two-step sign-in"] input').first().fill(recoveryCode);
+    } else if (totpSecret) await page.locator('form[aria-label="Two-step sign-in"] input').first().fill(await freshTotp(totpSecret));
     else return { ok: false, error: 'two-step sign-in asked for, but no TOTP secret is known', secondStep: true };
     await page.getByRole('button', { name: 'Verify and sign in' }).click();
     outcome = await Promise.race([

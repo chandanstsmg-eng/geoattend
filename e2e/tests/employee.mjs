@@ -56,7 +56,7 @@ export default function employeeFlows(suite) {
     const sj = await js.json().catch(() => null);
     assert(js.status === 200 && sj?.days?.length, `GET /me/month-statement?month=${m} → ${js.status} ${JSON.stringify(sj?.error ?? '').slice(0, 200)}`);
     const pdf = await get(`/me/month-statement?month=${m}&format=pdf`);
-    assert(pdf.status === 200, `GET /me/month-statement?format=pdf → ${pdf.status} ${await pdf.text()}`);
+    if (pdf.status !== 200) assert(false, `GET /me/month-statement?format=pdf → ${pdf.status} ${await pdf.text()}`);
     const sf = await save(pdf, `employee-month-statement-${m}.pdf`);
     t.note(`month statement ${m}: ${sj.days.length} days, totals ${JSON.stringify(sj.totals).slice(0, 160)}; PDF ${await validateFile(suite, sf, 'pdf')} [${pdf.headers.get('content-type')}]`);
     // Own payslips
@@ -69,7 +69,7 @@ export default function employeeFlows(suite) {
       const pj = await get(`/me/payslips/${slip.id}`);
       assert(pj.status === 200, `GET /me/payslips/${slip.id} → ${pj.status}`);
       const pp = await get(`/me/payslips/${slip.id}?format=pdf`);
-      assert(pp.status === 200, `GET /me/payslips/${slip.id}?format=pdf → ${pp.status} ${await pp.text()}`);
+      if (pp.status !== 200) assert(false, `GET /me/payslips/${slip.id}?format=pdf → ${pp.status} ${await pp.text()}`);
       const pf = await save(pp, `employee-payslip-${slip.month}.pdf`);
       t.note(`payslip ${slip.month}: PDF ${await validateFile(suite, pf, 'pdf')}`);
     }

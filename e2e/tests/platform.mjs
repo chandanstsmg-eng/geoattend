@@ -205,7 +205,8 @@ export default function platformFlows(suite, run) {
     const edition = page.getByLabel('Edition', { exact: true });
     const eopts = await edition.locator('option').evaluateAll((os) => os.map((o) => ({ v: o.value, t: (o.textContent ?? '').trim() })).filter((o) => o.v));
     for (const o of eopts) {
-      await edition.selectOption(o.v);
+      await Promise.all([page.waitForResponse((r) => r.url().includes('/companies?') && r.url().includes(`edition=${o.v}`), { timeout: 15_000 }).catch(() => null), edition.selectOption(o.v)]);
+      await page.waitForTimeout(500);
       await settle(page, 4000);
       const texts = (await visible(rows, 1500)) ? await page.locator('main tbody tr td:nth-child(3)').allTextContents() : [];
       seen.push(`${o.t}: ${texts.length}`);
@@ -233,8 +234,8 @@ export default function platformFlows(suite, run) {
     await open(page, '/platform/companies', { heading: 'Companies' });
     await page.getByRole('row', { name: /Open Sample company/ }).first().click();
     await page.waitForURL(/\/platform\/companies\/[0-9a-f-]{36}/, { timeout: 20_000 });
-    await page.getByRole('heading', { name: 'Usage' }).waitFor({ timeout: 20_000 });
-    const card = page.locator('section, div').filter({ has: page.getByRole('heading', { name: 'Usage', exact: true }) }).last();
+    await page.getByText('Active employees').first().waitFor({ timeout: 20_000 });
+    const card = page.locator('section, div').filter({ has: page.getByText('Usage', { exact: true }) }).filter({ hasText: 'Active employees' }).last();
     const text = ((await card.textContent()) ?? '').replace(/\s+/g, ' ');
     for (const k of ['Active employees', 'Active supervisors', 'Owners', 'Workplaces', 'Last activity']) assert(text.includes(k), `Usage lacks "${k}": ${text.slice(0, 200)}`);
     assert(/Active employees\s*4\d/.test(text), `Usage does not show the sample's ~42 employees: ${text.slice(0, 200)}`);
