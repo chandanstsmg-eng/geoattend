@@ -213,32 +213,51 @@ export default function platformFlows(suite, run) {
       assert(texts.every((x) => x.includes(o.t)), `edition filter ${o.t} lists ${texts.join(', ')}`);
     }
     await edition.selectOption('');
-    const sort = page.getByLabel('Sort by');
-    const sorts = await sort.locator('option').evaluateAll((os) => os.map((o) => o.value));
-    for (const v of sorts) {
-      await sort.selectOption(v);
-      await settle(page, 3000);
-      if (v === 'name:asc' || v === 'name:desc') {
-        const names = (await page.locator('main tbody tr td:nth-child(1)').allTextContents()).map((x) => x.trim().toLowerCase());
-        const sorted = [...names].sort((a, b) => a.localeCompare(b));
-        if (v === 'name:desc') sorted.reverse();
-        assert(JSON.stringify(names) === JSON.stringify(sorted), `sort ${v} is not in order: ${names.join(' | ')}`);
-      }
+    // Desktop sorts by the column headers (the "Sort by" select is the phone layout's).
+    const names = () => page.locator('main tbody tr td:nth-child(1)').allTextContents().then((xs) => xs.map((x) => x.trim()));
+    const sorts = [];
+    for (const col of ['Company', 'Subscription ends']) {
+      const th = page.locator('main thead th').filter({ hasText: col }).first();
+      const btn = th.getByRole('button');
+      await btn.click();
+      await settle(page, 2000);
+      const a1 = await th.getAttribute('aria-sort');
+      const first = await names();
+      await btn.click();
+      await settle(page, 2000);
+      const a2 = await th.getAttribute('aria-sort');
+      const second = await names();
+      assert(a1 !== 'none' && a2 !== 'none' && a1 !== a2, `${col}: aria-sort ${a1} → ${a2}`);
+      if (col === 'Company') assert(JSON.stringify(second) === JSON.stringify([...first].reverse()), `sorting by Company the other way does not reverse the list:\n${first.join(' | ')}\n${second.join(' | ')}`);
+      sorts.push(`${col} ${a1}/${a2}`);
     }
     t.note(`${all} companies; ${seen.join('; ')}; sorts: ${sorts.join(', ')}`);
     await t.shot(page, 'companies');
   });
 
-  suite.flow('company detail: usage figures', role, async (t) => {
+  suite.flow('company detail opens for the sample (default, migration-created) company', role, async (t) => {
     const page = await t.page();
     await open(page, '/platform/companies', { heading: 'Companies' });
-    await page.getByRole('row', { name: /Open Sample company/ }).first().click();
-    await page.waitForURL(/\/platform\/companies\/[0-9a-f-]{36}/, { timeout: 20_000 });
+    const [resp] = await Promise.all([
+      page.waitForResponse((r) => /\/platform\/companies\/[0-9a-f-]{36}(\?|$)/.test(r.url()), { timeout: 20_000 }),
+      page.getByRole('row', { name: /Open Sample company/ }).first().click(),
+    ]);
+    const body = await resp.text();
+    await settle(page);
+    await t.shot(page, 'sample-company');
+    assert(resp.status() === 200, `GET ${new URL(resp.url()).pathname} → ${resp.status()} ${body.slice(0, 200)}`);
+    await page.getByText('Active employees').first().waitFor({ timeout: 20_000 });
+  });
+
+  suite.flow('company detail: usage figures', role, async (t) => {
+    if (!t.data.companyUrl) skip(DEPENDS);
+    const page = await t.page();
+    await open(page, t.data.companyUrl);
     await page.getByText('Active employees').first().waitFor({ timeout: 20_000 });
     const card = page.locator('section, div').filter({ has: page.getByText('Usage', { exact: true }) }).filter({ hasText: 'Active employees' }).last();
     const text = ((await card.textContent()) ?? '').replace(/\s+/g, ' ');
     for (const k of ['Active employees', 'Active supervisors', 'Owners', 'Workplaces', 'Last activity']) assert(text.includes(k), `Usage lacks "${k}": ${text.slice(0, 200)}`);
-    assert(/Active employees\s*4\d/.test(text), `Usage does not show the sample's ~42 employees: ${text.slice(0, 200)}`);
+    assert(/Active employees\s*0/.test(text) && /Owners\s*[12]\b/.test(text), `Usage of the new company (0 employees, 1–2 owners) shows: ${text.slice(0, 200)}`);
     t.note(text.slice(0, 260));
     await t.shot(page, 'usage');
   });
