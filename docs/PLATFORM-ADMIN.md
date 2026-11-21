@@ -1,3 +1,9 @@
+
+
+
+
+
+
 # Platform administration, companies and sign-in
 
 GeoAttend serves many companies from one installation. This page covers the four kinds of account, how they are created, editions and subscriptions, and the development demo company. Migrations: `032_platform_and_subscriptions` and `035_platform_sessions_and_two_factor` ([MIGRATIONS.md](MIGRATIONS.md)). Step by step: [Provisioning a client end to end](#provisioning-a-client-end-to-end) and the [Operations checklist](#operations-checklist).
@@ -44,8 +50,10 @@ Account › Two-step sign-in, with any authenticator app (Google or Microsoft Au
 1. **Set up**: enter your password, then scan the QR code (or type the secret). Nothing changes yet; the setup lasts 30 minutes.
 2. **Confirm** with the current 6-digit code. Two-step sign-in is on, your other sign-ins end, and **10 recovery codes** are shown once. Keep them offline; each works once.
 3. **Signing in** then takes the password and a code (or a recovery code). The password alone gives a 5-minute single-use ticket, not a session. A ticket allows 5 codes; wrong codes count towards the same lock as wrong passwords (5 in a row lock the account for 15 minutes); the code step is also rate-limited per address. Each code is accepted once.
-4. **New recovery codes** or **turning it off** need your password and a current code. On a new phone, set it up again: the old authenticator stops working when the new one is confirmed.
+4. **New recovery codes** or **turning it off** need your password and a current code. On a new phone, set it up again (**Set up on a new phone**): that needs your password **and** a current code from the old authenticator or an unused recovery code (used up by this), so a stolen session plus a phished password cannot move it; the old authenticator stops working when the new one is confirmed. Turning it on, off or onto a new phone ends your other sign-ins.
 5. **Lost phone and recovery codes**: on the server, `npm run platform:admin -- reset-2fa <email>` clears it and ends that account's sign-ins.
+
+**Ending a platform sign-in takes effect at once.** A platform access token (10 minutes) names the sign-in it belongs to, and every platform request checks that this sign-in is still alive (in the query that already re-reads the administrator). So signing out, changing the password (or `reset-password`), and turning two-step sign-in on, off or onto a new phone stop older access tokens immediately, and also void any open second-step ticket won with the old password.
 
 **Require it for everyone**: Platform › Settings › Security. Whoever switches it on must have it set up. While it is required, an administrator without it can do nothing but set it up (every other platform request answers `TWO_FACTOR_SETUP_REQUIRED`), and nobody can turn theirs off.
 
@@ -132,6 +140,14 @@ It refuses to run with `NODE_ENV=production`, without `--confirm-development`, o
 
 - **Owners are not counted against any limit** (kept as stated above; code and page agree). A company could add extra owners instead of supervisors to get round the supervisor limit. Owners can do everything, so this limits itself, and the platform sees the owner count on the company page. If it is abused, give owners a limit of their own rather than counting them as supervisors.
 - **Live monitoring in a read-only company** (left the site, stale phone) still creates in-app notifications, because its employees keep recording attendance; only the push and e-mail copies are dropped (SOS excepted). Decide whether read-only should stop those in-app alerts too.
+
+### Open decisions / known risk: platform refresh grace
+
+Platform refresh tokens rotate on every use and a rotated token presented again ends the whole sign-in, **except** within the 60-second grace (`PLATFORM_REFRESH_GRACE_MS`) while its successor is still alive: two console tabs refreshing at the same instant both send the same cookie, and the second must not be taken for theft. This mirrors company sessions (`lib/auth.ts`) and is kept as designed. The known risk: someone who copies a refresh token and presents it within 60 seconds of its rotation, while the real sign-in is alive, gets a **new token of their own** in the same sign-in (same absolute end, 12 hours at most; each is cut by sign-out, a password change or a second-factor change, which end every token of the sign-in). Nothing is logged for it, because it looks exactly like a second tab. Mitigation options, none taken yet:
+
+- **Re-deliver instead of mint**: within the grace answer only with the successor the first refresh already created (the request-id re-delivery already does this when the client sends the same id); a reuse without it would get the same token back or nothing, never a second live one. Needs the console's tabs to share one refresh (for example a `BroadcastChannel` or Web Locks lock around refresh) so the second tab no longer needs its own token.
+- **Bind the grace to the client**: allow it only from the same IP and user agent as the rotation; a copied token used from elsewhere then ends the sign-in. Cheap, but breaks on networks that change address between requests.
+- **Shorten the grace** to a few seconds (tab races are within milliseconds), or **audit** grace uses (`platform.auth.refresh_grace`) so a pattern shows up in the platform log.
 
 ## Not done
 
