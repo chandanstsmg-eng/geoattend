@@ -12,7 +12,7 @@ import { assertPayrollMonthOpen } from '../payroll/guard.js';
 import { z } from 'zod';
 import { DateTime } from 'luxon';
 import { getPool, one, q, tx } from '../../db/pool.js';
-import { orgToday } from '../../lib/dates.js';
+import { ascendingMonths, orgToday } from '../../lib/dates.js';
 import { badRequest, conflict, notFound } from '../../lib/errors.js';
 import { idParams, isoDate, mount, route } from '../../lib/http.js';
 import { audit } from '../../lib/audit.js';
@@ -206,7 +206,10 @@ mount(overtimeRouter, '/api/v1/overtime', 'overtime', [
     handler: async ({ body, user, req }) => {
       const outbox = new Outbox();
       const rows = await tx(async (db) => {
-        for (const o of await q(`SELECT DISTINCT o.shift_date FROM overtime_entries o WHERE o.id = ANY($1::uuid[])`, [body.ids], db)) await assertPayrollMonthOpen(user.orgId, o.shift_date, db);
+        // One shared lock per month, oldest month first: payroll month locks are always taken in ascending order,
+        // so two bulk approvals (or one and an approval of a month) cannot deadlock on each other's months.
+        const dates = await q(`SELECT DISTINCT o.shift_date FROM overtime_entries o WHERE o.id = ANY($1::uuid[])`, [body.ids], db);
+        for (const m of ascendingMonths(dates.map((o) => o.shift_date))) await assertPayrollMonthOpen(user.orgId, `${m}-01`, db);
         const done = await q(
           `UPDATE overtime_entries o SET status = 'APPROVED', approved_minutes = ${CLAIMED}, decided_by = $3, decided_at = now(), decision_note = NULL
            FROM users u

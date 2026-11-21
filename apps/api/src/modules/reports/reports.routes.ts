@@ -30,10 +30,12 @@ export const attended = (r: { attendance_id?: string | null; verification_status
  * Past days use the facts of that day, not today's: the shift as it was then (shift_revisions), people
  * employed then (joined_on, left_on) and workspaces not yet disabled.
  */
-export async function roster(orgId: string, date: string, workplaceId: string | null, includeSimulated = true, sites: string[] | null = null, employment: EmploymentFilter = {}) {
+export async function roster(orgId: string, date: string, workplaceId: string | null, includeSimulated = true, sites: string[] | null = null, employment: EmploymentFilter = {}, employeeId: string | null = null) {
   // Prepared because a 30-day report runs this up to 60 times, and planning it took longer than running it.
+  // One employee (a statement): a statement of its own, so the company-wide plan stays as it was and this one reads
+  // only that person's assignments.
   return qPrepared(
-    'roster',
+    employeeId ? 'roster_employee' : 'roster',
     `SELECT u.id AS employee_id, u.full_name, ep.employee_code, u.is_demo, ep.employment_type, ep.contractor_agency,
             w.id AS workplace_id, w.name AS workplace_name, sh.id AS shift_id, sh.name AS shift_name,
             COALESCE(rev.start_time, sh.start_time) AS start_time, COALESCE(rev.end_time, sh.end_time) AS end_time, COALESCE(rev.timezone, sh.timezone) AS timezone,
@@ -63,9 +65,9 @@ export async function roster(orgId: string, date: string, workplaceId: string | 
        AND (CASE WHEN ep.left_on IS NOT NULL THEN $1::date <= ep.left_on ELSE u.is_active END)
        AND EXTRACT(ISODOW FROM $1::date)::smallint = ANY (COALESCE(rev.days_of_week, sh.days_of_week))
        AND ($2::uuid IS NULL OR w.id = $2) AND ($3 OR NOT u.is_demo) AND u.org_id = $4 AND ${siteFilter('w.id', '$5', 'u.id')}
-       AND ${employmentMatch('ep', '$6', '$7')}
+       AND ${employmentMatch('ep', '$6', '$7')}${employeeId ? ' AND esa.employee_id = $8' : ''}
      ORDER BY w.name, start_time, u.full_name`,
-    [date, workplaceId, includeSimulated, orgId, sites, ...employmentParams(employment)],
+    [date, workplaceId, includeSimulated, orgId, sites, ...employmentParams(employment), ...(employeeId ? [employeeId] : [])],
   );
 }
 
@@ -124,7 +126,7 @@ const DAY_COUNT_CHUNK_DAYS = 31;
  * instead of three or four queries per day. The rows, filters and rules are the roster's own:
  * test/report-speed.test.ts checks that both give the same rows for every date.
  */
-export async function rosterDayCounts(orgId: string, from: string, to: string, workplaceId: string | null, includeSimulated = true, sites: string[] | null = null, now = new Date(), employment: EmploymentFilter = {}) {
+export async function rosterDayCounts(orgId: string, from: string, to: string, workplaceId: string | null, includeSimulated = true, sites: string[] | null = null, now = new Date(), employment: EmploymentFilter = {}, employeeId: string | null = null) {
   const byDate = new Map<string, DayCountRow[]>();
   if (to < from) return byDate;
   const chunks: [string, string][] = [];
@@ -141,9 +143,9 @@ export async function rosterDayCounts(orgId: string, from: string, to: string, w
         // the planner fetched each person's every record of the shift and checked company isolation on each.
         `WITH ar AS MATERIALIZED (
            SELECT id, employee_id, shift_id, shift_date, verification_status, is_late FROM attendance_records
-           WHERE shift_date BETWEEN $1::date AND $2::date AND verification_status <> 'VOIDED'
+           WHERE shift_date BETWEEN $1::date AND $2::date AND verification_status <> 'VOIDED'${employeeId ? ' AND employee_id = $9' : ''}
          ), s AS MATERIALIZED (
-           SELECT id, employee_id, shift_id, shift_date, ended_at FROM tracking_sessions WHERE shift_date BETWEEN $1::date AND $2::date
+           SELECT id, employee_id, shift_id, shift_date, ended_at FROM tracking_sessions WHERE shift_date BETWEEN $1::date AND $2::date${employeeId ? ' AND employee_id = $9' : ''}
          )
          SELECT to_char(d.day, 'YYYY-MM-DD') AS date, u.id AS employee_id, w.id AS workplace_id,
                 COALESCE(rev.start_time, sh.start_time) AS start_time, COALESCE(rev.timezone, sh.timezone) AS timezone,
@@ -166,8 +168,8 @@ export async function rosterDayCounts(orgId: string, from: string, to: string, w
            AND (CASE WHEN ep.left_on IS NOT NULL THEN d.day <= ep.left_on ELSE u.is_active END)
            AND EXTRACT(ISODOW FROM d.day)::smallint = ANY (COALESCE(rev.days_of_week, sh.days_of_week))
            AND ($3::uuid IS NULL OR w.id = $3) AND ($4 OR NOT u.is_demo) AND u.org_id = $5 AND ${siteFilter('w.id', '$6')}
-           AND ${employmentMatch('ep', '$7', '$8')}`,
-        [a, b, workplaceId, includeSimulated, orgId, sites, ...employmentParams(employment)],
+           AND ${employmentMatch('ep', '$7', '$8')}${employeeId ? ' AND esa.employee_id = $9' : ''}`,
+        [a, b, workplaceId, includeSimulated, orgId, sites, ...employmentParams(employment), ...(employeeId ? [employeeId] : [])],
       )),
     );
   }
@@ -262,7 +264,7 @@ export async function periodSummary(orgId: string, from: string, until: string, 
   // Filtered by a supervisor: their workplaces and, as they see it, only their own team (approved policy, Phase I).
   const asThem = <T,>(fn: () => Promise<T>) => (scope.supervisorId ? asSupervisor(scope.supervisorId, fn) : fn());
   const employment = { employmentType: scope.employmentType ?? null, agency: scope.agency ?? null };
-  const rowsByDay = await mapLimit(dates, DAY_LOOKUPS_AT_ONCE, async (date) => asThem(async () => withLeaveAndNoShow(orgId, date, await roster(orgId, date, workplaceId, includeSimulated, sites, employment))));
+  const rowsByDay = await mapLimit(dates, DAY_LOOKUPS_AT_ONCE, async (date) => asThem(async () => withLeaveAndNoShow(orgId, date, await roster(orgId, date, workplaceId, includeSimulated, sites, employment, scope.employeeId ?? null))));
   for (const [i, date] of dates.entries()) {
     const isToday = date === today.toISODate();
     const byEmployee = new Map<string, any[]>();
@@ -584,9 +586,9 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
     query: z.object({ month: z.string().regex(/^\d{4}-\d{2}$/, 'Expected YYYY-MM'), workplaceId: z.uuid().optional(), supervisorId: z.uuid().optional(), employeeId: z.uuid().optional(), ...employmentQuery, includeSimulated: z.enum(['true', 'false']).default('false'), format: exportFormat }),
     handler: async ({ query, res, user, req }) => {
       const s = await monthlySummary(user.orgId, query.month, query.workplaceId ?? null, query.includeSimulated === 'true', query);
-      const head = ['Month', 'Employee ID', 'Employee', 'Employment type', 'Agency', 'Workplace', 'Shifts scheduled', 'Present', 'Late', 'Leave (days)', 'Holidays', 'Absent', 'Hours worked', 'Overtime (hours)', 'Left early', 'Pending days (not counted)', 'Pending hours (not counted)'];
-      const rows = s.rows.map((r) => [query.month, r.employee_code, r.full_name, employmentTypeLabel(r.employment_type), r.contractor_agency ?? '', r.workplace_name, r.scheduled, r.present, r.late, r.leave, r.holidays, r.absent, (r.worked_minutes / 60).toFixed(2), (r.overtime_minutes / 60).toFixed(2), r.left_early, r.pending_days, (r.pending_minutes / 60).toFixed(2)]);
-      if (query.format !== 'csv') return sendReportFile({ user, req, res }, { base: 'monthly', format: query.format, query, filename: `monthly_${query.month}`, title: 'Monthly attendance', headers: head, rows, sum: head.slice(6), types: { Month: 'text' } });
+      const head = ['Month', 'Employee ID', 'Employee', 'Workplace', 'Shifts scheduled', 'Present', 'Late', 'Leave (days)', 'Holidays', 'Absent', 'Hours worked', 'Overtime (hours)', 'Left early', 'Pending days (not counted)', 'Pending hours (not counted)', 'Employment type', 'Agency'];
+      const rows = s.rows.map((r) => [query.month, r.employee_code, r.full_name, r.workplace_name, r.scheduled, r.present, r.late, r.leave, r.holidays, r.absent, (r.worked_minutes / 60).toFixed(2), (r.overtime_minutes / 60).toFixed(2), r.left_early, r.pending_days, (r.pending_minutes / 60).toFixed(2), employmentTypeLabel(r.employment_type), r.contractor_agency ?? '']);
+      if (query.format !== 'csv') return sendReportFile({ user, req, res }, { base: 'monthly', format: query.format, query, filename: `monthly_${query.month}`, title: 'Monthly attendance', headers: head, rows, sum: head.slice(4, 15), types: { Month: 'text' } });
       await audit({ actor: user, action: 'report.export', resourceType: 'monthly_csv', after: { ...query, rows: s.rows.length }, req });
       sendCsv(
         res,
@@ -657,10 +659,10 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
         `SELECT min(ar.shift_date) AS first, max(ar.shift_date) AS last FROM attendance_records ar JOIN users u ON u.id = ar.employee_id WHERE u.org_id = $3 AND ar.shift_date BETWEEN $1 AND $2`,
         [query.from, query.to, user.orgId], query.from, query.to,
       );
-      const head = ['Date', 'Employee ID', 'Employee', 'Employment type', 'Agency', 'Workplace', 'Shift', 'Recorded at (UTC, server)', 'Verification', 'Late', 'Late by (min)', 'Distance (m)', 'GPS accuracy (m)', 'Radius (m)', 'Risk flags', 'Away (min)', 'Prolonged absences', 'Shift ended at (UTC)', 'Worked (min)', 'Overtime worked (min)', 'Overtime status', 'Overtime approved (min)', 'Left early', 'Simulated', 'Recorded at (local)', 'Shift ended at (local)', 'Pending worked (min, not counted)'];
+      const head = ['Date', 'Employee ID', 'Employee', 'Workplace', 'Shift', 'Recorded at (UTC, server)', 'Verification', 'Late', 'Late by (min)', 'Distance (m)', 'GPS accuracy (m)', 'Radius (m)', 'Risk flags', 'Away (min)', 'Prolonged absences', 'Shift ended at (UTC)', 'Worked (min)', 'Overtime worked (min)', 'Overtime status', 'Overtime approved (min)', 'Left early', 'Simulated', 'Recorded at (local)', 'Shift ended at (local)', 'Pending worked (min, not counted)', 'Employment type', 'Agency'];
       const pieces = (range ? dateChunks(range.from, range.to) : []).map((c) => async () => (await rowsFor(c.from, c.to)).map((r) => {
             const f = workFlags(r, workforce);
-            return [r.shift_date, r.employee_code, r.full_name, employmentTypeLabel(r.employment_type), r.contractor_agency ?? '', r.workplace, r.shift, r.recorded_at, r.verification_status, r.is_late ? 'yes' : 'no', r.late_by_minutes, r.distance_m, r.accuracy_m, r.radius_m_at_record, r.risk_flags, r.away_minutes, r.prolonged_absences, r.shift_ended_at, r.worked_minutes ?? '', r.overtime_claimed_minutes || '', r.overtime_status ?? '', f.overtime_minutes || '', f.left_early ? 'yes' : '', r.is_simulated ? 'SIMULATED' : '', wallClock(r.recorded_at, r.timezone), wallClock(r.shift_ended_at, r.timezone), r.pending_minutes ?? ''];
+            return [r.shift_date, r.employee_code, r.full_name, r.workplace, r.shift, r.recorded_at, r.verification_status, r.is_late ? 'yes' : 'no', r.late_by_minutes, r.distance_m, r.accuracy_m, r.radius_m_at_record, r.risk_flags, r.away_minutes, r.prolonged_absences, r.shift_ended_at, r.worked_minutes ?? '', r.overtime_claimed_minutes || '', r.overtime_status ?? '', f.overtime_minutes || '', f.left_early ? 'yes' : '', r.is_simulated ? 'SIMULATED' : '', wallClock(r.recorded_at, r.timezone), wallClock(r.shift_ended_at, r.timezone), r.pending_minutes ?? '', employmentTypeLabel(r.employment_type), r.contractor_agency ?? ''];
           }));
       if (query.format !== 'csv') return sendReportFile({ user, req, res }, { base: 'attendance', format: query.format, query, filename: `attendance_${query.from}_${query.to}`, title: 'Attendance', headers: head, pieces, pdfOmit: ['Recorded at (UTC, server)', 'Shift ended at (UTC)'] });
       csvHeaders(res, `attendance_${query.from}_${query.to}.csv`);
@@ -696,8 +698,8 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
          FROM absence_intervals a JOIN users u ON u.id = a.employee_id WHERE u.org_id = $3 AND a.started_at >= ${dayStartSql('$1', '$3')} AND a.started_at < ${dayEndSql('$2', '$3')}`,
         [query.from, query.to, user.orgId], query.from, query.to,
       );
-      const head = ['Employee ID', 'Employee', 'Employment type', 'Agency', 'Workplace', 'Departed (UTC)', 'Returned / closed (UTC)', 'Status', 'Duration (min)', 'Threshold (min)', 'Prolonged at (UTC)', 'Tracking gap during absence', 'Simulated', 'Departed (local)', 'Returned / closed (local)'];
-      const pieces = (range ? dateChunks(range.from, range.to) : []).map((c) => async () => (await rowsFor(c.from, c.to)).map((r) => [r.employee_code, r.full_name, employmentTypeLabel(r.employment_type), r.contractor_agency ?? '', r.workplace, r.started_at, r.ended_at, r.status, r.minutes, r.threshold_minutes, r.prolonged_at, r.tracking_gap ? 'yes' : 'no', r.is_simulated ? 'SIMULATED' : '', wallClock(r.started_at, r.timezone), wallClock(r.ended_at, r.timezone)]));
+      const head = ['Employee ID', 'Employee', 'Workplace', 'Departed (UTC)', 'Returned / closed (UTC)', 'Status', 'Duration (min)', 'Threshold (min)', 'Prolonged at (UTC)', 'Tracking gap during absence', 'Simulated', 'Departed (local)', 'Returned / closed (local)', 'Employment type', 'Agency'];
+      const pieces = (range ? dateChunks(range.from, range.to) : []).map((c) => async () => (await rowsFor(c.from, c.to)).map((r) => [r.employee_code, r.full_name, r.workplace, r.started_at, r.ended_at, r.status, r.minutes, r.threshold_minutes, r.prolonged_at, r.tracking_gap ? 'yes' : 'no', r.is_simulated ? 'SIMULATED' : '', wallClock(r.started_at, r.timezone), wallClock(r.ended_at, r.timezone), employmentTypeLabel(r.employment_type), r.contractor_agency ?? '']));
       if (query.format !== 'csv') return sendReportFile({ user, req, res }, { base: 'absences', format: query.format, query, filename: `absences_${query.from}_${query.to}`, title: 'Absences', headers: head, pieces, pdfOmit: ['Departed (UTC)', 'Returned / closed (UTC)'] });
       csvHeaders(res, `absences_${query.from}_${query.to}.csv`);
       await streamCsv(

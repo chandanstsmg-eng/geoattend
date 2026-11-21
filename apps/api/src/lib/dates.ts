@@ -40,3 +40,21 @@ export async function orgTimezone(orgId: string, workplaceId: string | null = nu
 export async function orgToday(orgId: string, workplaceId: string | null = null, now = new Date(), db?: Queryable) {
   return todayIn(await orgTimezone(orgId, workplaceId, db), now);
 }
+
+/**
+ * The distinct months ('YYYY-MM') of some dates, ascending. Code that locks several payroll months in one
+ * transaction takes them in this order, so two transactions never wait on each other's months (deadlock).
+ */
+export const ascendingMonths = (dates: Iterable<string | Date>) => [...new Set([...dates].map((d) => String(d).slice(0, 7)))].sort();
+
+/** Every month ('YYYY-MM') from the month of `from` to the month of `to`, ascending (none if `to` is earlier). */
+export function monthsInRange(from: string | Date, to: string | Date): string[] {
+  const months: string[] = [];
+  let [y, m] = String(from).slice(0, 7).split('-').map(Number) as [number, number];
+  const last = String(to).slice(0, 7);
+  for (let cur = `${y}-${String(m).padStart(2, '0')}`; cur <= last; cur = `${y}-${String(m).padStart(2, '0')}`) {
+    months.push(cur);
+    if (++m > 12) [y, m] = [y + 1, 1];
+  }
+  return months;
+}

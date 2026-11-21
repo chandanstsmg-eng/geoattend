@@ -15,6 +15,8 @@ import { DateTime } from 'luxon';
 import { one, q } from '../src/db/pool.js';
 import { createApp } from '../src/app.js';
 import { PDF_MAX_ROWS, sendReport } from '../src/lib/export.js';
+import { roster, rosterDayCounts } from '../src/modules/reports/reports.routes.js';
+import { setStatementLimitForTests } from '../src/modules/reports/statement.js';
 import { adminAgent, assignTeam, createEmployee, createTestDatabase, mobileLogin, PASSWORD, seedBase, WP } from './helpers.js';
 
 let app: Express;
@@ -214,11 +216,11 @@ describe('report exports in Excel and PDF', () => {
     const m = await workbook((await bytes(owner.agent.get(`/api/v1/reports/monthly.csv?month=${month}&includeSimulated=true&format=xlsx`)).expect(200)).body);
     const mt = table(m.worksheets[0]!, 'Month');
     expect(mt.header).toHaveLength(17);
-    expect(mt.header.slice(3, 5)).toEqual(['Employment type', 'Agency']); // the in-house / contract columns, as in the CSV
+    expect(mt.header.slice(15)).toEqual(['Employment type', 'Agency']); // the in-house / contract columns, appended after the original 15, as in the CSV
     const ashaRow = mt.body.find((r) => r[2] === 'Asha Rao')!;
     expect(ashaRow[0]).toBe(month); // the month stays text, not a number
-    expect(ashaRow[3]).toBe('In-house');
-    expect(ashaRow[7]).toBe(3); // present
+    expect(ashaRow[15]).toBe('In-house');
+    expect(ashaRow[5]).toBe(3); // present
 
     const ds = await owner.agent.get(`/api/v1/reports/daily-summary?${range}`).expect(200);
     expect(Array.isArray(ds.body)).toBe(true); // JSON unchanged by default
@@ -231,7 +233,7 @@ describe('report exports in Excel and PDF', () => {
     const att = await workbook((await bytes(owner.agent.get(`/api/v1/reports/attendance.csv?${range}&format=xlsx`)).expect(200)).body);
     const at = table(att.worksheets[0]!, 'Date');
     expect(at.header).toHaveLength(27);
-    expect(at.header.slice(3, 5)).toEqual(['Employment type', 'Agency']);
+    expect(at.header.slice(25)).toEqual(['Employment type', 'Agency']);
     expect(at.body).toHaveLength(6); // Asha 4 (pending one included, as in the CSV), the "=" employee 1, Ben 1
     expect(at.body[0]![0]).toBeInstanceOf(Date);
     const attPdf = await bytes(owner.agent.get(`/api/v1/reports/attendance.csv?${range}&format=pdf`)).expect(200);
@@ -419,5 +421,39 @@ describe('monthly statement per employee', () => {
     expect(pdf.headers['content-type']).toBe('application/pdf');
     await request(app).get(`/api/v1/me/month-statement?month=${month}&format=xlsx`).set(auth).expect(400);
     await request(app).get(`/api/v1/reports/employee-month/${asha.id}?month=${month}`).set(auth).expect(403);
+  });
+
+  it("one employee's roster reads only that employee: the same rows as the company's, filtered", async () => {
+    const strip = (rows: any[]) => rows.map((r) => JSON.stringify(r));
+    for (let n = 1; n <= DateTime.fromISO(monthStart).daysInMonth!; n++) {
+      const all = await roster(base.orgId, day(n), null, true);
+      for (const id of [asha.id, ben.id]) {
+        expect(strip(await roster(base.orgId, day(n), null, true, null, {}, id))).toEqual(strip(all.filter((r) => r.employee_id === id)));
+      }
+    }
+    const now = new Date();
+    const all = await rosterDayCounts(base.orgId, monthStart, monthEnd, null, true, null, now);
+    const one = await rosterDayCounts(base.orgId, monthStart, monthEnd, null, true, null, now, {}, asha.id);
+    for (const [date, rows] of all) expect(one.get(date) ?? []).toEqual(rows.filter((r) => r.employee_id === asha.id));
+    expect([...one.values()].flat().length).toBeGreaterThan(0);
+  });
+
+  it('statements are rate limited per signed-in user', async () => {
+    // Two people who have not asked for a statement yet in this minute.
+    const pa = await createEmployee({ workplaceId: base.workplaceId, shiftId: shiftA });
+    const pb = await createEmployee({ workplaceId: base.workplaceId, shiftId: shiftA });
+    const a = { Authorization: `Bearer ${await mobileLogin(app, pa.email)}` };
+    const b = { Authorization: `Bearer ${await mobileLogin(app, pb.email)}` };
+    setStatementLimitForTests(2);
+    try {
+      await request(app).get(`/api/v1/me/month-statement?month=${month}`).set(a).expect(200);
+      await request(app).get(`/api/v1/me/month-statement?month=${month}`).set(a).expect(200);
+      const third = await request(app).get(`/api/v1/me/month-statement?month=${month}`).set(a).expect(429);
+      expect(third.body.error.code).toBe('RATE_LIMITED');
+      // Someone else (same address) is not affected.
+      await request(app).get(`/api/v1/me/month-statement?month=${month}`).set(b).expect(200);
+    } finally {
+      setStatementLimitForTests(null);
+    }
   });
 });

@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { DateTime } from 'luxon';
 import { LEAVE_STATUSES, LEAVE_TYPES, LEAVE_TYPE_LABELS } from '@geoattend/shared';
 import { one, q, tx, type Queryable } from '../../db/pool.js';
-import { orgToday } from '../../lib/dates.js';
+import { monthsInRange, orgToday } from '../../lib/dates.js';
 import { badRequest, conflict, notFound } from '../../lib/errors.js';
 import { idParams, isoDate, mount, route } from '../../lib/http.js';
 import { audit } from '../../lib/audit.js';
@@ -200,6 +200,9 @@ mount(leaveRouter, '/api/v1/leave', 'leave', [
         await assertInOrg('employee', body.employeeId, user.orgId, user.sites);
         await q('SELECT pg_advisory_xact_lock(hashtext($1))', [`leave:${body.employeeId}`], db);
         await validate(body.employeeId, body, db, { allowPastDays: 62, orgId: user.orgId });
+        // Recorded leave is approved at once and may lie in the past: every month it touches must be open, as when
+        // a request is approved (oldest month first, the order every payroll month lock is taken in).
+        for (const m of monthsInRange(body.startDate, body.endDate)) await assertPayrollMonthOpen(user.orgId, `${m}-01`, db);
         const row = await one(
           `INSERT INTO leave_requests (employee_id, leave_type, start_date, end_date, half_day, reason, requested_by, status, decided_by, decided_at, decision_note)
            VALUES ($1,$2,$3,$4,$5,$6,$7,'APPROVED',$7,now(),'Recorded by administrator') RETURNING id`,
@@ -239,8 +242,9 @@ mount(leaveRouter, '/api/v1/leave', 'leave', [
         const l = await one('SELECT * FROM leave_requests WHERE id = $1 FOR UPDATE', [params.id], db);
         if (!l) throw notFound('Leave request');
         if (l.status !== 'PENDING') throw conflict('LEAVE_CLOSED', `This request is already ${l.status.toLowerCase()}.`);
-        await assertPayrollMonthOpen(user.orgId, l.start_date, db);
-        await assertPayrollMonthOpen(user.orgId, l.end_date, db);
+        // Every month the leave touches (a leave over three months changes the middle one too), oldest first:
+        // payroll month locks are always taken in ascending order, so two transactions cannot deadlock on them.
+        for (const m of monthsInRange(l.start_date, l.end_date)) await assertPayrollMonthOpen(user.orgId, `${m}-01`, db);
         // Attendance can appear between the request and the decision: checked again before approving.
         if (body.decision === 'APPROVED' && !l.half_day) await assertNoAttendance(l.employee_id, l.start_date, l.end_date, db);
         await q(`UPDATE leave_requests SET status = $2, decided_by = $3, decided_at = now(), decision_note = $4, updated_at = now() WHERE id = $1`, [params.id, body.decision, user.id, body.note ?? null], db);

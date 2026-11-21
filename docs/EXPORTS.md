@@ -11,10 +11,10 @@ pinned CSVs keep working; without `format` (or with `format=csv`) the CSV is byt
 |---|---|---|---|
 | Hours (pinned: Employee Name, Total Days Worked, Total Hours Worked) | `GET /api/v1/reports/hours.csv?from&to…` | csv | owner, supervisor |
 | Overtime (pinned: Employee Name, Total Overtime Hours) | `GET /api/v1/reports/overtime.csv?from&to…` | csv | owner, supervisor |
-| Monthly totals (15 columns) | `GET /api/v1/reports/monthly.csv?month…` | csv | owner |
+| Monthly totals (17 columns: the original 15, then Employment type, Agency) | `GET /api/v1/reports/monthly.csv?month…` | csv | owner |
 | Daily summary | `GET /api/v1/reports/daily-summary?from&to…` | json (as before) | owner |
-| Attendance (25 columns, streamed) | `GET /api/v1/reports/attendance.csv?from&to…` | csv | owner |
-| Absences (streamed) | `GET /api/v1/reports/absences.csv?from&to…` | csv | owner |
+| Attendance (27 columns, streamed: the original 25, then Employment type, Agency) | `GET /api/v1/reports/attendance.csv?from&to…` | csv | owner |
+| Absences (15 columns, streamed: the original 13, then Employment type, Agency) | `GET /api/v1/reports/absences.csv?from&to…` | csv | owner |
 | Shift roster | `GET /api/v1/reports/shift.csv?date…` | csv | owner |
 | Dashboard summary | `GET /api/v1/analytics/dashboard?…` | json (as before) | owner, supervisor |
 | Salary sheet | `GET /api/v1/payroll/:month/salary.csv` | csv | owner (payroll module) |
@@ -26,7 +26,9 @@ Every file is `Content-Disposition: attachment` with `Cache-Control: no-store`. 
 `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, `application/pdf`.
 
 The rows of the three formats are the same rows: each route builds its table once and hands it to the format.
-`hours` and `overtime` keep their pinned columns in every format (`test/exports.test.ts`).
+`hours` and `overtime` keep their pinned columns in every format (`test/exports.test.ts`). Columns added in later releases
+are only ever appended after the original ones, in every format, so a spreadsheet or import that reads columns by
+position keeps working (`test/export-headers.test.ts` pins the original header sequences).
 
 ## Excel (`lib/export.ts`, exceljs)
 
