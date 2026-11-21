@@ -172,10 +172,32 @@ describe('statutory deductions (configurable; not filed returns)', () => {
     expect(calculatePay(monthly(20000), month({ absent: 30 }), none, ALL, emp()).statutoryTotal).toBe(0);
   });
 
-  it('carries forward what earnings could not cover, statutory included', () => {
+  it('caps statutory deductions at gross in the order PF, ESI, PT, TDS and never carries them forward', () => {
     const daily = { payType: 'DAILY' as const, amount: 500, otMultiplier: 1, hoursPerDay: 8 };
     const p = calculatePay(daily, month({ present: 1 }), none, ALL, emp({ tdsMonthly: 400 }));
-    expect(p).toMatchObject({ gross: 500, pf: 30, esi: 4, professionalTax: 200, tds: 400, net: 0, carryForward: 134 });
+    expect(p).toMatchObject({ gross: 500, pf: 30, esi: 4, professionalTax: 200, tds: 266, statutoryTotal: 500, deductions: 500, net: 0, carryForward: 0 });
+    expect(p.statutory.tds).toMatchObject({ applied: true, due: 400, capped: true });
+    expect(p.statutory.professionalTax).toMatchObject({ due: 200, capped: false });
+  });
+
+  it('probe: ₹100 daily wage, one day present, only PT (₹200) and TDS (₹1,000) on', () => {
+    const daily = { payType: 'DAILY' as const, amount: 100, otMultiplier: 1, hoursPerDay: 8 };
+    const p = calculatePay(daily, month({ present: 1 }), none, { ...STATUTORY_OFF, ptEnabled: true }, emp({ tdsMonthly: 1000 }));
+    expect(p).toMatchObject({ gross: 100, pf: 0, esi: 0, professionalTax: 100, tds: 0, statutoryTotal: 100, net: 0, carryForward: 0 });
+    expect(p.statutory.professionalTax).toMatchObject({ due: 200, capped: true });
+    expect(p.statutory.tds).toMatchObject({ due: 1000, capped: true });
+    // With PF and ESI on too they come first: PF 6, ESI 1 (0.75), then PT 93, TDS 0.
+    const all = calculatePay(daily, month({ present: 1 }), none, ALL, emp({ tdsMonthly: 1000 }));
+    expect(all).toMatchObject({ pf: 6, esi: 1, professionalTax: 93, tds: 0, net: 0, carryForward: 0 });
+  });
+
+  it('takes advances after statutory and carries forward only their shortfall', () => {
+    const daily = { payType: 'DAILY' as const, amount: 500, otMultiplier: 1, hoursPerDay: 8 };
+    const p = calculatePay(daily, month({ present: 1 }), { ...none, advance: 300, deduction: 50 }, ALL, emp({ tdsMonthly: 100 }));
+    // Statutory 30 + 4 + 200 + 100 = 334 fits in 500; the advance and deduction (350) find 166 left.
+    expect(p).toMatchObject({ pf: 30, esi: 4, professionalTax: 200, tds: 100, statutoryTotal: 334, net: 0, carryForward: 184 });
+    const carried = calculatePay(daily, month({ present: 1 }), { ...none, carriedForward: 1000 }, ALL, emp());
+    expect(carried).toMatchObject({ statutoryTotal: 234, net: 0, carryForward: 734 });
   });
 
   it('rounds each deduction to the nearest rupee, half up, without floating-point slips', () => {

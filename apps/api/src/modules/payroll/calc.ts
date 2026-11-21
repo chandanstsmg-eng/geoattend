@@ -12,8 +12,11 @@
  * Earnings (gross) = base earned (after loss of pay) + overtime + bonuses + allowances.
  * Deductions = advances + other deductions + amounts carried forward from last month
  *            + the optional statutory deductions below (each OFF unless the company turns it on).
- * Net = gross − deductions, rounded to whole rupees, never below zero. What could not be recovered
- * is reported as `carryForward`; approval posts it into the next month (payroll.routes.ts).
+ * Statutory deductions are taken first, in the order PF, ESI, PT, TDS, each capped so their running total
+ * never exceeds gross (a capped line is what is actually withheld; statutory is never carried forward).
+ * Advances, other deductions and amounts carried in come after them.
+ * Net = gross − deductions, rounded to whole rupees, never below zero. What the advances and other
+ * deductions could not recover is reported as `carryForward`; approval posts it into the next month (payroll.routes.ts).
  *
  * Statutory deductions (employee share only; configurable deductions, NOT filed returns or challans):
  *  PF   rate% of PF wages. PF wages = the employee's separate monthly basic, prorated like the salary
@@ -160,6 +163,20 @@ export function calculatePay(pay: PaySetup, a: MonthAttendance, adj: Adjustments
   else if (!earned) tdsReason = 'NO_EARNINGS';
   else tds = rupee(emp.tdsMonthly);
 
+  // Statutory first, in the order PF, ESI, PT, TDS, each capped so their running total never exceeds this
+  // month's gross (whole rupees, rounded down when capped): a line shows what is actually withheld, and a
+  // statutory amount is never carried into another month. Advances and other deductions come after.
+  const due = { pf, esi, professionalTax, tds };
+  let room = Math.max(0, Math.floor(r2(gross)));
+  const withhold = (amount: number) => {
+    const taken = Math.min(amount, room);
+    room -= taken;
+    return taken;
+  };
+  pf = withhold(pf);
+  esi = withhold(esi);
+  professionalTax = withhold(professionalTax);
+  tds = withhold(tds);
   const statutoryTotal = pf + esi + professionalTax + tds;
   const deductions = adj.advance + adj.deduction + carriedForwardIn + statutoryTotal;
   const raw = gross - deductions;
@@ -192,10 +209,11 @@ export function calculatePay(pay: PaySetup, a: MonthAttendance, adj: Adjustments
     tds,
     statutoryTotal,
     statutory: {
-      pf: { applied: pfReason === null, reason: pfReason, wages: r2(pfWages), rate: company.pfEmployeeRate, ceiling: company.pfApplyWageCeiling ? company.pfWageCeiling : null },
-      esi: { applied: esiReason === null, reason: esiReason, wages: esiReason === null ? r2(gross) : 0, rate: company.esiEmployeeRate, threshold: company.esiGrossThreshold },
-      professionalTax: { applied: ptReason === null, reason: ptReason },
-      tds: { applied: tdsReason === null, reason: tdsReason },
+      // due: the amount before the cap at gross; capped: less than due was withheld (the rest is not carried forward).
+      pf: { applied: pfReason === null, reason: pfReason, wages: r2(pfWages), rate: company.pfEmployeeRate, ceiling: company.pfApplyWageCeiling ? company.pfWageCeiling : null, due: due.pf, capped: pf < due.pf },
+      esi: { applied: esiReason === null, reason: esiReason, wages: esiReason === null ? r2(gross) : 0, rate: company.esiEmployeeRate, threshold: company.esiGrossThreshold, due: due.esi, capped: esi < due.esi },
+      professionalTax: { applied: ptReason === null, reason: ptReason, due: due.professionalTax, capped: professionalTax < due.professionalTax },
+      tds: { applied: tdsReason === null, reason: tdsReason, due: due.tds, capped: tds < due.tds },
     },
   };
 }

@@ -260,10 +260,13 @@ export function payslipLines(d: any): PayslipLines | null {
   e('ALLOWANCE', 'Allowance', r.earnings.allowance, notes('ALLOWANCE', false));
   const deductions: PayslipLine<DeductionCode>[] = [];
   const x = (code: DeductionCode, label: string, amount: number, note?: string) => { if (amount) deductions.push({ code, label, amount, ...(note ? { note } : {}) }); };
-  x('PF', 'Provident Fund (employee)', r.deductions.pf);
-  x('ESI', 'ESI (employee)', r.deductions.esi);
-  x('PROFESSIONAL_TAX', 'Professional Tax', r.deductions.professionalTax);
-  x('TDS', 'TDS (income tax)', r.deductions.tds);
+  // A statutory line capped at the month's earnings shows what was withheld, noting what was due.
+  const st = d.result.statutory ?? {};
+  const capped = (k: string) => (st[k]?.capped ? `₹${st[k].due} due; capped at this month's earnings` : undefined);
+  x('PF', 'Provident Fund (employee)', r.deductions.pf, capped('pf'));
+  x('ESI', 'ESI (employee)', r.deductions.esi, capped('esi'));
+  x('PROFESSIONAL_TAX', 'Professional Tax', r.deductions.professionalTax, capped('professionalTax'));
+  x('TDS', 'TDS (income tax)', r.deductions.tds, capped('tds'));
   x('ADVANCE', 'Advance recovery', r.deductions.advance, notes('ADVANCE', false));
   x('DEDUCTION', 'Other deduction', r.deductions.other, notes('DEDUCTION', false));
   x('CARRIED_FORWARD', 'Carried forward', r.deductions.carriedForward, notes('DEDUCTION', true));

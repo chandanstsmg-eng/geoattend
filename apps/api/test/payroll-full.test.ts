@@ -279,6 +279,17 @@ describe('payroll register', () => {
     expect(line[15]).toBe(16196);
   });
 
+  it('payslip lines show a capped statutory deduction as the amount withheld, noting what was due', () => {
+    const pay = { payType: 'DAILY' as const, amount: 100, otMultiplier: 1, hoursPerDay: 8 };
+    const att = { daysInMonth: 30, scheduled: 26, present: 1, paidLeave: 0, unpaidLeave: 0, holidays: 0, absent: 0, workedMinutes: 480, overtimeMinutes: 0 };
+    const result = calculatePay(pay, att, { advance: 0, bonus: 0, allowance: 0, deduction: 0 }, { ...STATUTORY_OFF, ptEnabled: true }, { ...EMPLOYEE_STATUTORY_DEFAULT, tdsMonthly: 1000 });
+    const d = { employee: { id: 'e1', fullName: 'X' }, pay, attendance: att, adjustments: [], result };
+    const lines = payslipLines(d)!;
+    expect(lines.deductions).toEqual([{ code: 'PROFESSIONAL_TAX', label: 'Professional Tax', amount: 100, note: "₹200 due; capped at this month's earnings" }]);
+    expect(lines).toMatchObject({ gross: 100, totalDeductions: 100, netPay: 0, carryForwardToNextMonth: 0 });
+    expect(registerRow(d, 'DRAFT').deductions).toMatchObject({ professionalTax: 100, tds: 0, total: 100 });
+  });
+
   it('reads payslips approved before the breakdown existed', () => {
     const legacy = {
       employee: { id: 'e1', fullName: 'Old Slip', employeeCode: 'E1', department: null, designation: null },
