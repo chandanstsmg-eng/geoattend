@@ -331,12 +331,18 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
     params: monthParam,
     handler: async ({ params, user, req }) => {
       assertPayrollEnabled();
-      const run = await runFor(user.orgId, params.month);
-      if (!run) throw notFound('Approved payroll');
-      if (run.status === 'PAID') throw conflict('ALREADY_PAID', 'This month is already marked as paid.');
-      await q(`UPDATE payroll_runs SET status = 'PAID', paid_at = now() WHERE id = $1`, [run.id]);
-      await audit({ actor: user, action: 'payroll.paid', resourceType: 'payroll_run', resourceId: run.id, req });
-      return runFor(user.orgId, params.month);
+      // Under the month lock (as approve and reopen), so a reopen cannot slip in between the check and the update;
+      // only the current run (not superseded) that is APPROVED is marked.
+      return tx(async (db) => {
+        await lockPayrollMonth(user.orgId, params.month, db, 'exclusive');
+        const run = await currentRun(user.orgId, params.month, db);
+        if (!run) throw conflict('NOT_APPROVED', 'This month is not approved (or was reopened). Approve it before marking it paid.');
+        if (run.status === 'PAID') throw conflict('ALREADY_PAID', 'This month is already marked as paid.');
+        const marked = await one(`UPDATE payroll_runs SET status = 'PAID', paid_at = now() WHERE id = $1 AND superseded_at IS NULL AND status = 'APPROVED' RETURNING id`, [run.id], db);
+        if (!marked) throw conflict('NOT_APPROVED', 'This month is not approved (or was reopened). Approve it before marking it paid.');
+        await audit({ actor: user, action: 'payroll.paid', resourceType: 'payroll_run', resourceId: run.id, req }, db);
+        return currentRun(user.orgId, params.month, db);
+      });
     },
   }),
   route({

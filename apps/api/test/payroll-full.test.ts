@@ -518,6 +518,20 @@ describe('approval under the month lock', () => {
     expect(most).toBe(1); // the day-by-day attendance lookups ran on the approval's own connection
     expect((await registerOf(ym(m4))).totals).toEqual(live.totals);
   });
+
+  it('marks only the current approved run as paid: a reopened month answers 409 NOT_APPROVED', async () => {
+    const m5 = monthsAgo(13);
+    const emp = await createEmployee({ workplaceId: base.workplaceId });
+    await put(`/payroll/pay/${emp.id}`, { payType: 'MONTHLY', amount: 5000 }).expect(200);
+    await closeDays(m5);
+    const run = (await post(`/payroll/${ym(m5)}/approve`).expect(200)).body;
+    await post(`/payroll/${ym(m5)}/reopen`, { reason: 'Wrong salary' }).expect(200);
+    expect((await post(`/payroll/${ym(m5)}/paid`).expect(409)).body.error.code).toBe('NOT_APPROVED');
+    expect(await one(`SELECT status, paid_at FROM payroll_runs WHERE id = $1`, [run.id])).toEqual({ status: 'APPROVED', paid_at: null }); // superseded run untouched
+    const again = (await post(`/payroll/${ym(m5)}/approve`).expect(200)).body;
+    expect((await post(`/payroll/${ym(m5)}/paid`).expect(200)).body).toMatchObject({ id: again.id, status: 'PAID' });
+    expect((await post(`/payroll/${ym(m5)}/paid`).expect(409)).body.error.code).toBe('ALREADY_PAID');
+  });
 });
 
 describe('payslips with statutory lines', () => {
