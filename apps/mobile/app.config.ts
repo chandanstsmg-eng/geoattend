@@ -112,7 +112,13 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       [
         'expo-build-properties',
         {
-          android: { usesCleartextTraffic: allowCleartext },
+          android: {
+            usesCleartextTraffic: allowCleartext,
+            // Release builds are shrunk by R8. WorkManager (used by expo-task-manager and expo-notifications) builds its
+            // Room database by class name at start-up; once R8 renamed it the app crashed on launch (seen 22 Nov 2026,
+            // Android 14 emulator: "Failed to create an instance of class androidx.work.impl.WorkDatabase").
+            extraProguardRules: ['-keep class * extends androidx.room.RoomDatabase { *; }', '-keep class androidx.work.impl.WorkDatabase_Impl { *; }'].join('\n'),
+          },
         },
       ],
     ],
