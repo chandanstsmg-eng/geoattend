@@ -134,8 +134,8 @@ mount(authRouter, '/api/v1/auth', 'auth', [
       await q('UPDATE account_tokens SET revoked_at = now() WHERE user_id = $1 AND used_at IS NULL AND revoked_at IS NULL', [u.id]);
       if (needsRehash(u.password_hash)) await q('UPDATE users SET password_hash = $2 WHERE id = $1', [u.id, await hashPassword(body.password)]);
 
-      const accessToken = await signAccessToken(u, body.client === 'mobile' ? body.deviceId : null);
       const refresh = await issueRefreshToken(u.id, body.client, body.deviceId ?? null);
+      const accessToken = await signAccessToken(u, body.client === 'mobile' ? body.deviceId : null, refresh.familyId);
       await audit({ actor: { id: u.id, role: u.role, orgId: u.org_id }, action: 'auth.login', resourceType: 'user', resourceId: u.id, after: { client: body.client }, req });
       if (body.client === 'web') {
         const csrfToken = setWebCookies(res, accessToken, refresh.token);
@@ -245,8 +245,8 @@ mount(authRouter, '/api/v1/auth', 'auth', [
         await audit({ actor: null, orgId: org.id, action: 'organization.signup', resourceType: 'organization', resourceId: org.id, after: { companyName: body.companyName, adminEmail: body.email }, req }, db);
         return user;
       });
-      const accessToken = await signAccessToken(u);
       const refresh = await issueRefreshToken(u.id, 'web', null);
+      const accessToken = await signAccessToken(u, null, refresh.familyId);
       const csrfToken = setWebCookies(res, accessToken, refresh.token);
       res.status(201);
       return { user: publicUser(u), csrfToken };
@@ -269,8 +269,8 @@ mount(authRouter, '/api/v1/auth', 'auth', [
       await audit({ actor: user, action: 'auth.change_password', resourceType: 'user', resourceId: user.id, req });
       // The dashboard signs in with cookies: give this browser a fresh sign-in, so it is not logged out minutes later.
       if (req.cookies?.[REFRESH_COOKIE]) {
-        const accessToken = await signAccessToken({ id: user.id, role: user.role }, null);
         const refresh = await issueRefreshToken(user.id, 'web', null);
+        const accessToken = await signAccessToken({ id: user.id, role: user.role }, null, refresh.familyId);
         return { ok: true, csrfToken: setWebCookies(res, accessToken, refresh.token) };
       }
       return { ok: true };
