@@ -21,7 +21,7 @@ import { getSettings } from '../settings/settings.service.js';
 import { defaultDate } from '../reports/reports.routes.js';
 import { unconfirmedDays } from '../reports/insights.routes.js';
 import { assertPayrollEnabled, assertPayrollMonthOpen, lockPayrollMonth } from './guard.js';
-import { exportFormat, sendReportFile } from '../reports/report-files.js';
+import { exportFormat, exportLimiter, sendReportFile } from '../reports/report-files.js';
 import { salarySheet, sendPayslipPdf, sendRegisterFile } from './payroll-files.js';
 import { buildRegister, carryNote, computeMonth, currentRun, getPayrollSettings, nextMonth, payslipLines, savePayrollSettings } from './payroll.service.js';
 
@@ -209,6 +209,7 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
     path: '/payslips/:id',
     summary: 'One payslip (frozen at approval); format=pdf: the payslip as an A4 PDF',
     access: 'admin',
+    afterAuth: [exportLimiter],
     ownerOnly: true,
     params: idParams,
     scope: 'payslip',
@@ -249,6 +250,7 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
     path: '/:month/register',
     summary: 'Payroll register: one row per paid employee (earnings, deductions, net pay) with totals; format=xlsx|pdf: as a file (a month not yet approved is marked draft)',
     access: 'admin',
+    afterAuth: [exportLimiter],
     ownerOnly: true,
     params: monthParam,
     query: z.object({ format: z.enum(['json', 'xlsx', 'pdf']).default('json') }),
@@ -401,6 +403,7 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
     path: '/:month/salary.csv',
     summary: 'Salary sheet for the month (CSV) — for your accountant (not a bank transfer file)',
     access: 'admin',
+    afterAuth: [exportLimiter],
     ownerOnly: true,
     raw: true,
     params: monthParam,

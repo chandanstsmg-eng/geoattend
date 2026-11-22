@@ -14,7 +14,7 @@ import { idParams, mount, route } from '../../lib/http.js';
 import type { AuthUser } from '../../lib/auth.js';
 import { getSettings } from '../settings/settings.service.js';
 import { audit } from '../../lib/audit.js';
-import { assertInOrg, employeeSite, siteFilter } from '../../lib/tenancy.js';
+import { assertInOrg, employeeSite, siteFilter, teamFilter } from '../../lib/tenancy.js';
 import { notify } from '../notifications/notify.js';
 import { Outbox } from '../notifications/live-hub.js';
 
@@ -243,14 +243,14 @@ mount(broadcastsRouter, '/api/v1/broadcasts', 'broadcasts', [
   route({
     method: 'get',
     path: '/:id/reads',
-    summary: 'Who has and has not read a message',
+    summary: 'Who has and has not read a message (supervisors: the people in their team only)',
     access: 'admin',
     params: idParams,
     scope: 'broadcast',
     handler: async ({ params }) =>
       q(
         `SELECT r.employee_id, r.read_at, u.full_name, ep.employee_code FROM broadcast_recipients r JOIN users u ON u.id = r.employee_id
-         LEFT JOIN employee_profiles ep ON ep.user_id = u.id WHERE r.broadcast_id = $1 ORDER BY r.read_at NULLS FIRST, u.full_name`,
+         LEFT JOIN employee_profiles ep ON ep.user_id = u.id WHERE r.broadcast_id = $1 AND ${teamFilter('r.employee_id')} ORDER BY r.read_at NULLS FIRST, u.full_name`,
         [params.id],
       ),
   }),

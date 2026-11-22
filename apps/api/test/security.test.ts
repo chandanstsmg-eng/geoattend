@@ -141,13 +141,22 @@ describe('phone approval', () => {
     const d = await one(`SELECT id FROM device_registrations WHERE user_id = $1`, [emp.id]);
     await post(`/devices/${d.id}/approve`).expect(200);
     const token = (await phoneLogin(emp.email, phone).expect(200)).body.accessToken;
-    await post(`/devices/${d.id}/revoke`, { note: 'Stolen' }).expect(200);
+    // The phone's approval ends while its sign-in is still alive (the check reads the phone named in the token).
+    await q(`UPDATE device_registrations SET status = 'REVOKED' WHERE id = $1`, [d.id]);
     const start = await request(app).post('/api/v1/tracking/sessions').set(bearer(token)).send({ shiftId: base.shiftId, deviceId: phone });
     expect(start.status).toBe(403);
     expect(start.body.error.code).toBe('DEVICE_NOT_APPROVED');
     const uuid = crypto.randomUUID();
     const intent = await request(app).post('/api/v1/attendance/intents').set(bearer(token)).send({ sessionId: uuid, idempotencyKey: crypto.randomUUID(), contentType: 'image/jpeg', sizeBytes: 100 });
     expect(intent.body.error.code).toBe('DEVICE_NOT_APPROVED');
+
+    // An owner revoking the phone (lost or stolen) also ends its sign-in at once, and it cannot sign in again.
+    await q(`UPDATE device_registrations SET status = 'APPROVED' WHERE id = $1`, [d.id]);
+    const again = (await phoneLogin(emp.email, phone).expect(200)).body.accessToken;
+    await request(app).get('/api/v1/auth/me').set(bearer(again)).expect(200);
+    await post(`/devices/${d.id}/revoke`, { note: 'Stolen' }).expect(200);
+    await request(app).get('/api/v1/auth/me').set(bearer(again)).expect(401);
+    await phoneLogin(emp.email, phone).expect(403);
   });
 
   it('is not fooled by a client naming an approved phone in the request', async () => {
@@ -283,6 +292,47 @@ describe('refresh tokens', () => {
     await request(app).post('/api/v1/auth/logout').send({ refreshToken: token }).expect(200);
     await refresh(token).expect(401);
     expect(await q(`SELECT 1 FROM audit_logs WHERE action = 'auth.logout' AND resource_id = $1`, [emp.id])).toHaveLength(1);
+  });
+
+  it('ends the access token at once on sign-out, a password change or a revoked session, not when it expires', async () => {
+    const emp = await createEmployee({ workplaceId: base.workplaceId });
+    const signIn = async () => (await request(app).post('/api/v1/auth/login').send({ email: emp.email, password: PASSWORD, client: 'mobile' }).expect(200)).body as { accessToken: string; refreshToken: string };
+    const me = (t: string) => request(app).get('/api/v1/auth/me').set(bearer(t));
+
+    // Sign-out: the refresh token and the access token issued with it both stop working.
+    const a = await signIn();
+    await me(a.accessToken).expect(200);
+    await request(app).post('/api/v1/auth/logout').send({ refreshToken: a.refreshToken }).expect(200);
+    expect((await me(a.accessToken).expect(401)).body.error.code).toBe('TOKEN_EXPIRED');
+
+    // A refreshed access token belongs to the same sign-in, and ends with it.
+    const b = await signIn();
+    const rotated = (await request(app).post('/api/v1/auth/refresh').send({ refreshToken: b.refreshToken }).expect(200)).body;
+    await me(rotated.accessToken).expect(200);
+    await q('UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL', [emp.id]);
+    await me(rotated.accessToken).expect(401);
+    await me(b.accessToken).expect(401);
+
+    // Password change: every other sign-in of the person ends, including tokens stolen from another phone.
+    const stolen = await signIn();
+    const mine = await signIn();
+    await request(app).post('/api/v1/auth/change-password').set(bearer(mine.accessToken)).send({ currentPassword: PASSWORD, newPassword: 'NewPassw0rd123' }).expect(200);
+    await me(stolen.accessToken).expect(401);
+    await request(app).post('/api/v1/auth/login').send({ email: emp.email, password: 'NewPassw0rd123', client: 'mobile' }).expect(200);
+    await q('UPDATE users SET password_hash = (SELECT password_hash FROM users WHERE id = $2) WHERE id = $1', [emp.id, base.adminId]);
+  });
+
+  it('ends a dashboard sign-in cookie at once on sign-out', async () => {
+    const res = await request(app).post('/api/v1/auth/login').send({ email: 'admin@test.local', password: PASSWORD, client: 'web' }).expect(200);
+    const set = ([] as string[]).concat(res.headers['set-cookie'] ?? []);
+    const cookie = (name: string) => set.map((c) => c.match(new RegExp(`^${name}=([^;]+)`))?.[1]).find(Boolean);
+    const access = cookie('ga_at');
+    const refresh = cookie('ga_rt');
+    expect(access && refresh).toBeTruthy();
+    await request(app).get('/api/v1/auth/me').set('Cookie', `ga_at=${access}`).expect(200);
+    await request(app).post('/api/v1/auth/logout').set('Cookie', `ga_rt=${refresh}`).send({}).expect(200);
+    // Replays the old access cookie, as someone who copied it would.
+    await request(app).get('/api/v1/auth/me').set('Cookie', `ga_at=${access}`).expect(401);
   });
 
   it('survives two refreshes at the same moment without an error', async () => {

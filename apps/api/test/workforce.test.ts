@@ -420,6 +420,20 @@ describe('attendance totals, CSV exports and scope', () => {
 });
 
 describe('announcements', () => {
+  it('shows a supervisor who read an announcement only for people in their team; the owner sees everyone', async () => {
+    const a = (await owner.agent.post('/api/v1/broadcasts').set('X-CSRF-Token', owner.csrf).send({ title: 'Reads', body: 'Who read this?', workplaceId: siteB }).expect(201)).body;
+    await assignTeam(sup.id, empB1.id);
+    await q('UPDATE employee_profiles SET supervisor_id = NULL WHERE user_id = $1', [empB2.id]);
+    try {
+      const forOwner = (await owner.agent.get(`/api/v1/broadcasts/${a.id}/reads`).expect(200)).body.map((r: any) => r.employee_id);
+      expect(forOwner.sort()).toEqual([empB1.id, empB2.id].sort());
+      const forSup = (await sup.agent.get(`/api/v1/broadcasts/${a.id}/reads`).expect(200)).body.map((r: any) => r.employee_id);
+      expect(forSup).toEqual([empB1.id]);
+    } finally {
+      await bothInSamsTeam();
+    }
+  });
+
   it('lets a supervisor publish to their workplace; only its workers see it', async () => {
     const a = (await sup.agent.post('/api/v1/broadcasts').set('X-CSRF-Token', sup.csrf).send({ title: 'Gate 2 closed', body: 'Use gate 1 today.', workplaceId: siteB }).expect(201)).body;
     await sup.agent.post('/api/v1/broadcasts').set('X-CSRF-Token', sup.csrf).send({ title: 'All', body: 'x' }).expect(409); // company-wide is owners only

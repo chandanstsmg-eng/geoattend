@@ -8,7 +8,9 @@
  * with the filters, the format and the row count — written once the rows are known, before the file completes.
  */
 import type { Request, Response } from 'express';
+import rateLimit from 'express-rate-limit';
 import { DateTime } from 'luxon';
+import { config } from '../../config.js';
 import { z } from 'zod';
 import { one } from '../../db/pool.js';
 import { audit } from '../../lib/audit.js';
@@ -18,6 +20,20 @@ import { employmentTypeLabel } from '../../lib/employment.js';
 import { sendReport, type Column, type ColumnType, type Section } from '../../lib/export.js';
 
 /** `format` of every export route. */
+/**
+ * Per signed-in user, for every report and export: each one reads the company's attendance (and PDF/Excel
+ * files are built in memory), so one account, or a script holding its session, refreshing them in a loop
+ * must not load the server for everyone. Generous for a person clicking, low for a loop.
+ */
+export const exportLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: () => (config.isTest ? 100_000 : 60),
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  keyGenerator: (req) => `export|${(req as any).user?.id ?? ''}`,
+  message: { error: { code: 'RATE_LIMITED', message: 'Too many reports requested. Try again in a minute.' } },
+});
+
 export const exportFormat = z.enum(['csv', 'xlsx', 'pdf']).default('csv');
 /** `format` of a route that answers JSON unless a file is asked for. */
 export const jsonOrFile = z.enum(['json', 'csv', 'xlsx', 'pdf']).default('json');

@@ -44,8 +44,13 @@ export const CSRF_COOKIE = 'ga_csrf';
 const secret = () => new TextEncoder().encode(config.jwtSecret);
 export const sha256 = (v: string) => crypto.createHash('sha256').update(v).digest('hex');
 
-export async function signAccessToken(user: { id: string; role: Role }, deviceId?: string | null) {
-  return new SignJWT({ role: user.role, ...(deviceId ? { did: deviceId } : {}) })
+/**
+ * `sessionId` is the refresh-token family the access token belongs to. Every request checks that the
+ * family still has a live token, so signing out, a password change or a revoked session ends this access
+ * token at once instead of when it expires.
+ */
+export async function signAccessToken(user: { id: string; role: Role }, deviceId?: string | null, sessionId?: string) {
+  return new SignJWT({ role: user.role, ...(deviceId ? { did: deviceId } : {}), ...(sessionId ? { sid: sessionId } : {}) })
     .setProtectedHeader({ alg: 'HS256' })
     .setSubject(user.id)
     .setIssuedAt()
@@ -57,12 +62,13 @@ export async function signAccessToken(user: { id: string; role: Role }, deviceId
 
 export async function issueRefreshToken(userId: string, client: 'web' | 'mobile', deviceId: string | null, familyId?: string) {
   const token = crypto.randomBytes(32).toString('base64url');
+  const family = familyId ?? crypto.randomUUID();
   const row = await one<{ id: string }>(
     `INSERT INTO refresh_tokens (user_id, token_hash, family_id, client, device_id, expires_at)
      VALUES ($1, $2, $3, $4, $5, now() + make_interval(days => $6)) RETURNING id`,
-    [userId, sha256(token), familyId ?? crypto.randomUUID(), client, deviceId, config.refreshTokenTtlDays],
+    [userId, sha256(token), family, client, deviceId, config.refreshTokenTtlDays],
   );
-  return { token, id: row!.id };
+  return { token, id: row!.id, familyId: family };
 }
 
 /** A rotated token presented again this soon is a retry after a lost response, not theft. */
@@ -147,7 +153,7 @@ export async function rotateRefreshToken(token: string, requestId?: string) {
   // no transaction holds this row's lock while waiting for the older one (redelivery locks old, then new).
   if ('used' in outcome && outcome.used) await q('UPDATE refresh_tokens SET successor_box = NULL WHERE replaced_by = $1 AND successor_box IS NOT NULL', [outcome.used]).catch(() => undefined);
   const { row, refreshToken } = outcome;
-  const accessToken = await signAccessToken({ id: row.user_id, role: row.role }, row.device_id);
+  const accessToken = await signAccessToken({ id: row.user_id, role: row.role }, row.device_id, row.family_id);
   return { userId: row.user_id as string, role: row.role as Role, client: row.client as 'web' | 'mobile', accessToken, refreshToken };
 }
 
@@ -192,22 +198,28 @@ async function resolveUser(req: Request): Promise<AuthUser | null> {
   if (!token) return null;
   let sub: string;
   let deviceId: string | null = null;
+  let sessionId: string | null = null;
   try {
-    const { payload } = await jwtVerify(token, secret(), { issuer: 'geoattend', audience: 'geoattend' });
+    const { payload } = await jwtVerify(token, secret(), { issuer: 'geoattend', audience: 'geoattend', algorithms: ['HS256'], requiredClaims: ['exp', 'sub'] });
     sub = payload.sub as string;
     deviceId = typeof payload.did === 'string' ? payload.did : null;
+    sessionId = typeof payload.sid === 'string' ? payload.sid : null;
   } catch {
     throw new HttpError(401, 'TOKEN_EXPIRED', 'Access token expired or invalid');
   }
-  // Re-read the user so deactivation and role changes take effect immediately.
+  // Re-read the user so deactivation and role changes take effect immediately, and check the sign-in
+  // the token came from is still alive (signed out, password changed or session revoked: refused now).
   const u = await one(
-    `SELECT u.id, u.role, u.email, u.full_name, u.is_active, u.is_demo, u.org_id, u.must_change_password, ap.access, ap.site_ids, ${STANDING_COLUMNS}
+    `SELECT u.id, u.role, u.email, u.full_name, u.is_active, u.is_demo, u.org_id, u.must_change_password, ap.access, ap.site_ids, ${STANDING_COLUMNS},
+            ($2::uuid IS NULL OR EXISTS (SELECT 1 FROM refresh_tokens rt WHERE rt.family_id = $2::uuid AND rt.user_id = u.id AND rt.revoked_at IS NULL AND rt.expires_at > now())) AS session_alive
      FROM users u JOIN organizations o ON o.id = u.org_id LEFT JOIN administrator_profiles ap ON ap.user_id = u.id WHERE u.id = $1`,
-    [sub],
+    [sub, sessionId],
   );
   if (!u || !u.is_active) throw unauthorized('Account is inactive');
   const access = u.role === 'ADMIN' ? (u.access ?? 'OWNER') : undefined;
   const company = await standingFromRow(u);
+  // A suspended company's sessions are ended too; it is refused below with the reason (suspended), not "sign in again".
+  if (!u.session_alive && company.status !== 'SUSPENDED') throw new HttpError(401, 'TOKEN_EXPIRED', 'This sign-in has ended. Please sign in again.');
   return { id: u.id, role: u.role, email: u.email, fullName: u.full_name, isDemo: u.is_demo, orgId: u.org_id, access, sites: access === 'SUPERVISOR' ? (u.site_ids ?? []) : null, via, deviceId, mustChangePassword: u.must_change_password, company };
 }
 

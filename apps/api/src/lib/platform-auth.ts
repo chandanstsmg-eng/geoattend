@@ -206,7 +206,7 @@ export function requirePlatform() {
       let sub: string;
       let sid: string;
       try {
-        const { payload } = await jwtVerify(token, key(), { issuer: 'geoattend', audience: AUDIENCE });
+        const { payload } = await jwtVerify(token, key(), { issuer: 'geoattend', audience: AUDIENCE, algorithms: ['HS256'], requiredClaims: ['exp', 'sub'] });
         if (payload.typ !== 'platform' || typeof payload.sid !== 'string') throw new Error('not a platform token');
         sub = payload.sub as string;
         sid = payload.sid;

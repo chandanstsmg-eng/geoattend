@@ -568,13 +568,15 @@ describe('a phone that is no longer approved', () => {
     const s = (await request(app).post('/api/v1/tracking/sessions').set(bearer).send({ shiftId: base.shiftId }).expect(201)).body;
     const sessionId = s.session?.id ?? s.id;
     await as(owner).post(`/devices/${d.id}/revoke`, { note: 'Handed to someone else' }).expect(200);
+    // Revoking the phone ends its sign-in at once (the access token too), and it cannot sign in again.
     const fix = { clientEventId: crypto.randomUUID(), latitude: 12.9716, longitude: 77.5946, accuracyM: 5, clientTime: new Date().toISOString() };
     const loc = await request(app).post('/api/v1/tracking/locations').set(bearer).send({ sessionId, readings: [fix] });
-    expect([loc.status, loc.body.error?.code]).toEqual([403, 'DEVICE_NOT_APPROVED']);
+    expect([loc.status, loc.body.error?.code]).toEqual([401, 'TOKEN_EXPIRED']);
     const perm = await request(app).post(`/api/v1/tracking/sessions/${sessionId}/permissions`).set(bearer).send({ foreground: 'granted', background: 'granted', locationServicesEnabled: true });
-    expect(perm.status).toBe(403);
+    expect(perm.status).toBe(401);
     const end = await request(app).post(`/api/v1/tracking/sessions/${sessionId}/end`).set(bearer).send({});
-    expect(end.status).toBe(403);
+    expect(end.status).toBe(401);
+    await login().expect(403);
     expect(await one('SELECT count(*)::int AS n FROM location_updates WHERE session_id = $1', [sessionId])).toEqual({ n: 0 });
   });
 });

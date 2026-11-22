@@ -15,7 +15,7 @@ import { HttpError, badRequest } from '../../lib/errors.js';
 import type { AuthUser } from '../../lib/auth.js';
 import { computeHours, hoursText, loadPendingHours, loadWorkRecords, withPendingHours } from './hours.js';
 import { employmentFilter, employmentMatch, employmentParams, employmentQuery, employmentTypeLabel, type EmploymentFilter } from '../../lib/employment.js';
-import { exportFormat, jsonOrFile, sendReportFile } from './report-files.js';
+import { exportFormat, exportLimiter, jsonOrFile, sendReportFile } from './report-files.js';
 
 /** Default "today": the business date of the workplace, or of the company (lib/dates.ts). */
 export const defaultDate = (orgId: string, workplaceId?: string | null) => orgToday(orgId, workplaceId ?? null);
@@ -456,6 +456,7 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
     path: '/hours',
     summary: 'Days worked, total hours and overtime per employee for a date range (preview of the CSV exports)',
     access: 'admin',
+    afterAuth: [exportLimiter],
     query: hoursQuery,
     handler: async ({ query, user }) => {
       const { rows, policy } = await hoursFor(user, query);
@@ -467,6 +468,7 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
     path: '/hours.csv',
     summary: 'Attendance summary CSV: Employee Name, Total Days Worked, Total Hours Worked',
     access: 'admin',
+    afterAuth: [exportLimiter],
     raw: true,
     query: hoursQuery,
     handler: async ({ query, res, user, req }) => {
@@ -481,6 +483,7 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
     path: '/overtime.csv',
     summary: 'Overtime CSV: Employee Name, Total Overtime Hours (overtime is part of total hours, not extra)',
     access: 'admin',
+    afterAuth: [exportLimiter],
     raw: true,
     query: hoursQuery,
     handler: async ({ query, res, user, req }) => {
@@ -569,6 +572,7 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
     path: '/monthly',
     summary: 'Per-employee month totals: present, late, leave, holidays, absent, hours, overtime',
     access: 'admin',
+    afterAuth: [exportLimiter],
     ownerOnly: true,
     query: z.object({ month: z.string().regex(/^\d{4}-\d{2}$/, 'Expected YYYY-MM'), workplaceId: z.guid().optional(), supervisorId: z.guid().optional(), employeeId: z.guid().optional(), ...employmentQuery, includeSimulated: z.enum(['true', 'false']).default('true'), limit: z.coerce.number().int().min(1).max(500).optional(), offset: z.coerce.number().int().min(0).default(0) }),
     handler: async ({ query, user }) => {
@@ -581,6 +585,7 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
     path: '/monthly.csv',
     summary: 'Monthly totals per employee (CSV)',
     access: 'admin',
+    afterAuth: [exportLimiter],
     ownerOnly: true,
     raw: true,
     query: z.object({ month: z.string().regex(/^\d{4}-\d{2}$/, 'Expected YYYY-MM'), workplaceId: z.guid().optional(), supervisorId: z.guid().optional(), employeeId: z.guid().optional(), ...employmentQuery, includeSimulated: z.enum(['true', 'false']).default('false'), format: exportFormat }),
@@ -631,6 +636,7 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
     path: '/attendance.csv',
     summary: 'Attendance export (CSV)',
     access: 'admin',
+    afterAuth: [exportLimiter],
     ownerOnly: true,
     raw: true,
     query: rangeQuery,
@@ -679,6 +685,7 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
     path: '/absences.csv',
     summary: 'Absence intervals export (CSV)',
     access: 'admin',
+    afterAuth: [exportLimiter],
     ownerOnly: true,
     raw: true,
     query: rangeQuery,
@@ -735,6 +742,7 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
     path: '/shift.csv',
     summary: 'Shift roster for a date, including absentees (CSV)',
     access: 'admin',
+    afterAuth: [exportLimiter],
     ownerOnly: true,
     raw: true,
     query: z.object({ date: isoDate, workplaceId: z.guid().optional(), includeSimulated: z.enum(['true', 'false']).default('false'), ...employmentQuery, format: exportFormat }),
