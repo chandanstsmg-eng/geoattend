@@ -172,7 +172,7 @@ mount(leaveRouter, '/api/v1/leave', 'leave', [
     access: 'admin',
     query: z.object({
       status: z.enum([...LEAVE_STATUSES, 'ALL']).default('ALL'),
-      employeeId: z.uuid().optional(),
+      employeeId: z.guid().optional(),
       from: isoDate.optional(),
       to: isoDate.optional(),
       limit: z.coerce.number().int().min(1).max(500).default(200),
@@ -191,7 +191,7 @@ mount(leaveRouter, '/api/v1/leave', 'leave', [
     path: '/',
     summary: 'Record leave for an employee (approved immediately)',
     access: 'admin',
-    body: leaveBody.extend({ employeeId: z.uuid() }),
+    body: leaveBody.extend({ employeeId: z.guid() }),
     handler: async ({ user, body, req, res }) => {
       const outbox = new Outbox();
       const id = await tx(async (db) => {

@@ -11,7 +11,7 @@ import { assertInOrg, siteFilter } from '../../lib/tenancy.js';
 
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Expected HH:MM');
 const shiftBody = z.object({
-  workplaceId: z.uuid(),
+  workplaceId: z.guid(),
   name: z.string().trim().min(1).max(120),
   startTime: time,
   endTime: time,
@@ -68,7 +68,7 @@ mount(shiftsRouter, '/api/v1/shifts', 'shifts', [
     path: '/',
     summary: 'List shifts',
     access: 'admin',
-    query: z.object({ workplaceId: z.uuid().optional() }),
+    query: z.object({ workplaceId: z.guid().optional() }),
     handler: async ({ query, user }) =>
       q(`${SELECT} WHERE w.org_id = $2 AND ($1::uuid IS NULL OR s.workplace_id = $1) AND ${siteFilter('s.workplace_id', '$3')} ORDER BY w.name, s.start_time`, [query.workplaceId ?? null, user.orgId, user.sites]),
   }),

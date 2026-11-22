@@ -20,7 +20,7 @@ mount(attendanceRouter, '/api/v1/attendance', 'attendance', [
     summary: 'Reserve a private photo upload (only when attendance is ready)',
     access: 'employee',
     body: z.object({
-      sessionId: z.uuid(),
+      sessionId: z.guid(),
       idempotencyKey: z.string().min(16).max(100),
       contentType: z.enum(['image/jpeg', 'image/png']),
       sizeBytes: z.number().int().positive(),
@@ -38,8 +38,8 @@ mount(attendanceRouter, '/api/v1/attendance', 'attendance', [
     summary: 'Submit attendance (server re-verifies eligibility; idempotent by idempotencyKey)',
     access: 'employee',
     body: z.object({
-      sessionId: z.uuid(),
-      photoId: z.uuid(),
+      sessionId: z.guid(),
+      photoId: z.guid(),
       idempotencyKey: z.string().min(16).max(100),
       evidence: readingSchema,
       device: z.record(z.string(), z.union([z.string().max(200), z.number(), z.boolean(), z.null()])).optional(),
@@ -63,9 +63,9 @@ mount(attendanceRouter, '/api/v1/attendance', 'attendance', [
     query: z.object({
       from: isoDate.optional(),
       to: isoDate.optional(),
-      workplaceId: z.uuid().optional(),
-      employeeId: z.uuid().optional(),
-      shiftId: z.uuid().optional(),
+      workplaceId: z.guid().optional(),
+      employeeId: z.guid().optional(),
+      shiftId: z.guid().optional(),
       status: z.enum(['VERIFIED', 'MANUAL_APPROVED', 'CORRECTED', 'DISPUTED', 'VOIDED', 'PENDING_VERIFICATION']).optional(),
       late: z.enum(['true', 'false']).optional(),
       /** In-house or contract staff; `agency`: contract staff of one agency (any case), as in the reports. */
@@ -118,7 +118,7 @@ mount(attendanceRouter, '/api/v1/attendance', 'attendance', [
     path: '/reviews',
     summary: 'Review requests, disputes, technical issues and corrections',
     access: 'admin',
-    query: z.object({ status: z.enum(['OPEN', 'APPROVED', 'REJECTED', 'CANCELLED', 'APPLIED', 'ACKNOWLEDGED']).optional(), kind: z.enum(['MANUAL_REVIEW', 'TECHNICAL_ISSUE', 'DISPUTE', 'ADMIN_CORRECTION']).optional(), attendanceId: z.uuid().optional() }),
+    query: z.object({ status: z.enum(['OPEN', 'APPROVED', 'REJECTED', 'CANCELLED', 'APPLIED', 'ACKNOWLEDGED']).optional(), kind: z.enum(['MANUAL_REVIEW', 'TECHNICAL_ISSUE', 'DISPUTE', 'ADMIN_CORRECTION']).optional(), attendanceId: z.guid().optional() }),
     handler: async ({ query, user }) =>
       q(
         `SELECT r.*, u.full_name, rq.full_name AS requested_by_name, rb.full_name AS resolved_by_name FROM review_requests r JOIN users u ON u.id = r.employee_id JOIN users rq ON rq.id = r.requested_by LEFT JOIN users rb ON rb.id = r.resolved_by
@@ -142,7 +142,7 @@ mount(attendanceRouter, '/api/v1/attendance', 'attendance', [
     path: '/manual',
     summary: 'Create an attendance record without device evidence (audited, MANUAL_APPROVED)',
     access: 'admin',
-    body: z.object({ employeeId: z.uuid(), shiftId: z.uuid(), shiftDate: isoDate, recordedAt: z.iso.datetime({ offset: true }), workedMinutes: z.number().int().min(0).max(1440), reason: z.string().trim().min(5).max(1000), extraDay: z.boolean().optional() }),
+    body: z.object({ employeeId: z.guid(), shiftId: z.guid(), shiftDate: isoDate, recordedAt: z.iso.datetime({ offset: true }), workedMinutes: z.number().int().min(0).max(1440), reason: z.string().trim().min(5).max(1000), extraDay: z.boolean().optional() }),
     handler: async ({ user, body, req, res }) => {
       await assertInOrg('employee', body.employeeId, user.orgId, user.sites);
       await assertInOrg('shift', body.shiftId, user.orgId, user.sites);
@@ -174,7 +174,7 @@ mount(attendanceRouter, '/api/v1/attendance', 'attendance', [
     path: '/photo-thumbnails',
     summary: 'Short-lived signed URLs for the photos of up to 50 attendance records on screen (one audit entry)',
     access: 'admin',
-    body: z.object({ ids: z.array(z.uuid()).min(1).max(50) }),
+    body: z.object({ ids: z.array(z.guid()).min(1).max(50) }),
     handler: async ({ body, user, req }) => {
       // Only records this administrator may see: same company and, for supervisors, their sites.
       const rows = await q(

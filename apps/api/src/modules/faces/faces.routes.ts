@@ -74,7 +74,7 @@ mount(facesRouter, '/api/v1/faces', 'faces', [
     summary: 'Submit the five enrollment photos; they become my primary face',
     access: 'employee',
     body: z.object({
-      photos: z.array(z.object({ pose: z.enum(POSES), photoId: z.uuid() })).length(POSES.length),
+      photos: z.array(z.object({ pose: z.enum(POSES), photoId: z.guid() })).length(POSES.length),
       deviceId: z.string().min(8).max(128).optional(),
     }),
     handler: async ({ user, body, req }) => {

@@ -404,10 +404,10 @@ async function narrowedRange(sql: string, params: unknown[], from: string, to: s
 const rangeQuery = z.object({
   from: isoDate,
   to: isoDate,
-  workplaceId: z.uuid().optional(),
-  employeeId: z.uuid().optional(),
+  workplaceId: z.guid().optional(),
+  employeeId: z.guid().optional(),
   /** The workplaces of this supervisor, as everywhere else. */
-  supervisorId: z.uuid().optional(),
+  supervisorId: z.guid().optional(),
   includeSimulated: z.enum(['true', 'false']).default('false'),
   /** In-house or contract staff; `agency`: contract staff of one agency (any case). */
   ...employmentQuery,
@@ -418,9 +418,9 @@ const rangeQuery = z.object({
 const hoursQuery = z.object({
   from: isoDate,
   to: isoDate,
-  workplaceId: z.uuid().optional(),
-  employeeId: z.uuid().optional(),
-  supervisorId: z.uuid().optional(),
+  workplaceId: z.guid().optional(),
+  employeeId: z.guid().optional(),
+  supervisorId: z.guid().optional(),
   includeSimulated: z.enum(['true', 'false']).default('false'),
   ...employmentQuery,
   /** Optional: a page of the list. Totals are always worked out over the whole period first. */
@@ -496,7 +496,7 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
     path: '/overview',
     summary: 'Overview cards and roster for a date',
     access: 'admin',
-    query: z.object({ date: isoDate.optional(), workplaceId: z.uuid().optional(), ...employmentQuery }),
+    query: z.object({ date: isoDate.optional(), workplaceId: z.guid().optional(), ...employmentQuery }),
     handler: async ({ query, user }) => {
       const org = user.orgId;
       const date = query.date ?? (await defaultDate(org, query.workplaceId));
@@ -570,7 +570,7 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
     summary: 'Per-employee month totals: present, late, leave, holidays, absent, hours, overtime',
     access: 'admin',
     ownerOnly: true,
-    query: z.object({ month: z.string().regex(/^\d{4}-\d{2}$/, 'Expected YYYY-MM'), workplaceId: z.uuid().optional(), supervisorId: z.uuid().optional(), employeeId: z.uuid().optional(), ...employmentQuery, includeSimulated: z.enum(['true', 'false']).default('true'), limit: z.coerce.number().int().min(1).max(500).optional(), offset: z.coerce.number().int().min(0).default(0) }),
+    query: z.object({ month: z.string().regex(/^\d{4}-\d{2}$/, 'Expected YYYY-MM'), workplaceId: z.guid().optional(), supervisorId: z.guid().optional(), employeeId: z.guid().optional(), ...employmentQuery, includeSimulated: z.enum(['true', 'false']).default('true'), limit: z.coerce.number().int().min(1).max(500).optional(), offset: z.coerce.number().int().min(0).default(0) }),
     handler: async ({ query, user }) => {
       const s = await monthlySummary(user.orgId, query.month, query.workplaceId ?? null, query.includeSimulated === 'true', query);
       return { ...s, total: s.rows.length, rows: pageOf(s.rows, query) };
@@ -583,7 +583,7 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
     access: 'admin',
     ownerOnly: true,
     raw: true,
-    query: z.object({ month: z.string().regex(/^\d{4}-\d{2}$/, 'Expected YYYY-MM'), workplaceId: z.uuid().optional(), supervisorId: z.uuid().optional(), employeeId: z.uuid().optional(), ...employmentQuery, includeSimulated: z.enum(['true', 'false']).default('false'), format: exportFormat }),
+    query: z.object({ month: z.string().regex(/^\d{4}-\d{2}$/, 'Expected YYYY-MM'), workplaceId: z.guid().optional(), supervisorId: z.guid().optional(), employeeId: z.guid().optional(), ...employmentQuery, includeSimulated: z.enum(['true', 'false']).default('false'), format: exportFormat }),
     handler: async ({ query, res, user, req }) => {
       const s = await monthlySummary(user.orgId, query.month, query.workplaceId ?? null, query.includeSimulated === 'true', query);
       const head = ['Month', 'Employee ID', 'Employee', 'Workplace', 'Shifts scheduled', 'Present', 'Late', 'Leave (days)', 'Holidays', 'Absent', 'Hours worked', 'Overtime (hours)', 'Left early', 'Pending days (not counted)', 'Pending hours (not counted)', 'Employment type', 'Agency'];
@@ -737,7 +737,7 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
     access: 'admin',
     ownerOnly: true,
     raw: true,
-    query: z.object({ date: isoDate, workplaceId: z.uuid().optional(), includeSimulated: z.enum(['true', 'false']).default('false'), ...employmentQuery, format: exportFormat }),
+    query: z.object({ date: isoDate, workplaceId: z.guid().optional(), includeSimulated: z.enum(['true', 'false']).default('false'), ...employmentQuery, format: exportFormat }),
     handler: async ({ query, res, user, req }) => {
       const rows = await withLeaveAndNoShow(user.orgId, query.date, await roster(user.orgId, query.date, query.workplaceId ?? null, query.includeSimulated === 'true', null, query));
       const head = ['Date', 'Workplace', 'Shift', 'Start', 'End', 'Time zone', 'Employee ID', 'Employee', 'Attendance', 'Recorded at (UTC)', 'Late', 'Late by (min)', 'Session state', 'Away (min)', 'Prolonged absences', 'Worked (min)', 'Overtime (min)', 'Left early', 'Recorded at (local)', 'Pending worked (min, not counted)'];

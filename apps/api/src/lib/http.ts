@@ -103,8 +103,8 @@ export function mount(router: Router, basePath: string, tag: string, defs: Route
 }
 
 // ── shared schema helpers ──
-export const uuid = z.uuid();
-export const idParams = z.object({ id: z.uuid() });
+export const uuid = z.guid();
+export const idParams = z.object({ id: z.guid() });
 export const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected YYYY-MM-DD');
 export const paging = {
   limit: z.coerce.number().int().min(1).max(500).default(50),

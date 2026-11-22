@@ -710,7 +710,7 @@ mount(platformRouter, '/api/v1/platform', 'platform', [
     path: '/companies/:id/owners/:userId/invitation',
     summary: 'Send an owner who has not signed in yet a new invitation link (the previous one stops working)',
     access: 'platform',
-    params: z.object({ id: z.uuid(), userId: z.uuid() }),
+    params: z.object({ id: z.guid(), userId: z.guid() }),
     handler: async ({ params, platform, req }) => {
       const u = await one(
         `SELECT u.id, u.is_active, u.last_login_at FROM users u JOIN administrator_profiles ap ON ap.user_id = u.id WHERE u.id = $1 AND u.org_id = $2 AND u.role = 'ADMIN' AND ap.access = 'OWNER'`,
@@ -731,7 +731,7 @@ mount(platformRouter, '/api/v1/platform', 'platform', [
     summary: 'E-mail an owner a one-time link to choose a new password (the platform never sees or sets the password)',
     access: 'platform',
     pre: [limiter(30)],
-    params: z.object({ id: z.uuid(), userId: z.uuid() }),
+    params: z.object({ id: z.guid(), userId: z.guid() }),
     handler: async ({ params, platform, req }) => {
       const u = await one(
         `SELECT u.id, u.email, u.full_name, u.is_active, u.last_login_at, o.status AS org_status FROM users u JOIN administrator_profiles ap ON ap.user_id = u.id JOIN organizations o ON o.id = u.org_id
@@ -851,7 +851,7 @@ mount(platformRouter, '/api/v1/platform', 'platform', [
     path: '/audit',
     summary: 'The platform audit log (newest first)',
     access: 'platform',
-    query: z.object({ orgId: z.uuid().optional(), limit: z.coerce.number().int().min(1).max(500).default(100), offset: z.coerce.number().int().min(0).default(0) }),
+    query: z.object({ orgId: z.guid().optional(), limit: z.coerce.number().int().min(1).max(500).default(100), offset: z.coerce.number().int().min(0).default(0) }),
     handler: async ({ query }) =>
       q(
         `SELECT l.id, l.action, l.org_id, o.name AS org_name, l.target_type, l.target_id, l.before_data, l.after_data, l.reason, l.ip, l.created_at, a.email AS admin_email, a.full_name AS admin_name

@@ -93,8 +93,8 @@ mount(overtimeRouter, '/api/v1/overtime', 'overtime', [
       from: isoDate.optional(),
       to: isoDate.optional(),
       status: z.enum(['RUNNING', 'PENDING', 'APPROVED', 'REJECTED']).optional(),
-      workplaceId: z.uuid().optional(),
-      employeeId: z.uuid().optional(),
+      workplaceId: z.guid().optional(),
+      employeeId: z.guid().optional(),
       includeSimulated: z.enum(['true', 'false']).default('true'),
     }),
     handler: async ({ query, user }) =>
@@ -114,7 +114,7 @@ mount(overtimeRouter, '/api/v1/overtime', 'overtime', [
     path: '/summary',
     summary: "Overtime totals for a date (default today), waiting approvals, and the month's approved hours",
     access: 'admin',
-    query: z.object({ date: isoDate.optional(), workplaceId: z.uuid().optional() }),
+    query: z.object({ date: isoDate.optional(), workplaceId: z.guid().optional() }),
     handler: async ({ query, user }) => {
       const date = query.date ?? (await defaultDate(user.orgId, query.workplaceId));
       const params = [user.orgId, user.sites, date, query.workplaceId ?? null];
@@ -202,7 +202,7 @@ mount(overtimeRouter, '/api/v1/overtime', 'overtime', [
     path: '/decisions',
     summary: 'Approve several finished overtime entries in full',
     access: 'admin',
-    body: z.object({ ids: z.array(z.uuid()).min(1).max(200) }),
+    body: z.object({ ids: z.array(z.guid()).min(1).max(200) }),
     handler: async ({ body, user, req }) => {
       const outbox = new Outbox();
       const rows = await tx(async (db) => {

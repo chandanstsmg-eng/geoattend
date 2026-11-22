@@ -39,7 +39,7 @@ mount(holidaysRouter, '/api/v1/holidays', 'holidays', [
     path: '/',
     summary: 'Holidays in a date range (default: this year)',
     access: 'admin',
-    query: z.object({ from: isoDate.optional(), to: isoDate.optional(), workplaceId: z.uuid().optional() }),
+    query: z.object({ from: isoDate.optional(), to: isoDate.optional(), workplaceId: z.guid().optional() }),
     handler: async ({ query, user }) => {
       const year = (await orgToday(user.orgId)).slice(0, 4);
       return q(
@@ -57,7 +57,7 @@ mount(holidaysRouter, '/api/v1/holidays', 'holidays', [
     summary: 'Add a holiday (for one workplace, or all when workplaceId is omitted)',
     access: 'admin',
     ownerOnly: true,
-    body: z.object({ date: isoDate, name: z.string().trim().min(1).max(120), workplaceId: z.uuid().nullable().optional() }),
+    body: z.object({ date: isoDate, name: z.string().trim().min(1).max(120), workplaceId: z.guid().nullable().optional() }),
     handler: async ({ body, user, req, res }) => {
       if (body.workplaceId) await assertInOrg('workplace', body.workplaceId, user.orgId);
       const row = await one(
