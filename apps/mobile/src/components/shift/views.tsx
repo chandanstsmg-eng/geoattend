@@ -152,7 +152,7 @@ export function OnBreakView({ status }: { status: SessionStatus }) {
   const over = now > Date.parse(b.endsAt);
   return (
     <>
-      <Hero status={status} tone={over ? 'warning' : 'info'} title={over ? 'Break time is over' : `${b.label} break`}>
+      <Hero status={status} tone={over ? 'warning' : 'info'} title={over ? 'Break time is over' : b.label}>
         <BigNumber value={`${took} min`} caption={over ? `limit ${b.maxMinutes} min · manager told` : `of ${b.maxMinutes} min · ends ${fmtTime(b.endsAt)}`} />
       </Hero>
       <Card>

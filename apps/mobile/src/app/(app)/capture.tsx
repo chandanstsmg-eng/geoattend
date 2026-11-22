@@ -271,7 +271,8 @@ export default function CaptureScreen() {
   if (phase === 'camera' || phase === 'processing') {
     return (
       <View style={st.dark}>
-        <CameraView ref={cam} style={StyleSheet.absoluteFill} facing={facing} mode="picture" onCameraReady={() => setReady(true)} animateShutter />
+        {/* Keyed by side: switching cameras opens a new one, which reports "ready" again (the switch clears `ready`). */}
+        <CameraView key={facing} ref={cam} style={StyleSheet.absoluteFill} facing={facing} mode="picture" onCameraReady={() => setReady(true)} animateShutter />
         <SafeAreaView style={st.overlay} edges={['top', 'bottom']}>
           <View style={st.topBar}>
             <Pressable onPress={() => router.back()} style={st.iconBtn} accessibilityRole="button" accessibilityLabel="Close camera">

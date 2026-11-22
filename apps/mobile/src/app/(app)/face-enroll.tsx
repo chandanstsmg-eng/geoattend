@@ -64,7 +64,9 @@ export default function FaceEnrollScreen() {
       setShots((s) => ({ ...s, [key]: { ...out, photoId: null } }));
       // Move on to the next pose not yet taken, or back to the overview.
       const nextIdx = POSES.findIndex((p, i) => i > step && !shots[p.key]);
-      setReady(false);
+      // The camera stays open for the next pose and reports "ready" only once, when it opens. Resetting `ready`
+      // here left the shutter disabled after the first photo (seen on Android 14, 22 Nov 2026). `open()` resets it
+      // when the camera is opened again from the overview.
       setStep(nextIdx >= 0 ? nextIdx : null);
     } catch (e) {
       setProblem(errorMessage(e));
