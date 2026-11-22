@@ -63,7 +63,7 @@ mount(teamRouter, '/api/v1/team', 'team', [
       email: z.email().max(200),
       phone: z.string().trim().max(40).optional(),
       access: z.enum(['OWNER', 'SUPERVISOR']),
-      siteIds: z.array(z.uuid()).max(200).default([]),
+      siteIds: z.array(z.guid()).max(200).default([]),
       delivery: z.enum(['temporary-password', 'invitation']).default('temporary-password'),
     }),
     handler: async ({ body, user, req, res }) => {
@@ -115,7 +115,7 @@ mount(teamRouter, '/api/v1/team', 'team', [
     ownerOnly: true,
     params: idParams,
     scope: 'admin',
-    body: z.object({ access: z.enum(['OWNER', 'SUPERVISOR']).optional(), siteIds: z.array(z.uuid()).max(200).optional(), awayUntil: isoDate.nullable().optional() }),
+    body: z.object({ access: z.enum(['OWNER', 'SUPERVISOR']).optional(), siteIds: z.array(z.guid()).max(200).optional(), awayUntil: isoDate.nullable().optional() }),
     handler: async ({ params, body, user, req }) => {
       const before = await one(`${SELECT} WHERE u.id = $1`, [params.id]);
       const access = body.access ?? before.access;

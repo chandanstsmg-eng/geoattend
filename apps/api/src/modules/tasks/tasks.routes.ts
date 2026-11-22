@@ -68,7 +68,7 @@ mount(tasksRouter, '/api/v1/tasks', 'tasks', [
     params: idParams,
     body: z.object({
       note: z.string().trim().max(1000).optional(),
-      photoId: z.uuid().optional(),
+      photoId: z.guid().optional(),
       location: z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180), accuracyM: z.number().positive().max(5000) }).optional(),
     }),
     handler: async ({ user, params, body }) => {
@@ -111,7 +111,7 @@ mount(tasksRouter, '/api/v1/tasks', 'tasks', [
     path: '/',
     summary: 'Tasks (filter by status, employee, due date)',
     access: 'admin',
-    query: z.object({ status: z.enum(['OPEN', 'SUBMITTED', 'APPROVED', 'REOPENED', 'CANCELLED', 'ALL']).default('ALL'), assigneeId: z.uuid().optional(), limit: z.coerce.number().int().min(1).max(500).default(200) }),
+    query: z.object({ status: z.enum(['OPEN', 'SUBMITTED', 'APPROVED', 'REOPENED', 'CANCELLED', 'ALL']).default('ALL'), assigneeId: z.guid().optional(), limit: z.coerce.number().int().min(1).max(500).default(200) }),
     handler: async ({ query, user }) =>
       q(
         `${SELECT} WHERE t.org_id = $1 AND ${siteFilter(`COALESCE(t.workplace_id, ${employeeSite('t.assignee_id')})`, '$2', 't.assignee_id')}
@@ -126,7 +126,7 @@ mount(tasksRouter, '/api/v1/tasks', 'tasks', [
     summary: 'Assign a task to one or more employees',
     access: 'admin',
     body: z.object({
-      assigneeIds: z.array(z.uuid()).min(1).max(200),
+      assigneeIds: z.array(z.guid()).min(1).max(200),
       title: z.string().trim().min(1).max(200),
       details: z.string().trim().max(2000).optional(),
       dueDate: isoDate.optional(),

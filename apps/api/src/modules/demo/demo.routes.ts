@@ -145,7 +145,7 @@ mount(demoRouter, '/api/v1/demo', 'demo', [
     summary: 'Start the demo employee’s shift (permissions reported as granted)',
     access: 'admin',
     ownerOnly: true,
-    params: z.object({ id: z.uuid() }),
+    params: z.object({ id: z.guid() }),
     scope: 'employee',
     handler: async ({ params }) => {
       await demoEmployee(params.id);
@@ -162,7 +162,7 @@ mount(demoRouter, '/api/v1/demo', 'demo', [
     summary: 'Send simulated location reading(s) through the live engine',
     access: 'admin',
     ownerOnly: true,
-    params: z.object({ id: z.uuid() }),
+    params: z.object({ id: z.guid() }),
     scope: 'employee',
     body: z.object({ position: z.enum(POSITIONS), hold: z.boolean().default(true) }),
     handler: async ({ params, body }) => {
@@ -178,7 +178,7 @@ mount(demoRouter, '/api/v1/demo', 'demo', [
     summary: 'Simulate a successful camera capture + attendance submission (synthetic image, flagged SIMULATED)',
     access: 'admin',
     ownerOnly: true,
-    params: z.object({ id: z.uuid() }),
+    params: z.object({ id: z.guid() }),
     scope: 'employee',
     handler: async ({ params, req }) => {
       await demoEmployee(params.id);
@@ -214,7 +214,7 @@ mount(demoRouter, '/api/v1/demo', 'demo', [
     summary: 'Advance the simulated session clock (e.g. to pass the absence threshold) and run the sweeper',
     access: 'admin',
     ownerOnly: true,
-    params: z.object({ id: z.uuid() }),
+    params: z.object({ id: z.guid() }),
     scope: 'employee',
     body: z.object({ minutes: z.number().int().min(1).max(240) }),
     handler: async ({ params, body, user }) => {
@@ -250,7 +250,7 @@ mount(demoRouter, '/api/v1/demo', 'demo', [
     summary: 'Simulate the device going silent beyond the stale timeout',
     access: 'admin',
     ownerOnly: true,
-    params: z.object({ id: z.uuid() }),
+    params: z.object({ id: z.guid() }),
     scope: 'employee',
     handler: async ({ params, user }) => {
       await demoEmployee(params.id);
@@ -267,7 +267,7 @@ mount(demoRouter, '/api/v1/demo', 'demo', [
     summary: 'Simulate the employee revoking location permission',
     access: 'admin',
     ownerOnly: true,
-    params: z.object({ id: z.uuid() }),
+    params: z.object({ id: z.guid() }),
     scope: 'employee',
     handler: async ({ params }) => {
       await demoEmployee(params.id);
@@ -282,7 +282,7 @@ mount(demoRouter, '/api/v1/demo', 'demo', [
     summary: 'Simulate the employee granting location permission again',
     access: 'admin',
     ownerOnly: true,
-    params: z.object({ id: z.uuid() }),
+    params: z.object({ id: z.guid() }),
     scope: 'employee',
     handler: async ({ params }) => {
       await demoEmployee(params.id);
@@ -297,7 +297,7 @@ mount(demoRouter, '/api/v1/demo', 'demo', [
     summary: 'End the simulated shift (stops simulated tracking)',
     access: 'admin',
     ownerOnly: true,
-    params: z.object({ id: z.uuid() }),
+    params: z.object({ id: z.guid() }),
     scope: 'employee',
     handler: async ({ params }) => {
       await demoEmployee(params.id);

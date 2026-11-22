@@ -56,9 +56,9 @@ const CHECKED_IN_STATES = new Set(['PRESENT', 'ON_BREAK', 'ON_OVERTIME', 'TEMPOR
 export const dashboardQuery = z.object({
   from: isoDate.optional(),
   to: isoDate.optional(),
-  workplaceId: z.uuid().optional(),
-  supervisorId: z.uuid().optional(),
-  employeeId: z.uuid().optional(),
+  workplaceId: z.guid().optional(),
+  supervisorId: z.guid().optional(),
+  employeeId: z.guid().optional(),
   includeSimulated: z.enum(['true', 'false']).default('true'),
   compare: z.enum(['true', 'false']).default('false'),
   /** In-house or contract staff; `agency`: contract staff of one agency. Narrows every section, like the other filters. */

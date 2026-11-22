@@ -441,7 +441,7 @@ mount(statementRouter, '/api/v1/reports', 'reports', [
     summary: 'Monthly statements of every employee in scope (optionally in-house or contract staff, or one agency): one XLSX sheet or one PDF section per employee (at most 300)',
     access: 'admin',
     raw: true,
-    query: z.object({ month, workplaceId: z.uuid().optional(), supervisorId: z.uuid().optional(), ...employmentQuery, includeSimulated: z.enum(['true', 'false']).default('true'), format: z.enum(['xlsx', 'pdf']).default('xlsx') }),
+    query: z.object({ month, workplaceId: z.guid().optional(), supervisorId: z.guid().optional(), ...employmentQuery, includeSimulated: z.enum(['true', 'false']).default('true'), format: z.enum(['xlsx', 'pdf']).default('xlsx') }),
     handler: async ({ query, user, req, res }) => {
       const list = await buildStatements({ orgId: user.orgId, month: query.month, employeeId: null, workplaceId: query.workplaceId ?? null, supervisorId: supervisorOf(user, query.supervisorId), includeSimulated: query.includeSimulated === 'true', employment: { employmentType: query.employmentType, agency: query.agency } });
       await sendAllStatements({ user, req, res }, list, query.format, query);
@@ -455,7 +455,7 @@ mount(statementRouter, '/api/v1/reports', 'reports', [
     access: 'admin',
     scope: 'employee',
     raw: true,
-    params: z.object({ id: z.uuid() }),
+    params: z.object({ id: z.guid() }),
     query: z.object({ month, includeSimulated: z.enum(['true', 'false']).default('true'), format: z.enum(['json', 'csv', 'xlsx', 'pdf']).default('json') }),
     handler: async ({ params, query, user, req, res }) => {
       const [s] = await buildStatements({ orgId: user.orgId, month: query.month, employeeId: params.id, supervisorId: supervisorOf(user), includeSimulated: query.includeSimulated === 'true' });

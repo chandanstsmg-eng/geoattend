@@ -32,8 +32,8 @@ mount(notificationsRouter, '/api/v1/notifications', 'notifications', [
     query: z.object({
       type: z.enum(NOTIFICATION_TYPES).optional(),
       severity: z.enum(['INFO', 'WARNING', 'CRITICAL']).optional(),
-      employeeId: z.uuid().optional(),
-      workplaceId: z.uuid().optional(),
+      employeeId: z.guid().optional(),
+      workplaceId: z.guid().optional(),
       from: isoDate.optional(),
       to: isoDate.optional(),
       unread: z.enum(['true', 'false']).optional(),

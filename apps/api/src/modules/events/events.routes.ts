@@ -17,8 +17,8 @@ mount(geofenceEventsRouter, '/api/v1/geofence-events', 'geofence-events', [
     query: z.object({
       from: isoDate.optional(),
       to: isoDate.optional(),
-      employeeId: z.uuid().optional(),
-      workplaceId: z.uuid().optional(),
+      employeeId: z.guid().optional(),
+      workplaceId: z.guid().optional(),
       eventType: z.string().max(40).optional(),
       ...paging,
     }),
@@ -45,8 +45,8 @@ mount(absenceRouter, '/api/v1/absence-intervals', 'absence', [
     query: z.object({
       from: isoDate.optional(),
       to: isoDate.optional(),
-      employeeId: z.uuid().optional(),
-      workplaceId: z.uuid().optional(),
+      employeeId: z.guid().optional(),
+      workplaceId: z.guid().optional(),
       status: z.enum(['OPEN', 'RETURNED', 'SHIFT_ENDED']).optional(),
       prolongedOnly: z.enum(['true', 'false']).optional(),
       /** In-house or contract staff; `agency`: contract staff of one agency (any case), as in the reports. */
@@ -84,7 +84,7 @@ mount(auditRouter, '/api/v1/audit-logs', 'audit', [
       action: z.string().max(80).optional(),
       resourceType: z.string().max(60).optional(),
       resourceId: z.string().max(80).optional(),
-      actorId: z.uuid().optional(),
+      actorId: z.guid().optional(),
       from: isoDate.optional(),
       to: isoDate.optional(),
       ...paging,

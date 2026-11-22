@@ -167,7 +167,7 @@ mount(meRouter, '/api/v1/me', 'me', [
     path: '/payslips/:id',
     summary: 'One of my payslips; format=pdf: as an A4 PDF',
     access: 'employee',
-    params: z.object({ id: z.uuid() }),
+    params: z.object({ id: z.guid() }),
     query: z.object({ format: z.enum(['json', 'pdf']).default('json') }),
     handler: async ({ user, params, query, req, res }) => {
       assertPayrollEnabled();
@@ -265,8 +265,8 @@ mount(meRouter, '/api/v1/me', 'me', [
     access: 'employee',
     body: z.object({
       kind: z.enum(['TECHNICAL_ISSUE', 'DISPUTE']),
-      sessionId: z.uuid().nullable().optional(),
-      attendanceId: z.uuid().nullable().optional(),
+      sessionId: z.guid().nullable().optional(),
+      attendanceId: z.guid().nullable().optional(),
       reason: z.string().trim().min(3).max(2000),
     }),
     handler: async ({ user, body }) => reportIssue(user.id, body),

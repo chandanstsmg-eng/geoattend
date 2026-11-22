@@ -93,10 +93,10 @@ export async function assertManager(db: Queryable, managerId: string, orgId: str
 }
 
 export const rosterEntryBody = z.object({
-  shiftId: z.uuid(),
+  shiftId: z.guid(),
   effectiveFrom: isoDate.optional(),
   effectiveTo: isoDate.nullable().optional(),
-  managerId: z.uuid().nullable().optional(),
+  managerId: z.guid().nullable().optional(),
   /** What the worker is assigned to do (shown in their app). */
   notes: z.string().trim().max(500).nullable().optional(),
 });
@@ -165,7 +165,7 @@ mount(rosterRouter, '/api/v1/roster', 'roster', [
     path: '/',
     summary: 'Roster entries overlapping a date range (who works where, under whom)',
     access: 'admin',
-    query: z.object({ from: isoDate.optional(), to: isoDate.optional(), workplaceId: z.uuid().optional(), managerId: z.uuid().optional() }),
+    query: z.object({ from: isoDate.optional(), to: isoDate.optional(), workplaceId: z.guid().optional(), managerId: z.guid().optional() }),
     handler: async ({ query: q0, user }) => {
       const { from, to } = await weekRange(q0, user.orgId);
       return entries(user, from, to, q0.workplaceId ?? null, q0.managerId ?? null);
@@ -176,7 +176,7 @@ mount(rosterRouter, '/api/v1/roster', 'roster', [
     path: '/staffing',
     summary: 'People rostered per workplace and day against the workplace target, plus active workers with no roster entry',
     access: 'admin',
-    query: z.object({ from: isoDate.optional(), to: isoDate.optional(), workplaceId: z.uuid().optional() }),
+    query: z.object({ from: isoDate.optional(), to: isoDate.optional(), workplaceId: z.guid().optional() }),
     handler: async ({ query, user }) => {
       const range = await weekRange(query, user.orgId);
       const from = range.from;
@@ -221,7 +221,7 @@ mount(rosterRouter, '/api/v1/roster', 'roster', [
     path: '/bulk',
     summary: 'Roster several workers on one shift and date range; each worker succeeds or fails on its own (clashes, scope)',
     access: 'admin',
-    body: rosterEntryBody.extend({ employeeIds: z.array(z.uuid()).min(1).max(200) }),
+    body: rosterEntryBody.extend({ employeeIds: z.array(z.guid()).min(1).max(200) }),
     handler: async ({ body, user, req }) => {
       const { employeeIds, ...entry } = body;
       const results: Array<{ employeeId: string; ok: boolean; assignmentId?: string; warning?: string; code?: string; error?: string }> = [];
@@ -249,7 +249,7 @@ mount(rosterRouter, '/api/v1/roster', 'roster', [
     path: '/managers',
     summary: 'Administrators who can manage a workplace (owners and its supervisors)',
     access: 'admin',
-    query: z.object({ workplaceId: z.uuid().optional() }),
+    query: z.object({ workplaceId: z.guid().optional() }),
     handler: async ({ query, user }) =>
       q(
         `SELECT u.id, u.full_name, ap.access FROM users u JOIN administrator_profiles ap ON ap.user_id = u.id

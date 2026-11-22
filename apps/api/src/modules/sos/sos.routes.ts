@@ -157,7 +157,7 @@ mount(broadcastsRouter, '/api/v1/broadcasts', 'broadcasts', [
     path: '/',
     summary: 'Publish an announcement to everyone (owners), or to one workplace',
     access: 'admin',
-    body: z.object({ title: z.string().trim().min(1).max(120), body: z.string().trim().min(1).max(2000), workplaceId: z.uuid().nullable().optional(), pinned: z.boolean().default(false) }),
+    body: z.object({ title: z.string().trim().min(1).max(120), body: z.string().trim().min(1).max(2000), workplaceId: z.guid().nullable().optional(), pinned: z.boolean().default(false) }),
     handler: async ({ body, user, req, res }) => {
       await assertMayPublish(user);
       // Supervisors can only message their own workplaces.
@@ -192,7 +192,7 @@ mount(broadcastsRouter, '/api/v1/broadcasts', 'broadcasts', [
     path: '/',
     summary: 'Announcements (pinned first) with read counts; supervisors see their workplaces’ only',
     access: 'admin',
-    query: z.object({ status: z.enum(['live', 'archived', 'all']).default('live'), workplaceId: z.uuid().optional(), search: z.string().trim().max(100).optional() }),
+    query: z.object({ status: z.enum(['live', 'archived', 'all']).default('live'), workplaceId: z.guid().optional(), search: z.string().trim().max(100).optional() }),
     handler: async ({ user, query }) =>
       q(
         `${ANNOUNCEMENT_SELECT}

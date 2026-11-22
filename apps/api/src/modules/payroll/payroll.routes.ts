@@ -164,7 +164,7 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
     summary: 'Add an advance, bonus, allowance or deduction for a month',
     access: 'admin',
     ownerOnly: true,
-    body: z.object({ employeeId: z.uuid(), month: monthParam.shape.month, kind: z.enum(ADJ_KINDS), amount: z.number().positive().max(10_000_000), note: z.string().trim().max(300).optional() }),
+    body: z.object({ employeeId: z.guid(), month: monthParam.shape.month, kind: z.enum(ADJ_KINDS), amount: z.number().positive().max(10_000_000), note: z.string().trim().max(300).optional() }),
     handler: async ({ body, user, req, res }) => {
       assertPayrollEnabled();
       await assertInOrg('employee', body.employeeId, user.orgId);

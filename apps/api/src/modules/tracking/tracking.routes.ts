@@ -19,7 +19,7 @@ import { reserveOvertimePhoto, startOvertime } from './overtime.service.js';
 const locationLimiter = rateLimit({ windowMs: 60_000, limit: config.isTest ? 10_000 : 240, standardHeaders: 'draft-8', legacyHeaders: false });
 
 export const readingSchema = z.object({
-  clientEventId: z.uuid(),
+  clientEventId: z.guid(),
   latitude: z.number().min(-90).max(90),
   longitude: z.number().min(-180).max(180),
   accuracyM: z.number().positive().max(5000),
@@ -59,7 +59,7 @@ mount(trackingRouter, '/api/v1/tracking', 'tracking', [
     path: '/sessions',
     summary: 'Start an authorised shift session (employee action)',
     access: 'employee',
-    body: z.object({ shiftId: z.uuid(), deviceId: z.string().min(8).max(128).optional() }),
+    body: z.object({ shiftId: z.guid(), deviceId: z.string().min(8).max(128).optional() }),
     handler: async ({ user, body, res }) => {
       await assertApprovedDevice(user);
       const s = await startSession(user.id, body.shiftId, user.deviceId ?? body.deviceId ?? null, 'EMPLOYEE');
@@ -116,7 +116,7 @@ mount(trackingRouter, '/api/v1/tracking', 'tracking', [
     access: 'employee',
     pre: [locationLimiter],
     body: z.object({
-      sessionId: z.uuid(),
+      sessionId: z.guid(),
       source: z.enum(['FOREGROUND', 'BACKGROUND']).default('FOREGROUND'),
       readings: z.array(readingSchema).min(1).max(500),
       device: deviceStatusSchema.optional(),
@@ -147,7 +147,7 @@ mount(trackingRouter, '/api/v1/tracking', 'tracking', [
     summary: 'End shift — stops location collection (optionally with the end-of-shift selfie; endedAt when it was ended without a connection)',
     access: 'employee',
     params: idParams,
-    body: z.object({ photoId: z.uuid().optional(), endedAt: z.iso.datetime({ offset: true }).optional() }).optional(),
+    body: z.object({ photoId: z.guid().optional(), endedAt: z.iso.datetime({ offset: true }).optional() }).optional(),
     handler: async ({ user, params, body }) => {
       await assertApprovedDevice(user);
       await endSession(params.id, user, 'EMPLOYEE', undefined, body?.photoId ?? null, body?.endedAt ?? null);
@@ -215,7 +215,7 @@ mount(trackingRouter, '/api/v1/tracking', 'tracking', [
     body: z.object({
       typeKey: z.string().min(1).max(40),
       note: z.string().trim().max(500).optional(),
-      photoId: z.uuid().optional(),
+      photoId: z.guid().optional(),
       evidence: readingSchema,
     }),
     handler: async ({ user, params, body, res }) => {
@@ -256,7 +256,7 @@ mount(trackingRouter, '/api/v1/tracking', 'tracking', [
     summary: 'Start overtime after the shift has ended (selfie, optional note, fresh GPS fix — any place). End it with POST /sessions/:id/end.',
     access: 'employee',
     params: idParams,
-    body: z.object({ note: z.string().trim().max(500).optional(), photoId: z.uuid(), evidence: readingSchema }),
+    body: z.object({ note: z.string().trim().max(500).optional(), photoId: z.guid(), evidence: readingSchema }),
     handler: async ({ user, params, body, res }) => {
       await assertApprovedDevice(user);
       await startOvertime(user.id, params.id, body);
@@ -271,7 +271,7 @@ mount(trackingRouter, '/api/v1/tracking', 'tracking', [
     path: '/live',
     summary: 'Live workforce: open sessions plus employees assigned today',
     access: 'admin',
-    query: z.object({ workplaceId: z.uuid().optional(), supervisorId: z.uuid().optional(), includeSimulated: z.enum(['true', 'false']).default('true') }),
+    query: z.object({ workplaceId: z.guid().optional(), supervisorId: z.guid().optional(), includeSimulated: z.enum(['true', 'false']).default('true') }),
     handler: async ({ query, user }) => {
       const settings = await getSettings(user.orgId);
       const rows = await q(
@@ -325,7 +325,7 @@ mount(trackingRouter, '/api/v1/tracking', 'tracking', [
     path: '/sessions',
     summary: 'Sessions by date / workplace / employee',
     access: 'admin',
-    query: z.object({ date: isoDate.optional(), workplaceId: z.uuid().optional(), employeeId: z.uuid().optional(), limit: z.coerce.number().int().min(1).max(500).default(100) }),
+    query: z.object({ date: isoDate.optional(), workplaceId: z.guid().optional(), employeeId: z.guid().optional(), limit: z.coerce.number().int().min(1).max(500).default(100) }),
     handler: async ({ query, user }) =>
       q(
         `SELECT s.*, u.full_name, sh.name AS shift_name, w.name AS workplace_name FROM tracking_sessions s
@@ -357,7 +357,7 @@ mount(trackingRouter, '/api/v1/tracking', 'tracking', [
     path: '/sessions/:id/breaks/:breakId/photo-url',
     summary: 'Short-lived link to a break selfie (audited)',
     access: 'admin',
-    params: z.object({ id: z.uuid(), breakId: z.uuid() }),
+    params: z.object({ id: z.guid(), breakId: z.guid() }),
     scope: 'session',
     handler: async ({ params, user, req }) => {
       const p = await one(

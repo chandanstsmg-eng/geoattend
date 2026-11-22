@@ -135,9 +135,9 @@ mount(employeesRouter, '/api/v1/employees', 'employees', [
     access: 'admin',
     query: z.object({
       search: z.string().max(100).optional(),
-      workplaceId: z.uuid().optional(),
+      workplaceId: z.guid().optional(),
       /** A supervisor's id, or "none" for workers nobody supervises yet. */
-      supervisorId: z.union([z.uuid(), z.literal('none')]).optional(),
+      supervisorId: z.union([z.guid(), z.literal('none')]).optional(),
       status: z.enum(['active', 'inactive', 'all']).default('active'),
       /** In-house or contract staff; `agency`: contract staff of one agency (any case). */
       ...employmentQuery,
@@ -185,7 +185,7 @@ mount(employeesRouter, '/api/v1/employees', 'employees', [
     ownerOnly: true,
     body: employeeBody.extend({
       password: z.string().max(200).optional(),
-      workplaceId: z.uuid().optional(),
+      workplaceId: z.guid().optional(),
       delivery: z.enum(['temporary-password', 'invitation']).default('temporary-password'),
     }),
     handler: async ({ body, user, req, res }) => {
@@ -216,8 +216,8 @@ mount(employeesRouter, '/api/v1/employees', 'employees', [
         )
         .min(1)
         .max(500),
-      workplaceId: z.uuid().optional(),
-      shiftId: z.uuid().optional(),
+      workplaceId: z.guid().optional(),
+      shiftId: z.guid().optional(),
     }),
     handler: async ({ body, user, req }) => {
       if (body.workplaceId) await assertInOrg('workplace', body.workplaceId, user.orgId);
@@ -400,7 +400,7 @@ mount(employeesRouter, '/api/v1/employees', 'employees', [
     ownerOnly: true,
     params: idParams,
     scope: 'employee',
-    body: z.object({ workplaceId: z.uuid().nullable() }),
+    body: z.object({ workplaceId: z.guid().nullable() }),
     handler: async ({ params, body, user, req }) => {
       const before = await loadEmployee(params.id);
       if (before.open_session && before.workplace_id !== body.workplaceId) throw conflict('SESSION_OPEN', 'End the employee’s open shift session before changing the workplace.');
@@ -429,7 +429,7 @@ mount(employeesRouter, '/api/v1/employees', 'employees', [
     ownerOnly: true,
     params: idParams,
     scope: 'employee',
-    body: z.object({ supervisorId: z.uuid().nullable() }),
+    body: z.object({ supervisorId: z.guid().nullable() }),
     handler: async ({ params, body, user, req }) => {
       const before = await loadEmployee(params.id);
       await tx(async (db) => {
@@ -461,7 +461,7 @@ mount(employeesRouter, '/api/v1/employees', 'employees', [
     path: '/:id/shifts/:assignmentId',
     summary: 'End a roster entry (history kept; supervisors: entries at their workplaces only)',
     access: 'admin',
-    params: z.object({ id: z.uuid(), assignmentId: z.uuid() }),
+    params: z.object({ id: z.guid(), assignmentId: z.guid() }),
     scope: 'employee',
     handler: async ({ params, user, req }) => {
       const r = await tx(async (db) => {

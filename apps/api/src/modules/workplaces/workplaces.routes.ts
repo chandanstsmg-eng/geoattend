@@ -161,7 +161,7 @@ mount(workplacesRouter, '/api/v1/workplaces', 'workplaces', [
     ownerOnly: true,
     params: idParams,
     scope: 'workplace',
-    body: z.object({ supervisorIds: z.array(z.uuid()).max(200) }),
+    body: z.object({ supervisorIds: z.array(z.guid()).max(200) }),
     handler: async ({ params, body, user, req }) => {
       const wanted = [...new Set(body.supervisorIds)];
       await tx(async (db) => {
