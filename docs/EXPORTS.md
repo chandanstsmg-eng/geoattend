@@ -17,7 +17,8 @@ pinned CSVs keep working; without `format` (or with `format=csv`) the CSV is byt
 | Absences (15 columns, streamed: the original 13, then Employment type, Agency) | `GET /api/v1/reports/absences.csv?from&to…` | csv | owner |
 | Shift roster | `GET /api/v1/reports/shift.csv?date…` | csv | owner |
 | Dashboard summary | `GET /api/v1/analytics/dashboard?…` | json (as before) | owner, supervisor |
-| Salary sheet | `GET /api/v1/payroll/:month/salary.csv` | csv | owner (payroll module) |
+| Salary sheet | `GET /api/v1/payroll/:month/salary.csv` | csv (`xlsx`, `pdf` too) | owner, accountant (payroll module); **only once the month is approved** (409 `NOT_APPROVED` before) |
+| Payroll register | `GET /api/v1/payroll/:month/register?format=xlsx\|pdf` | xlsx, pdf | owner, accountant; **only once the month is approved** (the JSON draft stays available) |
 | Statement of one employee | `GET /api/v1/reports/employee-month/:employeeId?month=YYYY-MM` | json | owner, supervisor (own team) |
 | Statements of everyone in scope | `GET /api/v1/reports/employee-month/all?month=YYYY-MM` | xlsx (`pdf` too) | owner, supervisor (own team) |
 | My statement (employee) | `GET /api/v1/me/month-statement?month=YYYY-MM` | json (`pdf` too) | the employee |

@@ -144,6 +144,36 @@ Not done / limits:
 - No bank transfer files (by decision). PDF/Excel register exports are another worker's task, built on `buildRegister()`.
 - Admin and mobile screens: separate work in the same branch.
 
+## Payroll approval workflow (Nov 2026)
+
+Client requirement: "send the request for approval of payroll, process it after approval, download the monthly salary
+list in Excel/CSV only after the admin's approval". Migration 037; code in `apps/api/src/modules/payroll/approval.ts`
+and `payroll.routes.ts`; API contract `API-CONTRACT-APPR.md` at the repository root of the `ts-appr` work.
+
+States per company and month: DRAFT → PENDING_APPROVAL → APPROVED (or REJECTED, back to draft with the reason) →
+PROCESSED → PAID. The state is derived from the current run and the latest request, never stored. Reopen (owner)
+returns any approved month to DRAFT, keeping everything as history.
+
+| Area | What | Evidence |
+|---|---|---|
+| Send for approval | Owner or accountant; month ended; same lock and checks as approval (days confirmed, someone to pay); keeps the totals (employees, gross, deductions, net, reimbursements), per-employee net + hash and a SHA-256 fingerprint of the calculation (pay setup, attendance totals, adjustments with notes, statutory settings and opt-outs, result). `ALREADY_PENDING` when unchanged; a changed calculation replaces the pending request. Owners notified | `payroll-approval.test.ts` |
+| Approve | Owner only, path and body unchanged, same month lock and run creation, pay calculation untouched. Needs a pending request when the company has an active accountant (`NO_PENDING_REQUEST`); without one, the request is recorded as made and approved by the owner (`direct`). Refuses `CHANGED_SINCE_REQUEST` with totals before / after and the changed employees. Requester notified | same |
+| Reject | Owner only, reason required; requester notified; the month is editable and can be sent again | same |
+| Process | Owner or accountant, after approval, idempotent; publishes the payslips (`/me/earnings`, `/me/payslips/:id` show processed months only) and notifies each employee. Paid now needs processed (`NOT_PROCESSED`) | same; `payroll-full`, `payroll-files`, `features`, `roles` adapted |
+| Downloads | `salary.csv` (csv, xlsx, pdf) and the register xlsx / pdf answer 409 `NOT_APPROVED` before approval; the screens (JSON) show the draft | `payroll-approval`, `payroll-files`, `exports`, `payroll-reimbursement` |
+| Status and history | `GET /payroll/:month` has `workflow`; `GET /payroll/approvals` (inbox / overview); `GET /payroll/:month/history?view=steps` (every step) | `payroll-approval.test.ts` |
+| Notifications | New types `PAYROLL_APPROVAL_REQUESTED` (owners), `PAYROLL_APPROVED` / `PAYROLL_REJECTED` (addressed to the requester: `notifications.recipient_id`), `PAYSLIP_PUBLISHED` (employee) | same |
+| Isolation | New table under row-level security; writes naming another company's administrator or run refused; addressed notifications hidden from everyone else, owners included | `payroll-approval.test.ts`, `isolation.test.ts`, `tenancy.test.ts` |
+
+Changed rules that existing tests followed (adapted, nothing else): employees see payslips after processing, not at
+approval; paid comes after processing; salary files only after approval; in a company with an accountant the owner
+approves a request.
+
+Open points:
+- A pending request is not withdrawn by its requester (an owner rejects it, or a changed calculation is sent again).
+- Approved months that existed before 037 count as processed (their employees already saw them).
+- None of the new notification types is pushed or e-mailed by default; owners choose them in Settings › Alerts.
+
 ## Security and production blockers (4 Nov 2026)
 
 See [MIGRATIONS.md](MIGRATIONS.md) for 022. Regression tests: `security.test.ts`, `restore-target.test.ts`, `s3-storage.test.ts`.

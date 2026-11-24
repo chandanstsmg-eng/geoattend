@@ -1,13 +1,15 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, FileText, Lock, Plus, Settings2, Trash2, Unlock, Wallet } from 'lucide-react';
-import { ApiError, del, get, post, put } from '@/lib/api';
+import { FileText, Lock, Plus, Settings2, Trash2, Wallet } from 'lucide-react';
+import { del, get, post, put } from '@/lib/api';
 import { fmtDateTime, todayISO } from '@/lib/format';
 import { useMe } from '@/lib/me';
 import { ADJUSTMENT_KIND_OPTIONS as KINDS, ADJUSTMENT_LABEL, approvalNotYet, describeSettings, formToSettings, isCarry, monthLabel, nextMonth, settingsToForm, STATUS, type SettingsForm, type StatutorySettings } from '@/lib/payroll';
-import { LinkButton, Badge, Button, Callout, Card, ConfirmButton, EmptyState, Field, InlineError, Input, KeyValue, Modal, PageHeader, QueryState, Select, Table, Td, Textarea, Th } from '@/components/ui';
+import { LinkButton, Badge, Button, Callout, Card, EmptyState, Field, InlineError, Input, Modal, PageHeader, QueryState, Select, Table, Td, Textarea, Th } from '@/components/ui';
 import { ExportMenu } from '@/components/export-menu';
+import { WorkflowActions, WorkflowHistory, WorkflowStepper } from '@/components/payroll-workflow';
+import { downloadsBlocked, payPermissions, stateLabel, stateTone, workflowActions, workflowOf } from '@/lib/payroll-approval';
 import { payrollFiles } from '@/components/payroll-reports';
 import { ReportFileButtons } from '@/components/report-file-buttons';
 import { bulkPayslipsUrl, reportFileName, reportsHref } from '@/lib/payroll-reports';
@@ -34,22 +36,22 @@ export default function PayrollPage() {
 }
 
 function Payroll() {
-  const qc = useQueryClient();
   // Only the owner approves or reopens a month; the accountant prepares it (pay, adjustments, settings) and may mark it paid.
   const { me, isOwner } = useMe();
-  const canApprove = me?.permissions?.approvePayroll ?? isOwner;
-  const canMarkPaid = me?.permissions?.markPayrollPaid ?? isOwner;
+  const perms = payPermissions(me?.permissions, isOwner);
   const [month, setMonth] = useState(todayISO().slice(0, 7));
+  // Opened from Approvals, the Overview or the accountant dashboard on a given month (?month=YYYY-MM).
+  useEffect(() => {
+    const m = new URLSearchParams(window.location.search).get('month');
+    if (m && /^\d{4}-(0[1-9]|1[0-2])$/.test(m)) setMonth(m);
+  }, []);
   const [payFor, setPayFor] = useState<any | null>(null);
   const [adjustFor, setAdjustFor] = useState<any | null>(null);
-  const [reopening, setReopening] = useState(false);
-  const [approving, setApproving] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
   // The month view (attendance, adjustments, pay setup) and the register (earnings, deductions, totals).
   const data = useQuery({ queryKey: ['payroll', month], queryFn: () => get(`/payroll/${month}`) });
   const register = useQuery({ queryKey: ['payroll', month, 'register'], queryFn: () => get(`/payroll/${month}/register`) });
-  const paid = useMutation({ meta: { success: 'Marked as paid' }, mutationFn: () => post(`/payroll/${month}/paid`), onSuccess: () => qc.invalidateQueries({ queryKey: ['payroll'] }) });
   const run = data.data?.run;
   const rows: any[] = data.data?.rows ?? [];
   const byId = new Map(rows.map((r) => [r.employee.id, r]));
@@ -65,6 +67,11 @@ function Payroll() {
   const period = monthLabel(month);
   // The server approves only a month that has ended in the company's time zone; it tells us which.
   const notYet = approvalNotYet(month, data.data?.approval);
+  const workflow = workflowOf(data.data);
+  const actions = workflowActions(workflow, perms);
+  const blocked = downloadsBlocked(workflow);
+  // Why a draft cannot be sent or approved yet; the server refuses the same.
+  const blockedReason = !totals ? null : !payable ? 'Nobody to pay this month yet.' : notYet ? notYet.replace('You can approve', 'You can send or approve') : openDays.length ? `${openDays.length} day${openDays.length === 1 ? '' : 's'} still to confirm in Daily close.` : null;
   const carried = totals?.carryForwardToNextMonth ?? 0;
   const carriedPeople = reg?.rows.filter((r: any) => r.carryForwardToNextMonth > 0).length ?? 0;
 
@@ -73,7 +80,7 @@ function Payroll() {
       <PageHeader
         title="Payroll"
         eyebrow={<Badge tone="orange" title="Check payslips against your own records before paying">Beta</Badge>}
-        description="Pay is worked out from attendance: present days, paid and unpaid leave, holidays, absences, hours and overtime, less advances and any deductions you have turned on. Approve a month to freeze payslips."
+        description="Pay is worked out from attendance: present days, paid and unpaid leave, holidays, absences, hours and overtime, less advances and any deductions you have turned on. Send a month for approval when it is ready; the owner approves it, then process it to publish payslips."
         actions={
           <>
             <Input type="month" aria-label="Month" value={month} onChange={(e) => setMonth(e.target.value)} className="w-auto" />
@@ -81,44 +88,56 @@ function Payroll() {
             <Button onClick={() => setDetailsOpen(true)}><FileText className="h-4 w-4" aria-hidden /> Payslip details</Button>
             <ExportMenu
               label="Export"
-              heading={`${period}${run ? '' : ' · draft, not approved'}`}
+              heading={period}
               reports={payrollFiles(month, !!run)}
+              blocked={data.data ? blocked : 'Loading…'}
             />
           </>
         }
       />
 
-      <div className="mb-6 flex flex-wrap items-center gap-3 rounded-lg border border-gray-200 bg-white p-4">
-        <Wallet className="h-5 w-5 text-primary-700" aria-hidden />
-        <div className="mr-auto">
-          <p className="text-2xl font-semibold tabular text-gray-900">{inr(run ? Number(run.total_net) : (totals?.netPay ?? 0))}</p>
-          <p className="text-xs text-gray-600">
-            {run ? `${run.employees} payslips · ` : `${payable} employees · `}
-            {run ? (run.status === 'PAID' ? `paid ${fmtDateTime(run.paid_at)}` : `approved ${fmtDateTime(run.approved_at)}${run.approved_by_name ? ` by ${run.approved_by_name}` : ''}`) : 'draft — numbers update as attendance changes'}
-          </p>
-        </div>
-        {!run && !canApprove && <p className="text-xs text-gray-600">The owner approves this month when it is ready.</p>}
-        {!run && canApprove && (
-          <div className="flex flex-col items-end gap-1">
-            <Button variant="primary" disabled={!payable || openDays.length > 0 || unconfirmed.isLoading || !totals || !!notYet} aria-describedby={notYet ? 'approve-not-yet' : undefined} onClick={() => setApproving(true)}>
-              <Lock className="h-4 w-4" aria-hidden /> Approve month
-            </Button>
-            {notYet && <p id="approve-not-yet" className="text-xs text-gray-600">{notYet}</p>}
+      <section aria-label={`Payroll status for ${period}`} className="mb-6 rounded-lg border border-gray-200 bg-white p-4">
+        <div className="flex flex-wrap items-start gap-3">
+          <Wallet className="mt-1 h-5 w-5 text-primary-700" aria-hidden />
+          <div className="mr-auto min-w-0">
+            <p className="flex flex-wrap items-center gap-2">
+              <span className="text-2xl font-semibold tabular text-gray-900">{inr(run ? Number(run.total_net) : (totals?.netPay ?? 0))}</span>
+              <Badge tone={stateTone(workflow.state)}>{stateLabel(workflow.state)}</Badge>
+            </p>
+            <p className="text-xs text-gray-600">
+              {run ? `${run.employees} payslips · frozen at approval` : `${payable} employees · draft — numbers update as attendance changes`}
+            </p>
           </div>
+          <WorkflowActions month={month} workflow={workflow} actions={actions} totals={totals} blockedReason={blockedReason} unconfirmed={unconfirmed.isLoading} carried={carried} />
+        </div>
+        <div className="mt-4 border-t border-gray-100 pt-4">
+          <WorkflowStepper workflow={workflow} />
+        </div>
+        {(workflow.state === 'DRAFT' || workflow.state === 'REJECTED') && perms.approvePayroll && workflow.accountantRequired && (
+          <p className="mt-4 text-xs text-gray-600">Your accountant sends the month for approval when it is ready; you then approve it here or from Approvals. You can also send it yourself.</p>
         )}
-        {canMarkPaid && run?.status === 'APPROVED' && (
-          <ConfirmButton variant="primary" loading={paid.isPending} title={`Mark ${period} as paid?`} description={`${run.employees} payslips · total ${inr(Number(run.total_net))}. Record this only after the salaries have left your bank.`} confirmLabel="Mark as paid" onConfirm={() => paid.mutate()}>
-            <CheckCircle2 className="h-4 w-4" aria-hidden /> Mark as paid
-          </ConfirmButton>
+        {workflow.state === 'DRAFT' && !perms.approvePayroll && !workflow.reopened && (
+          <p className="mt-4 text-xs text-gray-600">Draft – not approved. When the month is ready, send it to the owner for approval.</p>
         )}
-        {canApprove && run && (
-          <Button onClick={() => setReopening(true)}>
-            <Unlock className="h-4 w-4" aria-hidden /> Reopen
-          </Button>
+        {workflow.state === 'PENDING_APPROVAL' && !perms.approvePayroll && (
+          <Callout tone="info" className="mt-4">Waiting for the owner to approve. You can still correct the month; the owner is told if the figures changed after you sent it.</Callout>
         )}
-        {run && <Badge tone={run.status === 'PAID' ? 'green' : 'navy'}>{run.status.toLowerCase()}</Badge>}
+        {workflow.state === 'PENDING_APPROVAL' && perms.approvePayroll && workflow.request?.changedSinceRequest && (
+          <Callout tone="warning" className="mt-4">The figures changed after this request was sent. Open Approve to see what moved, or reject it to ask for a new request.</Callout>
+        )}
+        {workflow.state === 'REJECTED' && workflow.decision?.reason && (
+          <Callout tone="warning" className="mt-4">
+            Sent back by {workflow.decision.by?.fullName ?? 'the owner'}: “{workflow.decision.reason}”. Correct the month and send it again.
+          </Callout>
+        )}
+        {workflow.state === 'DRAFT' && workflow.reopened && (
+          <p className="mt-4 text-xs text-gray-600">Reopened {fmtDateTime(workflow.reopened.at)}{workflow.reopened.by ? ` by ${workflow.reopened.by.fullName}` : ''}{workflow.reopened.reason ? `: “${workflow.reopened.reason}”` : ''}. Send it for approval again when it is ready.</p>
+        )}
+        {workflow.state === 'APPROVED' && (
+          <p className="mt-4 text-xs text-gray-600">Approved and locked. Employees see their payslips after the payroll is processed.</p>
+        )}
         {run && (
-          <div className="flex w-full flex-wrap items-center gap-2 border-t border-gray-100 pt-3">
+          <div className="mt-4 flex w-full flex-wrap items-center gap-2 border-t border-gray-100 pt-3">
             <span className="text-sm font-medium text-gray-700">Download all payslips</span>
             <ReportFileButtons
               what={`All payslips, ${period}`}
@@ -130,8 +149,7 @@ function Payroll() {
             <LinkButton size="sm" variant="ghost" className="sm:ml-auto" href={reportsHref('ytd', { fy: fyOf(month) })}>YTD, PF and IT statements</LinkButton>
           </div>
         )}
-      </div>
-      <InlineError error={paid.error} />
+      </section>
       {!run && seesDays && <UnconfirmedDays month={month} />}
       {!run && missing.length > 0 && (
         <p className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900">
@@ -279,63 +297,17 @@ function Payroll() {
         PF, ESI and professional tax are deducted only when turned on in Deduction settings; TDS is the monthly amount set per employee. Deductions above a month’s pay are carried into the next month at approval.
       </p>
 
+      <div className="mt-6"><WorkflowHistory month={month} /></div>
+
       <Modal open={!!payFor} onOpenChange={(o) => !o && setPayFor(null)} title={`Pay for ${payFor?.employee.fullName ?? ''}`}>
         {payFor && <PayForm employeeId={payFor.employee.id} onSaved={() => setPayFor(null)} />}
       </Modal>
       <AdjustModal row={adjustFor} month={month} onClose={() => setAdjustFor(null)} />
-      <ReopenModal open={reopening} month={month} onClose={() => setReopening(false)} />
-      <ApproveModal open={approving} month={month} totals={totals} openDays={openDays} onClose={() => setApproving(false)} />
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <Modal open={detailsOpen} onOpenChange={setDetailsOpen} wide title="Payslip details" description="Company details printed on every payslip: legal name, address and statutory registration numbers.">
         {detailsOpen && <PayslipDetailsForm onDone={() => setDetailsOpen(false)} />}
       </Modal>
     </>
-  );
-}
-
-/** Approval: the totals being frozen, what is carried forward, and any day still to confirm. */
-function ApproveModal({ open, month, totals, openDays, onClose }: { open: boolean; month: string; totals: any; openDays: string[]; onClose: () => void }) {
-  const qc = useQueryClient();
-  const period = monthLabel(month);
-  const approve = useMutation({ meta: { success: 'Payroll approved and locked' },
-    mutationFn: () => post(`/payroll/${month}/approve`, { expectedTotalNet: totals.netPay }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['payroll'] });
-      onClose();
-    },
-    // Pay changed while the dialog was open: show the new numbers, the owner confirms again.
-    onError: (e) => e instanceof ApiError && e.code === 'TOTAL_CHANGED' && qc.invalidateQueries({ queryKey: ['payroll', month] }),
-  });
-  const close = (o: boolean) => {
-    if (o) return;
-    approve.reset();
-    onClose();
-  };
-  if (!totals) return null;
-  const t = totals;
-  const statutory = [['PF', t.deductions.pf], ['ESI', t.deductions.esi], ['Professional tax', t.deductions.professionalTax], ['TDS', t.deductions.tds]].filter(([, v]) => v) as Array<[string, number]>;
-  return (
-    <Modal open={open} onOpenChange={close} title={`Approve payroll for ${period}?`} description="Payslips are frozen, the month becomes read-only and the approval is recorded in the audit log. Reopening later needs a reason.">
-      <div className="space-y-4">
-        <KeyValue
-          items={[
-            ['Employees paid', t.employees],
-            ['Gross earnings', inr(t.earnings.gross)],
-            ['Deductions', <>{inr(t.deductions.total)}{statutory.length > 0 && <span className="block text-xs text-gray-500">{statutory.map(([l, v]) => `${l} ${inr(v)}`).join(' · ')}</span>}</>],
-            ['Net pay', <strong key="net" className="tabular">{inr(t.netPay)}</strong>],
-            ...(t.reimbursement ? ([['Reimbursements (added to net pay)', inr(t.reimbursement)]] as Array<[string, string]>) : []),
-            ...(t.deductions.carriedForward ? ([['Carried forward from last month', inr(t.deductions.carriedForward)]] as Array<[string, string]>) : []),
-            ...(t.carryForwardToNextMonth ? ([[`Carried into ${monthLabel(nextMonth(month))}`, inr(t.carryForwardToNextMonth)]] as Array<[string, string]>) : []),
-          ]}
-        />
-        {openDays.length > 0 && <UnconfirmedDays month={month} />}
-        <InlineError error={approve.error} />
-        <div className="flex justify-end gap-2">
-          <Button type="button" onClick={() => close(false)}>Cancel</Button>
-          <Button type="button" variant="primary" loading={approve.isPending} disabled={openDays.length > 0} onClick={() => approve.mutate()}>Approve and lock month</Button>
-        </div>
-      </div>
-    </Modal>
   );
 }
 
@@ -495,31 +467,6 @@ function AdjustModal({ row, month, onClose }: { row: any | null; month: string; 
         <div className="flex justify-end gap-2 sm:col-span-2">
           <Button type="button" onClick={onClose}>Cancel</Button>
           <Button type="submit" variant="primary" loading={add.isPending}>Add</Button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
-function ReopenModal({ open, month, onClose }: { open: boolean; month: string; onClose: () => void }) {
-  const qc = useQueryClient();
-  const [reason, setReason] = useState('');
-  const reopen = useMutation({ meta: { success: 'Month reopened' },
-    mutationFn: () => post(`/payroll/${month}/reopen`, { reason }),
-    onSuccess: () => {
-      setReason('');
-      qc.invalidateQueries({ queryKey: ['payroll'] });
-      onClose();
-    },
-  });
-  return (
-    <Modal open={open} onOpenChange={(o) => !o && onClose()} title={`Reopen ${month}?`} description="These payslips are kept as history and pay is recalculated from current attendance. Employees stop seeing them until you approve again.">
-      <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); reopen.mutate(); }}>
-        <Field label="Reason (recorded in the audit log)"><Textarea required minLength={5} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
-        <InlineError error={reopen.error} />
-        <div className="flex justify-end gap-2">
-          <Button type="button" onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="danger" loading={reopen.isPending}>Reopen month</Button>
         </div>
       </form>
     </Modal>

@@ -17,6 +17,7 @@ import { GettingStarted } from '@/components/getting-started';
 import type { BoardTab, RosterRow } from '@/components/attendance-board';
 import { absDelta, Kpi, pctDelta, StatStrip, StatStripSkeleton } from '@/components/charts';
 import { RightNow } from '@/components/right-now';
+import { PayrollWaitingBanner } from '@/components/payroll-approvals';
 import { ActivityFeed, AttendanceTrend, AttentionPanel, EmployeesByLocation, OverviewExport, HoursChart, LocationTable, RefreshButton, StaffingChart, SupervisorTable, TodayBoard, useOverview, WorkforceToday, WorkplaceModal } from './shared';
 
 // The map and Google's script load only when this section is about to be seen.
@@ -71,6 +72,7 @@ export function OwnerOverview() {
       ) : (
         <>
           <RightNow sessions={sessions} rows={rows} now={o.now} loading={o.live.isLoading || o.today.isLoading} error={o.live.error ?? o.today.error} onRetry={o.refresh} onNotArrived={() => toBoard('not-started')} workplaceId={workplaceId} supervisorId={supervisorId} />
+          <PayrollWaitingBanner className="mt-4" />
           {d && <AttentionPanel a={d.attention} d={d} onEmployee={setEmployee} className="mt-4" />}
 
           <SectionHeading title="Your workforce" description="Who you have, and who is working today" />

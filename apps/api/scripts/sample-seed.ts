@@ -813,7 +813,7 @@ for (const m of months) {
   const id = uuid();
   const approvedAt = m.plus({ months: 1, days: int(1, 3) }).set({ hour: 16 });
   const paidAt = approvedAt.plus({ days: int(1, 3) }).set({ hour: 11 });
-  await insert('payroll_runs', [{ id, org_id: ORG, month: ym(m), status: 'PAID', total_net: total, employees: rows.length, approved_by: ownerId, approved_at: js(approvedAt), paid_at: js(paidAt) }]);
+  await insert('payroll_runs', [{ id, org_id: ORG, month: ym(m), status: 'PAID', total_net: total, employees: rows.length, approved_by: ownerId, approved_at: js(approvedAt), processed_at: js(approvedAt.plus({ hours: 1 })), processed_by: ownerId, paid_at: js(paidAt), paid_by: ownerId }]); // processed: payslips published (migration 037)
   await insert('payslips', rows.map((r) => ({ id: uuid(), run_id: id, employee_id: r.employee.id, month: ym(m), net_amount: r.result!.net, data: JSON.stringify({ ...r, companyName: 'Sample company', month: ym(m) }), created_at: js(approvedAt) })));
   runs.push({ id, month: ym(m), total, at: approvedAt, paidAt });
 }

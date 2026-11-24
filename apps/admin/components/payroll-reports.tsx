@@ -10,6 +10,7 @@ import { todayISO } from '@/lib/format';
 import { monthLabel, STATUS } from '@/lib/payroll';
 import { exportUrl } from '@/lib/download';
 import { useMe } from '@/lib/me';
+import { downloadsBlocked, workflowOf } from '@/lib/payroll-approval';
 import { Badge, Card, EmptyState, Field, Input, LinkButton, PageHeader, QueryState, Table, Td, Th } from './ui';
 import { ExportMenu } from './export-menu';
 import { inr } from './pay-form';
@@ -25,6 +26,7 @@ export function payrollFiles(month: string, approved: boolean) {
 export function PayrollReports() {
   const { me } = useMe();
   const [month, setMonth] = useState(todayISO().slice(0, 7));
+  const monthData = useQuery({ queryKey: ['payroll', month], queryFn: () => get<any>(`/payroll/${month}`), enabled: !!me?.features?.payroll && !!month });
   const register = useQuery({ queryKey: ['payroll', month, 'register'], queryFn: () => get<any>(`/payroll/${month}/register`), enabled: !!me?.features?.payroll && !!month });
   if (!me?.features?.payroll) {
     return (
@@ -35,15 +37,18 @@ export function PayrollReports() {
     );
   }
   const approved = register.data?.rows?.some((r: any) => r.payslipId) ?? false;
+  // The salary sheet and register are refused until the owner approves the month (workflow.downloadsAllowed).
+  const blocked = monthData.data ? downloadsBlocked(workflowOf(monthData.data)) : 'Loading…';
   return (
     <>
-      <PageHeader title="Payroll reports" description="The salary sheet, payroll register and payslips of a month. A month not yet approved is marked draft in every file." />
+      <PageHeader title="Payroll reports" description="The salary sheet, payroll register and payslips of a month. The files can be downloaded once the owner approves the month." />
       <div className="grid gap-5 lg:grid-cols-3">
         <Card title="Files for the month">
           <div className="space-y-3">
             <Field label="Month"><Input type="month" value={month} onChange={(e) => setMonth(e.target.value)} /></Field>
             <p className="text-sm text-gray-700">{monthLabel(month || todayISO().slice(0, 7))}{approved ? '' : ' · draft, not approved'}</p>
-            <ExportMenu variant="primary" className="w-full" label="Download" heading={`${month}${approved ? '' : ' · draft'}`} reports={payrollFiles(month, approved)} />
+            <ExportMenu variant="primary" className="w-full" label="Download" heading={month} reports={payrollFiles(month, approved)} blocked={blocked} />
+            {blocked && <p className="text-xs text-gray-600">{blocked}</p>}
             <LinkButton href="/payroll/reports" className="w-full">YTD, PF, IT and reimbursement reports</LinkButton>
             <LinkButton href="/payroll" className="w-full">Open payroll</LinkButton>
           </div>

@@ -145,13 +145,19 @@ describe('payslip details and reimbursements through the API', () => {
     const row = reg.rows.find((r: any) => r.employeeId === emp.id);
     expect(row).toMatchObject({ reimbursement: 1250, netPay: live.result.net });
     expect(reg.totals.reimbursement).toBe(1250);
-    const csv = (await send(owner, 'get', `/payroll/${m}/salary.csv`).expect(200)).text;
-    expect(csv.split(/\r?\n/)[0]).toMatch(/,Reimbursement$/);
+    // The salary sheet comes with approval (migration 037); checked below once approved.
+    expect((await send(owner, 'get', `/payroll/${m}/salary.csv`).expect(409)).body.error.code).toBe('NOT_APPROVED');
 
     await send(owner, 'put', `/employees/${emp.id}/pay-identity`, { pan: 'ABCDE1234F', uan: '100123456789', bankName: 'HDFC Bank', bankIfsc: 'HDFC0001234', bankAccountNumber: '501004278391' }).expect(200);
     await q(`INSERT INTO day_closes (org_id, close_date, closed_by, summary) SELECT $1, d::date, $2, '{"test":true}' FROM generate_series($3::date, ($3::date + interval '1 month' - interval '1 day'), interval '1 day') d ON CONFLICT DO NOTHING`, [DEFAULT_ORG_ID, base.adminId, `${m}-01`]);
     expect((await send(accountant, 'post', `/payroll/${m}/approve`).expect(403)).body.error.code).toBe('ACCESS_DENIED');
+    // This company has an accountant: the month is sent for approval first (migration 037).
+    expect((await send(owner, 'post', `/payroll/${m}/approve`).expect(409)).body.error.code).toBe('NO_PENDING_REQUEST');
+    await send(accountant, 'post', `/payroll/${m}/request-approval`).expect(201);
     await send(owner, 'post', `/payroll/${m}/approve`).expect(200);
+    const csv = (await send(accountant, 'get', `/payroll/${m}/salary.csv`).expect(200)).text;
+    expect(csv.split(/\r?\n/)[0]).toMatch(/,Reimbursement$/);
+    await send(accountant, 'post', `/payroll/${m}/process`).expect(200); // published to the employee
     const slip = await one(`SELECT p.id, p.net_amount::float AS net FROM payslips p JOIN payroll_runs r ON r.id = p.run_id WHERE p.employee_id = $1 AND r.superseded_at IS NULL`, [emp.id]);
     expect(slip.net).toBe(live.result.net);
     const admin = (await send(accountant, 'get', `/payroll/payslips/${slip.id}`).expect(200)).body;

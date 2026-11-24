@@ -8,7 +8,12 @@
  * Off unless PAYROLL_ENABLED=true (guard.ts). While off, every route answers PAYROLL_DISABLED, reads included:
  * frozen payslips and run history hold salaries, so they stay closed too (kept in the database, unchanged).
  * Bank transfer files are deliberately not produced.
- * Owners and accountants (PAY_ADMINS) use every route except approving and reopening a month, which stay with the owner.
+ * Owners and accountants (PAY_ADMINS) use every route except approving, rejecting and reopening a month, which stay with the owner.
+ *
+ * Approval workflow (approval.ts, migration 037): an accountant or owner sends the month for approval
+ * (request-approval: totals and a fingerprint of the calculation are kept), an owner approves or rejects it, then
+ * the approved month is processed (payslips published to employees) and marked paid. The salary sheet and the
+ * register files can be downloaded only from approval on (409 NOT_APPROVED before); the screens show the draft.
  */
 import { Router } from 'express';
 import { z } from 'zod';
@@ -25,6 +30,10 @@ import { assertPayrollEnabled, assertPayrollMonthOpen, lockPayrollMonth } from '
 import { exportFormat, exportLimiter, sendReportFile } from '../reports/report-files.js';
 import { salarySheet, sendPayslipPdf, sendRegisterFile } from './payroll-files.js';
 import { buildRegister, carryNote, computeMonth, currentRun, getPayrollSettings, getPayslipDetails, nextMonth, payslipDetailsFor, payslipLines, savePayrollSettings, savePayslipDetails } from './payroll.service.js';
+import { assertMonthApproved, changesSince, hasActiveAccountant, historySteps, monthsUpTo, monthWorkflow, payrollFingerprint, pendingRequest, WORKFLOW_STATES } from './approval.js';
+import { notify } from '../notifications/notify.js';
+import { Outbox } from '../notifications/live-hub.js';
+import { DateTime } from 'luxon';
 
 
 export { computeMonth } from './payroll.service.js';
@@ -50,6 +59,27 @@ export const monthEnded = (month: string, today: string) => month < today.slice(
 async function approvalWindow(orgId: string, month: string) {
   const today = await defaultDate(orgId);
   return { ended: monthEnded(month, today), today, approvableFrom: `${nextMonth(month)}-01` };
+}
+
+const monthText = (month: string) => DateTime.fromISO(`${month}-01`).toFormat('LLLL yyyy');
+const inr = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+const rupees = (n: number) => `₹${inr.format(n)}`;
+
+/** Live rows of a month with the checks approval makes, under the month lock held by `db`. */
+async function approvableRows(orgId: string, month: string, db: any) {
+  if (await one('SELECT 1 FROM payroll_runs WHERE org_id = $1 AND month = $2 AND superseded_at IS NULL', [orgId, month], db)) throw conflict('MONTH_LOCKED', 'This month is already approved.');
+  // Pay is computed from attendance, so every working day must be confirmed first.
+  // On the transaction's own connection: no other connection is taken while the lock is held.
+  const open = await onClient(db, () => unconfirmedDays(orgId, month));
+  if (open.length) throw conflict('DAYS_UNCONFIRMED', `${open.length} day${open.length > 1 ? 's' : ''} of ${month} still need confirming in Daily close before payroll can be approved.`, { days: open });
+  const rows = (await computeMonth(orgId, month, undefined, db)).filter((r) => r.result);
+  if (!rows.length) throw badRequest('NOTHING_TO_PAY', 'Set the salary of at least one employee first.');
+  return rows;
+}
+
+async function assertMonthEnded(orgId: string, month: string, what: string) {
+  // An unfinished month would freeze full pay before its later absences happen.
+  if (!monthEnded(month, await defaultDate(orgId))) throw conflict('MONTH_NOT_ENDED', `A month can be ${what} only after it has ended.`);
 }
 
 const payColumns = `pay_type, amount::float AS amount, ot_multiplier::float AS ot_multiplier, hours_per_day::float AS hours_per_day,
@@ -284,11 +314,49 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
     },
   }),
 
+  // ── approvals inbox (before /:month, which would take the word as a month) ──
+  route({
+    method: 'get',
+    path: '/approvals',
+    summary: "Months and their approval state, newest first: the owner's inbox (status=PENDING) and the accountant's overview",
+    access: 'admin',
+    ownerOnly: true,
+    allow: PAY_ADMINS,
+    query: z.object({
+      /** PENDING = PENDING_APPROVAL. ALL (default): every month listed. */
+      status: z.enum(['ALL', 'PENDING', ...WORKFLOW_STATES]).default('ALL'),
+      /** How many months back from the current one to list (months with a request waiting are always listed). */
+      months: z.coerce.number().int().min(1).max(36).default(12),
+    }),
+    handler: async ({ query, user }) => {
+      assertPayrollEnabled();
+      const today = await defaultDate(user.orgId);
+      const recent = monthsUpTo(today.slice(0, 7), query.months);
+      const waiting = (await q(`SELECT month FROM payroll_approval_requests WHERE org_id = $1 AND status = 'PENDING'`, [user.orgId])).map((r) => r.month as string);
+      const months = [...new Set([...recent, ...waiting])].sort().reverse();
+      const accountantRequired = await hasActiveAccountant(user.orgId);
+      const want = query.status === 'PENDING' ? 'PENDING_APPROVAL' : query.status;
+      const items = [];
+      for (const month of months) {
+        const workflow = await monthWorkflow(user.orgId, month, undefined, undefined, accountantRequired);
+        if (want !== 'ALL' && workflow.state !== want) continue;
+        const run = await currentRun(user.orgId, month);
+        items.push({
+          month,
+          monthEnded: monthEnded(month, today),
+          workflow,
+          run: run ? { id: run.id, revision: run.revision, status: run.status, totalNet: run.total_net, employees: run.employees, approvedAt: run.approved_at, approvedBy: run.approved_by_name ?? null } : null,
+        });
+      }
+      return { items, pendingCount: waiting.length, accountantRequired };
+    },
+  }),
+
   // ── month ──
   route({
     method: 'get',
     path: '/:month',
-    summary: 'Payroll for a month: frozen payslips if approved, otherwise live numbers',
+    summary: 'Payroll for a month: frozen payslips if approved, otherwise live numbers (a draft); with its approval workflow',
     access: 'admin',
     ownerOnly: true,
     allow: PAY_ADMINS,
@@ -299,16 +367,17 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
       const run = await runFor(user.orgId, params.month);
       if (run) {
         const slips = await q(`SELECT id, employee_id, net_amount::float AS net_amount, data FROM payslips WHERE run_id = $1 ORDER BY data->'employee'->>'fullName'`, [run.id]);
-        return { month: params.month, run, approval: await approvalWindow(user.orgId, params.month), rows: slips.map((s) => ({ ...s.data, payslipId: s.id, lines: payslipLines(s.data) })) };
+        return { month: params.month, run, approval: await approvalWindow(user.orgId, params.month), workflow: await monthWorkflow(user.orgId, params.month), rows: slips.map((s) => ({ ...s.data, payslipId: s.id, lines: payslipLines(s.data) })) };
       }
       const rows = await computeMonth(user.orgId, params.month);
-      return { month: params.month, run: null, approval: await approvalWindow(user.orgId, params.month), rows: rows.map((r) => ({ ...r, lines: r.result ? payslipLines(r) : null })) };
+      const workflow = await monthWorkflow(user.orgId, params.month, undefined, payrollFingerprint(rows));
+      return { month: params.month, run: null, approval: await approvalWindow(user.orgId, params.month), workflow, rows: rows.map((r) => ({ ...r, lines: r.result ? payslipLines(r) : null })) };
     },
   }),
   route({
     method: 'get',
     path: '/:month/register',
-    summary: 'Payroll register: one row per paid employee (earnings, deductions, net pay) with totals; format=xlsx|pdf: as a file (a month not yet approved is marked draft)',
+    summary: 'Payroll register: one row per paid employee (earnings, deductions, net pay) with totals; format=xlsx|pdf: as a file, only once the month is approved (409 NOT_APPROVED before; the JSON draft stays available)',
     access: 'admin',
     afterAuth: [exportLimiter],
     ownerOnly: true,
@@ -317,15 +386,63 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
     query: z.object({ format: z.enum(['json', 'xlsx', 'pdf']).default('json') }),
     handler: async ({ params, query, user, req, res }) => {
       assertPayrollEnabled();
+      if (query.format !== 'json') await assertMonthApproved(user.orgId, params.month);
       const register = await buildRegister(user.orgId, params.month);
-      if (query.format === 'json') return register;
+      if (query.format === 'json') return { ...register, draft: !register.run };
       await sendRegisterFile({ user, req, res }, query.format, register);
     },
   }),
   route({
     method: 'post',
+    path: '/:month/request-approval',
+    summary: 'Send the month for approval: keeps its totals and a fingerprint of the calculation, and tells the owners',
+    access: 'admin',
+    ownerOnly: true,
+    allow: PAY_ADMINS,
+    params: monthParam,
+    body: z.object({ note: optionalText(500) }),
+    handler: async ({ params, body, user, req, res }) => {
+      assertPayrollEnabled();
+      await assertMonthEnded(user.orgId, params.month, 'sent for approval');
+      const outbox = new Outbox();
+      const workflow = await tx(async (db) => {
+        // The same lock and checks as approval, so what is snapshotted is what an approval now would freeze.
+        await lockPayrollMonth(user.orgId, params.month, db, 'exclusive');
+        const rows = await approvableRows(user.orgId, params.month, db);
+        const fp = payrollFingerprint(rows);
+        const pending = await pendingRequest(user.orgId, params.month, db);
+        if (pending && pending.fingerprint === fp.fingerprint) {
+          throw conflict('ALREADY_PENDING', 'This month is already waiting for approval.', { requestId: pending.id, requestedAt: pending.requested_at });
+        }
+        // A request whose calculation changed since is replaced by this one (kept in the history).
+        if (pending) await q(`UPDATE payroll_approval_requests SET status = 'REPLACED', decided_by = $2, decided_at = now() WHERE id = $1`, [pending.id, user.id], db);
+        const row = await one(
+          `INSERT INTO payroll_approval_requests (org_id, month, requested_by, note, snapshot, lines, fingerprint) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+          [user.orgId, params.month, user.id, body.note ?? null, JSON.stringify(fp.snapshot), JSON.stringify(fp.lines), fp.fingerprint],
+          db,
+        );
+        if (pending) await q(`UPDATE payroll_approval_requests SET replaced_by = $2 WHERE id = $1`, [pending.id, row.id], db);
+        await audit({ actor: user, action: 'payroll.request_approval', resourceType: 'payroll_approval_request', resourceId: row.id, after: { month: params.month, ...fp.snapshot, note: body.note ?? null, replaced: pending?.id ?? null }, req }, db);
+        // To every owner (an unaddressed payroll notification reaches owners only: it has no workplace).
+        await notify(db, outbox, {
+          type: 'PAYROLL_APPROVAL_REQUESTED',
+          severity: 'INFO',
+          orgId: user.orgId,
+          body: `${user.fullName} sent ${monthText(params.month)} payroll for approval: ${fp.snapshot.employees} employee${fp.snapshot.employees === 1 ? '' : 's'}, net pay ${rupees(fp.snapshot.net)}.${body.note ? ` Note: "${body.note}"` : ''}`,
+          data: { month: params.month, requestId: row.id },
+          dedupeKey: `payroll-request:${row.id}`,
+        });
+        return monthWorkflow(user.orgId, params.month, db, fp);
+      });
+      outbox.flush();
+      res.status(201);
+      return workflow;
+    },
+  }),
+  route({
+    method: 'post',
     path: '/:month/approve',
-    summary: 'Approve the month: freezes a payslip per employee, locks the month and carries any shortfall into the next month',
+    summary: 'Approve the month (owner): needs a request waiting unless the company has no active accountant; freezes a payslip per employee, locks the month and carries any shortfall into the next month',
     access: 'admin',
     ownerOnly: true,
     params: monthParam,
@@ -333,21 +450,23 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
     body: z.object({ expectedTotalNet: z.number().min(0).optional() }),
     handler: async ({ params, body, user, req }) => {
       assertPayrollEnabled();
-      // An unfinished month would freeze full pay before its later absences happen.
-      if (!monthEnded(params.month, await defaultDate(user.orgId))) throw conflict('MONTH_NOT_ENDED', 'A month can be approved only after it has ended.');
+      await assertMonthEnded(user.orgId, params.month, 'approved');
       const org = await one('SELECT name FROM organizations WHERE id = $1', [user.orgId]);
-      return tx(async (db) => {
+      const outbox = new Outbox();
+      const result = await tx(async (db) => {
         // Exclusive month lock first: changes already under way (attendance, leave, overtime, adjustments)
         // commit before it is granted, and new ones wait, so what is computed below is what gets frozen.
         await lockPayrollMonth(user.orgId, params.month, db, 'exclusive');
-        if (await one('SELECT 1 FROM payroll_runs WHERE org_id = $1 AND month = $2 AND superseded_at IS NULL', [user.orgId, params.month], db)) throw conflict('MONTH_LOCKED', 'This month is already approved.');
-        // Pay is computed from attendance, so every working day must be confirmed first.
-        // On the transaction's own connection: no other connection is taken while the lock is held.
-        const open = await onClient(db, () => unconfirmedDays(user.orgId, params.month));
-        if (open.length) throw conflict('DAYS_UNCONFIRMED', `${open.length} day${open.length > 1 ? 's' : ''} of ${params.month} still need confirming in Daily close before payroll can be approved.`, { days: open });
-        const rows = (await computeMonth(user.orgId, params.month, undefined, db)).filter((r) => r.result);
-        if (!rows.length) throw badRequest('NOTHING_TO_PAY', 'Set the salary of at least one employee first.');
+        const rows = await approvableRows(user.orgId, params.month, db);
         const total = rows.reduce((n, r) => n + r.result!.net, 0);
+        const fp = payrollFingerprint(rows);
+        const pending = await pendingRequest(user.orgId, params.month, db);
+        if (!pending && (await hasActiveAccountant(user.orgId, db))) {
+          throw conflict('NO_PENDING_REQUEST', 'This month has not been sent for approval. Your accountant (or you) sends it for approval first.');
+        }
+        if (pending && pending.fingerprint !== fp.fingerprint) {
+          throw conflict('CHANGED_SINCE_REQUEST', 'Pay changed after this month was sent for approval. Check the new totals and send it for approval again.', { requestId: pending.id, ...changesSince(pending, fp) });
+        }
         if (body.expectedTotalNet !== undefined && Math.abs(body.expectedTotalNet - total) >= 0.5) {
           throw conflict('TOTAL_CHANGED', 'Pay changed since you reviewed it. Check the new totals and approve again.', { expectedTotalNet: body.expectedTotalNet, totalNet: total });
         }
@@ -379,16 +498,110 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
             db,
           );
         }
+        // The request is decided; without one (no active accountant) it is recorded as made and approved by the owner.
+        const requestId: string = pending
+          ? (await one(`UPDATE payroll_approval_requests SET status = 'APPROVED', decided_by = $2, decided_at = now(), run_id = $3 WHERE id = $1 RETURNING id`, [pending.id, user.id, run.id], db))!.id
+          : (
+              await one(
+                `INSERT INTO payroll_approval_requests (org_id, month, status, requested_by, snapshot, lines, fingerprint, direct, decided_by, decided_at, run_id)
+                 VALUES ($1,$2,'APPROVED',$3,$4,$5,$6,true,$3,now(),$7) RETURNING id`,
+                [user.orgId, params.month, user.id, JSON.stringify(fp.snapshot), JSON.stringify(fp.lines), fp.fingerprint, run.id],
+                db,
+              )
+            )!.id;
         const carried = carries.reduce((n, r) => n + r.result!.carryForward, 0);
-        await audit({ actor: user, action: 'payroll.approve', resourceType: 'payroll_run', resourceId: run.id, after: { month: params.month, employees: rows.length, totalNet: total, carriedForward: carried, carriedTo: carries.length ? next : null }, req }, db);
-        return run;
+        await audit({ actor: user, action: 'payroll.approve', resourceType: 'payroll_run', resourceId: run.id, after: { month: params.month, employees: rows.length, totalNet: total, carriedForward: carried, carriedTo: carries.length ? next : null, requestId, direct: !pending }, req }, db);
+        if (pending && pending.requested_by !== user.id) {
+          await notify(db, outbox, {
+            type: 'PAYROLL_APPROVED',
+            severity: 'INFO',
+            orgId: user.orgId,
+            recipientId: pending.requested_by,
+            body: `${user.fullName} approved ${monthText(params.month)} payroll (net pay ${rupees(total)}). It can now be processed and the salary list downloaded.`,
+            data: { month: params.month, requestId, runId: run.id },
+            dedupeKey: `payroll-approved:${requestId}`,
+          });
+        }
+        return { ...run, workflow: await monthWorkflow(user.orgId, params.month, db) };
       });
+      outbox.flush();
+      return result;
+    },
+  }),
+  route({
+    method: 'post',
+    path: '/:month/reject',
+    summary: 'Send a month waiting for approval back (owner; reason required): it returns to draft and the requester is told',
+    access: 'admin',
+    ownerOnly: true,
+    params: monthParam,
+    body: z.object({ reason: z.string().trim().min(3).max(500) }),
+    handler: async ({ params, body, user, req }) => {
+      assertPayrollEnabled();
+      const outbox = new Outbox();
+      const workflow = await tx(async (db) => {
+        await lockPayrollMonth(user.orgId, params.month, db, 'exclusive'); // not at the same time as an approval
+        const pending = await pendingRequest(user.orgId, params.month, db);
+        if (!pending) throw conflict('NO_PENDING_REQUEST', 'This month is not waiting for approval.');
+        await q(`UPDATE payroll_approval_requests SET status = 'REJECTED', decided_by = $2, decided_at = now(), decision_reason = $3 WHERE id = $1`, [pending.id, user.id, body.reason], db);
+        await audit({ actor: user, action: 'payroll.reject', resourceType: 'payroll_approval_request', resourceId: pending.id, before: { month: params.month, ...pending.snapshot }, reason: body.reason, req }, db);
+        if (pending.requested_by !== user.id) {
+          await notify(db, outbox, {
+            type: 'PAYROLL_REJECTED',
+            severity: 'WARNING',
+            orgId: user.orgId,
+            recipientId: pending.requested_by,
+            body: `${user.fullName} sent ${monthText(params.month)} payroll back: "${body.reason}"`,
+            data: { month: params.month, requestId: pending.id },
+            dedupeKey: `payroll-rejected:${pending.id}`,
+          });
+        }
+        return monthWorkflow(user.orgId, params.month, db);
+      });
+      outbox.flush();
+      return workflow;
+    },
+  }),
+  route({
+    method: 'post',
+    path: '/:month/process',
+    summary: 'Process an approved month: publishes the payslips to employees (idempotent)',
+    access: 'admin',
+    ownerOnly: true,
+    allow: PAY_ADMINS,
+    params: monthParam,
+    handler: async ({ params, user, req }) => {
+      assertPayrollEnabled();
+      const outbox = new Outbox();
+      const out = await tx(async (db) => {
+        await lockPayrollMonth(user.orgId, params.month, db, 'exclusive'); // not while it is being reopened
+        const run = await currentRun(user.orgId, params.month, db);
+        if (!run) throw conflict('NOT_APPROVED', 'This month is not approved (or was reopened). It can be processed once the owner approves it.');
+        if (run.processed_at) return { alreadyProcessed: true, workflow: await monthWorkflow(user.orgId, params.month, db) };
+        await q(`UPDATE payroll_runs SET processed_at = now(), processed_by = $2 WHERE id = $1`, [run.id, user.id], db);
+        const slips = await q(`SELECT id, employee_id FROM payslips WHERE run_id = $1`, [run.id], db);
+        for (const s of slips) {
+          await notify(db, outbox, {
+            type: 'PAYSLIP_PUBLISHED',
+            severity: 'INFO',
+            audience: 'EMPLOYEE',
+            employeeId: s.employee_id,
+            body: `Your payslip for ${monthText(params.month)} is ready.`,
+            data: { month: params.month, payslipId: s.id },
+            dedupeKey: `payslip-published:${s.id}`,
+          });
+        }
+        await audit({ actor: user, action: 'payroll.process', resourceType: 'payroll_run', resourceId: run.id, after: { month: params.month, revision: run.revision, payslips: slips.length }, req }, db);
+        return { alreadyProcessed: false, workflow: await monthWorkflow(user.orgId, params.month, db) };
+      });
+      outbox.flush();
+      return out;
     },
   }),
   route({
     method: 'post',
     path: '/:month/paid',
-    summary: 'Mark an approved month as paid',
+    summary: 'Mark a processed month as paid',
     access: 'admin',
     ownerOnly: true,
     allow: PAY_ADMINS,
@@ -396,13 +609,14 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
     handler: async ({ params, user, req }) => {
       assertPayrollEnabled();
       // Under the month lock (as approve and reopen), so a reopen cannot slip in between the check and the update;
-      // only the current run (not superseded) that is APPROVED is marked.
+      // only the current run (not superseded) that is APPROVED and processed is marked.
       return tx(async (db) => {
         await lockPayrollMonth(user.orgId, params.month, db, 'exclusive');
         const run = await currentRun(user.orgId, params.month, db);
         if (!run) throw conflict('NOT_APPROVED', 'This month is not approved (or was reopened). Approve it before marking it paid.');
         if (run.status === 'PAID') throw conflict('ALREADY_PAID', 'This month is already marked as paid.');
-        const marked = await one(`UPDATE payroll_runs SET status = 'PAID', paid_at = now() WHERE id = $1 AND superseded_at IS NULL AND status = 'APPROVED' RETURNING id`, [run.id], db);
+        if (!run.processed_at) throw conflict('NOT_PROCESSED', 'Process this month (publish the payslips) before marking it paid.');
+        const marked = await one(`UPDATE payroll_runs SET status = 'PAID', paid_at = now(), paid_by = $2 WHERE id = $1 AND superseded_at IS NULL AND status = 'APPROVED' RETURNING id`, [run.id, user.id], db);
         if (!marked) throw conflict('NOT_APPROVED', 'This month is not approved (or was reopened). Approve it before marking it paid.');
         await audit({ actor: user, action: 'payroll.paid', resourceType: 'payroll_run', resourceId: run.id, req }, db);
         return currentRun(user.orgId, params.month, db);
@@ -445,17 +659,23 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
   route({
     method: 'get',
     path: '/:month/history',
-    summary: 'Every revision of a month, newest first, including superseded runs',
+    summary: 'Every revision of a month, newest first, including superseded runs; view=steps: every workflow step (request, approve / reject, process, paid, reopen), oldest first',
     access: 'admin',
     ownerOnly: true,
     allow: PAY_ADMINS,
     params: monthParam,
-    handler: async ({ params, user }) => {
+    query: z.object({ view: z.enum(['runs', 'steps']).default('runs') }),
+    handler: async ({ params, query, user }) => {
       assertPayrollEnabled(); // totals and who approved them are payroll information too
+      if (query.view === 'steps') {
+        return { month: params.month, workflow: await monthWorkflow(user.orgId, params.month), steps: await historySteps(user.orgId, params.month) };
+      }
       return q(
         `SELECT r.id, r.revision, r.status, r.total_net::float AS total_net, r.employees, r.approved_at, r.paid_at, r.superseded_at, r.supersede_reason,
-                a.full_name AS approved_by_name, s.full_name AS superseded_by_name
+                a.full_name AS approved_by_name, s.full_name AS superseded_by_name, r.processed_at, pr.full_name AS processed_by_name, pa.full_name AS paid_by_name,
+                (SELECT q.id FROM payroll_approval_requests q WHERE q.run_id = r.id) AS request_id
          FROM payroll_runs r LEFT JOIN users a ON a.id = r.approved_by LEFT JOIN users s ON s.id = r.superseded_by
+           LEFT JOIN users pr ON pr.id = r.processed_by LEFT JOIN users pa ON pa.id = r.paid_by
          WHERE r.org_id = $1 AND r.month = $2 ORDER BY r.revision DESC`,
         [user.orgId, params.month],
       );
@@ -464,7 +684,7 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
   route({
     method: 'get',
     path: '/:month/salary.csv',
-    summary: 'Salary sheet for the month (CSV) — for your accountant (not a bank transfer file)',
+    summary: 'Salary sheet for the month (CSV; format=xlsx|pdf) — only once the month is approved (409 NOT_APPROVED before); not a bank transfer file',
     access: 'admin',
     afterAuth: [exportLimiter],
     ownerOnly: true,
@@ -474,6 +694,8 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
     query: z.object({ format: exportFormat }),
     handler: async ({ params, query, user, res, req }) => {
       assertPayrollEnabled();
+      // The monthly salary list is released by the owner's approval (client requirement); the screens show the draft.
+      await assertMonthApproved(user.orgId, params.month);
       const register = await buildRegister(user.orgId, params.month);
       const { head, table } = salarySheet(params.month, register);
       if (query.format !== 'csv') {

@@ -13,7 +13,12 @@ export interface Me {
     attendance?: boolean;
     viewPayroll?: boolean;
     editPayroll?: boolean;
+    /** Send a month for approval (owner, accountant). */
+    requestPayrollApproval?: boolean;
+    /** Approve or reject a month, and reopen it (owner). */
     approvePayroll?: boolean;
+    /** Publish an approved month's payslips to employees (owner, accountant). */
+    processPayroll?: boolean;
     markPayrollPaid?: boolean;
     viewPayIdentity?: boolean;
     editPayIdentity?: boolean;

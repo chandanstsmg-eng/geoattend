@@ -13,10 +13,8 @@ function ComingSoon({ title, children }: { title: string; children: string }) {
   );
 }
 
-/** PLACEHOLDER — replaced by the payroll approval requests list (the accountant asks, the owner approves). */
-export function PayrollApprovalRequests() {
-  return <ComingSoon title="Payroll approval requests">Payroll approval requests — coming in this release. You will send a month to the owner for approval and follow the answer here.</ComingSoon>;
-}
+/** The payroll approval requests list (the accountant asks, the owner approves): built in approval-requests.tsx. */
+export { PayrollApprovalRequests } from './approval-requests';
 
 /** PLACEHOLDER — replaced by the advance and loan requests list. */
 export function AdvanceLoanRequests() {

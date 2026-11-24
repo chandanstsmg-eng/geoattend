@@ -1,4 +1,4 @@
-/** One approved payslip, as a PDF to open, keep or share, and a share button for a text summary (WhatsApp, e-mail…). */
+/** One published payslip, as a PDF to open, keep or share, and a share button for a text summary (WhatsApp, e-mail…). */
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Alert, Share, StyleSheet, Text, View } from 'react-native';
@@ -50,7 +50,7 @@ export default function PayslipScreen() {
       <Card>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
           <H2>{monthName(p.month)}</H2>
-          <Badge label={p.status === 'PAID' ? 'Paid' : 'Approved'} tone={p.status === 'PAID' ? 'success' : 'info'} />
+          <Badge label={p.status === 'PAID' ? 'Paid' : 'Ready'} tone={p.status === 'PAID' ? 'success' : 'info'} />
         </View>
         <Muted>{p.company_name}</Muted>
         <Text style={st.net}>{inr(r.net)}</Text>

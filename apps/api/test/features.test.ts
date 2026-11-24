@@ -323,6 +323,9 @@ describe('payroll', () => {
     expect(csv.text).toContain('13500');
 
     const token = await mobileLogin(app, emp.email);
+    // Employees see a month's payslips once it is processed (migration 037).
+    expect((await request(app).get('/api/v1/me/earnings').set(bearer(token)).expect(200)).body.payslips).toEqual([]);
+    await agent.post(`/api/v1/payroll/${month}/process`).set('X-CSRF-Token', csrf).send({}).expect(200);
     const mine = (await request(app).get('/api/v1/me/earnings').set(bearer(token)).expect(200)).body;
     expect(mine.payslips[0].net_amount).toBe(13500);
     const slip = (await request(app).get(`/api/v1/me/payslips/${mine.payslips[0].id}`).set(bearer(token)).expect(200)).body;

@@ -8,6 +8,7 @@ import { useQuery } from '@tanstack/react-query';
 import { get } from '@/lib/api';
 import { todayISO } from '@/lib/format';
 import { useMe } from '@/lib/me';
+import { downloadsBlocked, workflowOf } from '@/lib/payroll-approval';
 import { EmptyState, PageHeader } from '@/components/ui';
 import { MonthStatus } from '@/components/accountant/month-status';
 import { PastMonths } from '@/components/accountant/past-months';
@@ -35,7 +36,7 @@ function Dashboard({ name }: { name: string }) {
   const month = todayISO().slice(0, 7);
   // Shares the cache with MonthStatus: whether this month's files are still drafts.
   const data = useQuery({ queryKey: ['payroll', month], queryFn: () => get<any>(`/payroll/${month}`) });
-  const approved = !!data.data?.run;
+  const blocked = data.data ? downloadsBlocked(workflowOf(data.data)) : 'Loading…';
   return (
     <>
       <PageHeader title="Accountant dashboard" description={`Payroll at a glance for ${name.split(' ')[0]}: this month, the last months and what still needs details.`} />
@@ -46,7 +47,7 @@ function Dashboard({ name }: { name: string }) {
           <RecentAdjustments month={month} />
         </div>
         <div className="min-w-0 space-y-5">
-          <QuickLinks month={month} approved={approved} />
+          <QuickLinks month={month} blocked={blocked} />
           <ReportLinks month={month} />
           <PastMonths month={month} />
           <PayrollApprovalRequests />

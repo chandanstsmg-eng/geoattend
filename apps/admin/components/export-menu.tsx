@@ -4,8 +4,8 @@
  * current filters. The file is fetched with the session cookies, so the button can say it is being
  * prepared and give the API's reason when it is refused (too many rows for a PDF, module not in plan…).
  */
-import { useState, type ReactNode } from 'react';
-import { Download, FileSpreadsheet, FileText, Loader2 } from 'lucide-react';
+import { useId, useState, type ReactNode } from 'react';
+import { Download, FileSpreadsheet, FileText, Loader2, Lock } from 'lucide-react';
 import { ApiError, errorMessage } from '@/lib/api';
 import { downloadFile, FORMAT_EXT, FORMAT_LABEL, type ExportFormat } from '@/lib/download';
 import { Button, cx, Menu, Modal, type MenuItem } from './ui';
@@ -50,6 +50,8 @@ export function useDownload() {
       toast(`Downloaded ${name}`);
     } catch (err) {
       if (err instanceof ApiError && (err.code === 'PDF_TOO_MANY_ROWS' || err.code === 'TOO_MANY_EMPLOYEES')) setTooBig({ message: err.message, excel: err.code === 'PDF_TOO_MANY_ROWS' ? job.excel : undefined });
+      // Payroll files of a month not approved yet (or reopened since the page loaded).
+      else if (err instanceof ApiError && err.code === 'NOT_APPROVED') toast(`${job.what} is available after the owner approves this month.`, 'error');
       else toast(`${job.what} could not be downloaded. ${job.explain ? job.explain(err) : errorMessage(err)}`, 'error');
     } finally {
       setBusy(null);
@@ -74,8 +76,19 @@ export function useDownload() {
  * The Export dropdown. With one report it lists the formats; with several, each report's formats
  * under its own heading. `heading` states what the files cover (period, filters).
  */
-export function ExportMenu({ reports, heading, label = 'Export', variant = 'secondary', size = 'md', className, footer }: { reports: ExportReport[]; heading?: ReactNode; label?: string; variant?: keyof typeof triggerCls; size?: 'sm' | 'md'; className?: string; footer?: MenuItem[] }) {
+export function ExportMenu({ reports, heading, label = 'Export', variant = 'secondary', size = 'md', className, footer, blocked }: { reports: ExportReport[]; heading?: ReactNode; label?: string; variant?: keyof typeof triggerCls; size?: 'sm' | 'md'; className?: string; footer?: MenuItem[]; /** Why none of these files can be downloaded yet: the trigger is disabled and says so. */ blocked?: string | null }) {
   const { busy, run, dialog } = useDownload();
+  const hintId = useId();
+  if (blocked) {
+    return (
+      <span className={cx('inline-flex flex-col', className)} title={blocked}>
+        <button type="button" disabled aria-describedby={hintId} className={cx('inline-flex w-full cursor-not-allowed items-center justify-center gap-1.5 whitespace-nowrap rounded-md opacity-60', sizeCls[size], triggerCls[variant])}>
+          <Lock className="h-4 w-4" aria-hidden /> {label}
+        </button>
+        <span id={hintId} className="sr-only">{blocked}</span>
+      </span>
+    );
+  }
   const job = (r: ExportReport, f: ExportFormat): Job => {
     const formats = r.formats ?? ALL_FORMATS;
     return {

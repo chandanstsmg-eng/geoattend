@@ -100,7 +100,7 @@ describe('payroll register as a file', () => {
     expect(ashaRow.getCell(net).value).toBe(reg.rows.find((r: any) => r.employeeId === asha.id).netPay);
   });
 
-  it('pdf: landscape A4, audited; a month not yet approved is a draft', async () => {
+  it('pdf: landscape A4, audited; a month not yet approved has no file (migration 037)', async () => {
     const res = await bytes(owner.agent.get(`/api/v1/payroll/${approvedMonth}/register?format=pdf`)).expect(200);
     expect(res.headers['content-type']).toBe('application/pdf');
     expect(res.body.subarray(0, 5).toString()).toBe('%PDF-');
@@ -108,8 +108,9 @@ describe('payroll register as a file', () => {
     expect(w).toBeGreaterThan(h); // landscape
     const audit = await one(`SELECT after_data FROM audit_logs WHERE action = 'report.export' AND resource_type = 'payroll_register_pdf' ORDER BY created_at DESC LIMIT 1`);
     expect(audit.after_data).toMatchObject({ month: approvedMonth, format: 'pdf', rows: 2, approved: true });
-    const draft = await bytes(owner.agent.get(`/api/v1/payroll/${draftMonth}/register?format=xlsx`)).expect(200);
-    expect(draft.headers['content-disposition']).toBe(`attachment; filename="payroll_register_${draftMonth}_draft.xlsx"`);
+    // The salary list is released by the owner's approval: a draft month answers 409 NOT_APPROVED; its JSON stays.
+    expect((await owner.agent.get(`/api/v1/payroll/${draftMonth}/register?format=xlsx`).expect(409)).body.error.code).toBe('NOT_APPROVED');
+    expect((await owner.agent.get(`/api/v1/payroll/${draftMonth}/register`).expect(200)).body).toMatchObject({ status: 'DRAFT', draft: true });
     await owner.agent.get(`/api/v1/payroll/${approvedMonth}/register?format=csv`).expect(400);
   });
 });
@@ -130,8 +131,10 @@ describe('payslip PDF', () => {
     expect((await owner.agent.get(`/api/v1/payroll/payslips/${ashaSlip}`).expect(200)).body.lines.netPay).toBeGreaterThan(0);
   });
 
-  it('employee: their own payslip only', async () => {
+  it('employee: their own payslip only, once the month is processed', async () => {
     const auth = { Authorization: `Bearer ${await mobileLogin(app, asha.email)}` };
+    await request(app).get(`/api/v1/me/payslips/${ashaSlip}?format=pdf`).set(auth).expect(404);
+    await post(`/payroll/${approvedMonth}/process`).expect(200);
     const mine = await bytes(request(app).get(`/api/v1/me/payslips/${ashaSlip}?format=pdf`).set(auth)).expect(200);
     expect(mine.headers['content-type']).toBe('application/pdf');
     expect(mine.body.subarray(0, 5).toString()).toBe('%PDF-');
