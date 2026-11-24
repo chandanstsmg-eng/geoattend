@@ -58,6 +58,7 @@ function IdentityEditor({ employeeId, employeeName, initial }: { employeeId: str
       setReplacing(false);
       setRevealed(null);
       qc.invalidateQueries({ queryKey: ['pay-identity', employeeId] });
+      qc.invalidateQueries({ queryKey: ['pay-identity', 'status'] }); // the accountant dashboard's missing-details card
     },
     onError: (e) => setErrors(serverFieldErrors(e)),
   });

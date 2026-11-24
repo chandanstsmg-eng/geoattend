@@ -107,21 +107,35 @@ export function formToIdentity(f: IdentityForm): { value: Record<string, string 
   return { value, errors };
 }
 
-/**
- * What is still missing to pay an employee and file for them: the bank account and IFSC when paid by
- * bank, PAN, and the UAN / ESI number while the company deducts PF / ESI and the employee is not opted out.
- */
-export function missingIdentity(p: Partial<PayIdentity> | null | undefined, statutory: { pf?: boolean; esi?: boolean } = {}): string[] {
-  const out: string[] = [];
-  if (!p) return ['pay details'];
-  const byBank = !p.paymentMode || p.paymentMode === 'BANK';
-  if (byBank && !(p.hasBankAccount || p.bankAccountLast4)) out.push('bank account');
-  if (byBank && !p.bankIfsc) out.push('IFSC');
-  if (!p.pan) out.push('PAN');
-  if (statutory.pf && !p.uan) out.push('UAN');
-  if (statutory.esi && !p.esiNumber) out.push('ESI number');
-  return out;
+/** A row of GET /employees/pay-identity/status (API-CONTRACT-CORE.md § 2): names of missing fields only, no values. */
+export interface PayIdentityStatusRow {
+  employeeId: string;
+  fullName: string;
+  employeeCode: string | null;
+  isActive: boolean;
+  workplaceName: string | null;
+  paymentMode: PaymentMode;
+  hasRecord: boolean;
+  updatedAt: string | null;
+  missing: string[];
 }
+export interface PayIdentityStatus { items: PayIdentityStatusRow[]; total: number; incomplete: number; limit: number; offset: number }
+
+/**
+ * The fields that must be there to pay an employee and file for them, as the status endpoint's `fields`:
+ * the bank account and IFSC (the API counts them only for bank payments), PAN, and the UAN / ESI number
+ * while the company deducts PF / ESI.
+ */
+export function statusFields(statutory: { pf?: boolean; esi?: boolean } = {}): string[] {
+  return ['bankAccount', 'bankIfsc', 'pan', ...(statutory.pf ? ['uan'] : []), ...(statutory.esi ? ['esiNumber'] : [])];
+}
+
+const MISSING_LABEL: Record<string, string> = {
+  pfNumber: 'PF number', uan: 'UAN', esiNumber: 'ESI number', pan: 'PAN', aadhaarLast4: 'Aadhaar', bankAccount: 'bank account',
+  bankIfsc: 'IFSC', bankName: 'bank name', bankAccountHolder: 'account holder',
+};
+/** A missing field's name as the API sends it, in words ("bankIfsc" → "IFSC"); unknown names as sent. */
+export const missingLabel = (field: string) => MISSING_LABEL[field] ?? field;
 
 /** "•••• 1234", or a dash. */
 export const masked = (last4: string | null | undefined) => (last4 ? `•••• ${last4}` : '—');

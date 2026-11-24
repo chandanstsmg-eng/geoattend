@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aadhaarToLast4, companyToForm, formToCompany, formToIdentity, identityToForm, missingIdentity } from './pay-identity.ts';
+import { aadhaarToLast4, companyToForm, formToCompany, formToIdentity, identityToForm, missingLabel, statusFields } from './pay-identity.ts';
 
 const blank = identityToForm(null);
 
@@ -41,11 +41,12 @@ test('blank fields clear, an empty account number keeps the stored one, payment 
   assert.ok(!('bankAccountNumber' in r.value!));
 });
 
-test('missing details depend on payment mode and on the deductions in use', () => {
-  const p = { paymentMode: 'BANK' as const, pan: null, uan: null, esiNumber: null, bankIfsc: null, hasBankAccount: false, bankAccountLast4: null };
-  assert.deepEqual(missingIdentity(p as any), ['bank account', 'IFSC', 'PAN']);
-  assert.deepEqual(missingIdentity({ ...p, paymentMode: 'CASH' } as any, { pf: true, esi: true }), ['PAN', 'UAN', 'ESI number']);
-  assert.deepEqual(missingIdentity({ ...p, paymentMode: 'CASH', pan: 'ABCDE1234F' } as any), []);
+test('missing-details check: fields asked of the status endpoint follow the deductions in use', () => {
+  assert.deepEqual(statusFields(), ['bankAccount', 'bankIfsc', 'pan']);
+  assert.deepEqual(statusFields({ pf: true, esi: true }), ['bankAccount', 'bankIfsc', 'pan', 'uan', 'esiNumber']);
+  assert.equal(missingLabel('bankIfsc'), 'IFSC');
+  assert.equal(missingLabel('bankAccount'), 'bank account');
+  assert.equal(missingLabel('somethingNew'), 'somethingNew');
 });
 
 test('company payslip details: formats as the API checks them', () => {
