@@ -14,6 +14,7 @@ import { PastMonths } from '@/components/accountant/past-months';
 import { MissingDetails } from '@/components/accountant/missing-details';
 import { RecentAdjustments } from '@/components/accountant/recent-adjustments';
 import { QuickLinks } from '@/components/accountant/quick-links';
+import { ReportLinks } from '@/components/accountant/report-links';
 import { AdvanceLoanRequests, PayrollApprovalRequests } from '@/components/accountant/placeholders';
 
 export default function AccountantDashboardPage() {
@@ -46,6 +47,7 @@ function Dashboard({ name }: { name: string }) {
         </div>
         <div className="min-w-0 space-y-5">
           <QuickLinks month={month} approved={approved} />
+          <ReportLinks month={month} />
           <PastMonths month={month} />
           <PayrollApprovalRequests />
           <AdvanceLoanRequests />
