@@ -24,6 +24,8 @@ test('each rule matches the API', () => {
   assert.ok(r.errors.aadhaarLast4);
   assert.equal(r.value, null);
   assert.deepEqual(formToIdentity({ ...blank, esiNumber: '12345678901234567' }).errors, {});
+  assert.deepEqual(formToIdentity({ ...blank, pfNumber: 'kn/blr/0012345/000/0000042' }).errors, {});
+  assert.match(formToIdentity({ ...blank, pfNumber: 'KN.BLR#12' }).errors.pfNumber!, /letters, digits/);
 });
 
 test('a full Aadhaar never leaves the browser: only its last 4 digits are sent', () => {

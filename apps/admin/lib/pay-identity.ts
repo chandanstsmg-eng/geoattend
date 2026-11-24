@@ -68,7 +68,7 @@ export const RULES = {
   pan: { test: (v: string) => /^[A-Z]{5}\d{4}[A-Z]$/.test(v), message: 'PAN is 5 letters, 4 digits and a letter, e.g. ABCDE1234F.' },
   aadhaarLast4: { test: (v: string) => /^\d{4}$/.test(v), message: 'Enter the last 4 digits of the Aadhaar number.' },
   bankIfsc: { test: (v: string) => /^[A-Z]{4}0[A-Z0-9]{6}$/.test(v), message: 'IFSC is 11 characters: 4 letters, a zero, then 6 letters or digits, e.g. SBIN0001234.' },
-  pfNumber: { test: (v: string) => v.length <= 30, message: 'PF number: at most 30 characters.' },
+  pfNumber: { test: (v: string) => /^[A-Z0-9/-]{1,30}$/.test(v), message: 'PF number: letters, digits, / and - only, at most 30 characters.' },
   bankAccountNumber: { test: (v: string) => /^\d{6,18}$/.test(v), message: 'Bank account number is 6 to 18 digits.' },
 } as const;
 
