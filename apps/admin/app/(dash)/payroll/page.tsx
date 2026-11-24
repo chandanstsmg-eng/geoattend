@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Lock, Plus, Settings2, Trash2, Unlock, Wallet } from 'lucide-react';
+import { CheckCircle2, FileText, Lock, Plus, Settings2, Trash2, Unlock, Wallet } from 'lucide-react';
 import { ApiError, del, get, post, put } from '@/lib/api';
 import { fmtDateTime, todayISO } from '@/lib/format';
 import { useMe } from '@/lib/me';
@@ -11,6 +11,7 @@ import { ExportMenu } from '@/components/export-menu';
 import { payrollFiles } from '@/components/payroll-reports';
 import { PayForm, PAY_TYPE_LABEL, inr } from '@/components/pay-form';
 import { UnconfirmedDays } from '@/components/day-close';
+import { PayslipDetailsForm } from '@/components/payslip-details-form';
 
 const KINDS = { ADVANCE: 'Advance (deducted)', BONUS: 'Bonus', ALLOWANCE: 'Allowance', DEDUCTION: 'Deduction' } as const;
 /** A money cell: a dash for nothing, so the columns that matter stand out. */
@@ -42,6 +43,7 @@ function Payroll() {
   const [reopening, setReopening] = useState(false);
   const [approving, setApproving] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   // The month view (attendance, adjustments, pay setup) and the register (earnings, deductions, totals).
   const data = useQuery({ queryKey: ['payroll', month], queryFn: () => get(`/payroll/${month}`) });
   const register = useQuery({ queryKey: ['payroll', month, 'register'], queryFn: () => get(`/payroll/${month}/register`) });
@@ -72,6 +74,7 @@ function Payroll() {
           <>
             <Input type="month" aria-label="Month" value={month} onChange={(e) => setMonth(e.target.value)} className="w-auto" />
             <Button onClick={() => setSettingsOpen(true)}><Settings2 className="h-4 w-4" aria-hidden /> Deduction settings</Button>
+            <Button onClick={() => setDetailsOpen(true)}><FileText className="h-4 w-4" aria-hidden /> Payslip details</Button>
             <ExportMenu
               label="Export"
               heading={`${period}${run ? '' : ' · draft, not approved'}`}
@@ -263,6 +266,9 @@ function Payroll() {
       <ReopenModal open={reopening} month={month} onClose={() => setReopening(false)} />
       <ApproveModal open={approving} month={month} totals={totals} openDays={openDays} onClose={() => setApproving(false)} />
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <Modal open={detailsOpen} onOpenChange={setDetailsOpen} wide title="Payslip details" description="Company details printed on every payslip: legal name, address and statutory registration numbers.">
+        {detailsOpen && <PayslipDetailsForm onDone={() => setDetailsOpen(false)} />}
+      </Modal>
     </>
   );
 }
@@ -312,7 +318,7 @@ function ApproveModal({ open, month, totals, openDays, onClose }: { open: boolea
   );
 }
 
-/** The company's statutory deductions (owner only, like the whole payroll page). */
+/** The company's statutory deductions (owner and accountant, like the whole payroll page). */
 function SettingsModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
     <Modal open={open} onOpenChange={(o) => !o && onClose()} wide title="Deduction settings" description="PF, ESI and professional tax deducted from pay. These are configurable deductions worked into payslips, not filed returns: GeoAttend does not file PF, ESI or professional tax returns or produce challans.">

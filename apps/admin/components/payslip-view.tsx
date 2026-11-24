@@ -11,6 +11,13 @@ const monthName = (m: string) => new Date(`${m}-15T12:00:00`).toLocaleDateString
  */
 export function PayslipView({ slip }: { slip: any }) {
   const { employee: e, pay, attendance: a, result: r, adjustments = [] } = slip;
+  // The company's payslip details and the employee's statutory numbers (API-CONTRACT-CORE.md § 3), when sent.
+  const co = slip.payslipDetails?.company ?? null;
+  const id = slip.payslipDetails?.employee ?? null;
+  const companyCodes = co ? ([['PF code', co.pfEstablishmentCode], ['ESI code', co.esiEmployerCode], ['TAN', co.tan], ['PAN', co.companyPan]] as Array<[string, string | null]>).filter(([, v]) => v) : [];
+  const employeeIds = id
+    ? ([['PF number', id.pfNumber], ['UAN', id.uan], ['ESI number', id.esiNumber], ['PAN', id.pan], ['Bank', [id.bankName, id.bankIfsc, id.bankAccountMasked].filter(Boolean).join(' · ') || null]] as Array<[string, string | null]>).filter(([, v]) => v)
+    : [];
   const lines = payslipLines(r, adjustments, `${inr(pay.amount)} ${PAY_TYPE_LABEL[pay.payType as keyof typeof PAY_TYPE_LABEL]}`, slip.lines);
   const columns: Array<[string, Line[], number]> = [
     ['Earnings', lines.earnings, lines.totalEarnings],
@@ -22,7 +29,9 @@ export function PayslipView({ slip }: { slip: any }) {
     <article className="mx-auto max-w-2xl rounded-lg border border-gray-200 bg-white p-6 text-sm text-gray-800 shadow-sm print:border-0 print:shadow-none sm:p-8">
       <header className="flex flex-wrap items-start justify-between gap-2 border-b border-gray-200 pb-4">
         <div>
-          <h1 className="text-lg font-bold text-gray-900">{slip.companyName}</h1>
+          <h1 className="text-lg font-bold text-gray-900">{co?.legalName || slip.companyName}</h1>
+          {co?.registeredAddress && <p className="whitespace-pre-line text-xs text-gray-600">{co.registeredAddress}</p>}
+          {companyCodes.length > 0 && <p className="text-xs text-gray-500">{companyCodes.map(([l, v]) => `${l} ${v}`).join(' · ')}</p>}
           <p className="text-gray-600">Payslip for {monthName(slip.month)}</p>
         </div>
         <p className="text-right text-xs text-gray-500">
@@ -36,6 +45,7 @@ export function PayslipView({ slip }: { slip: any }) {
         <p><span className="text-gray-500">Employee ID:</span> {e.employeeCode}</p>
         {e.designation && <p><span className="text-gray-500">Designation:</span> {e.designation}</p>}
         {e.department && <p><span className="text-gray-500">Department:</span> {e.department}</p>}
+        {employeeIds.map(([l, v]) => <p key={l}><span className="text-gray-500">{l}:</span> <span className="tabular">{v}</span></p>)}
       </section>
 
       <section className="grid grid-cols-3 gap-2 border-b border-gray-200 py-4 text-center sm:grid-cols-6">
