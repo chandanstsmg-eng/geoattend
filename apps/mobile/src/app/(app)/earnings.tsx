@@ -1,4 +1,4 @@
-/** My earnings: this month so far (an estimate) and approved payslips. */
+/** My earnings: this month so far (an estimate) and published payslips (the month approved and processed). */
 import { router } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
@@ -22,7 +22,7 @@ export default function EarningsScreen() {
         <Card>
           <Muted>{monthName(month)} · so far</Muted>
           <Text style={st.big}>{inr(e.result.net)}</Text>
-          <Muted>An estimate from your attendance until today. The final amount is on your payslip after your employer approves the month.</Muted>
+          <Muted>An estimate from your attendance until today. The final amount is on your payslip once your employer approves the month and publishes the payslips.</Muted>
           <View style={st.grid}>
             {[
               ['Present', e.attendance.present],
@@ -44,7 +44,7 @@ export default function EarningsScreen() {
       ) : (
         <Card>
           <H2>No estimate for this month</H2>
-          <Muted>Your employer has not set your pay in GeoAttend yet, or this month is already approved — see your payslips below.</Muted>
+          <Muted>Your employer has not set your pay in GeoAttend yet, or this month is already approved — your payslip appears below once your employer publishes it.</Muted>
         </Card>
       )}
 
@@ -52,7 +52,7 @@ export default function EarningsScreen() {
 
       <Card>
         <H2>Payslips</H2>
-        {payslips.length === 0 ? <Muted>Payslips appear here after your employer approves a month.</Muted> : null}
+        {payslips.length === 0 ? <Muted>Payslips appear here once your employer approves a month and publishes the payslips.</Muted> : null}
         {payslips.map((p) => (
           <Pressable
             key={p.id}
@@ -65,7 +65,7 @@ export default function EarningsScreen() {
               <Text style={st.slipMonth}>{monthName(p.month)}</Text>
               <Text style={st.slipNet}>{inr(p.net_amount)}</Text>
             </View>
-            <Badge label={p.status === 'PAID' ? 'Paid' : 'Approved'} tone={p.status === 'PAID' ? 'success' : 'info'} />
+            <Badge label={p.status === 'PAID' ? 'Paid' : 'Ready'} tone={p.status === 'PAID' ? 'success' : 'info'} />
             <Text style={st.chev}>›</Text>
           </Pressable>
         ))}
