@@ -133,6 +133,12 @@ export const NOTIFICATION_TYPES = [
   'ATTENDANCE_PENDING',
   'WEEKLY_SUMMARY',
   'SHIFT_REMINDER',
+  // Payroll approval (admin): sent for approval (to owners), approved / rejected (to the requester).
+  'PAYROLL_APPROVAL_REQUESTED',
+  'PAYROLL_APPROVED',
+  'PAYROLL_REJECTED',
+  // Employee: a processed month's payslip is ready.
+  'PAYSLIP_PUBLISHED',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -180,6 +186,10 @@ export const NOTIFICATION_LABELS: Record<NotificationType, string> = {
   ATTENDANCE_PENDING: 'Attendance waiting for verification',
   WEEKLY_SUMMARY: 'Your week',
   SHIFT_REMINDER: 'Your shift starts soon',
+  PAYROLL_APPROVAL_REQUESTED: 'Payroll waiting for approval',
+  PAYROLL_APPROVED: 'Payroll approved',
+  PAYROLL_REJECTED: 'Payroll sent back',
+  PAYSLIP_PUBLISHED: 'Your payslip is ready',
 };
 
 export const LEAVE_TYPES = ['CASUAL', 'SICK', 'EARNED', 'UNPAID', 'OTHER'] as const;

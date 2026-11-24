@@ -50,7 +50,9 @@ export function broadcast(event: LiveEvent, orgId: string) {
   // Supervisors get only the event type: their dashboard refetches through site-filtered endpoints,
   // so details of other sites never travel over their stream.
   const bare = `id: ${id}\nevent: ${event.type}\ndata: ${JSON.stringify({ type: event.type })}\n\n`;
-  for (const [res, c] of clients) if (c.orgId === orgId) res.write(c.sites ? bare : full);
+  // A notification for one administrator travels in full only to that administrator's own streams.
+  const recipient = event.type === 'notification.created' ? ((event.notification.recipient_id as string | null | undefined) ?? null) : null;
+  for (const [res, c] of clients) if (c.orgId === orgId) res.write(recipient ? (c.userId === recipient ? full : bare) : c.sites ? bare : full);
 }
 
 export function clientCount() {

@@ -12,6 +12,11 @@ import { employeeSite, siteFilter } from '../../lib/tenancy.js';
 /** A notification belongs to its workplace, or to the employee's current workplace. */
 // Accountants may open these (the bell, the stream) but receive no attendance alerts: their sites are an empty list (lib/auth.ts alertSites).
 const notificationSites = (param: string) => siteFilter(`COALESCE(n.workplace_id, ${employeeSite('n.employee_id')})`, param, 'n.employee_id');
+/**
+ * What the caller (`userParam`) sees: notifications addressed to them (recipient_id, migration 037: payroll decisions,
+ * whatever their sites), and the unaddressed ones of their sites.
+ */
+const visibleTo = (userParam: string, sitesParam: string) => `(n.recipient_id = ${userParam}::uuid OR (n.recipient_id IS NULL AND ${notificationSites(sitesParam)}))`;
 
 /** The server posts to this address, so it may only be a browser vendor's push service, never an internal host. */
 const PUSH_HOSTS = [/^fcm\.googleapis\.com$/, /^updates\.push\.services\.mozilla\.com$/, /(^|\.)push\.services\.mozilla\.com$/, /(^|\.)notify\.windows\.com$/, /^web\.push\.apple\.com$/];
@@ -44,7 +49,7 @@ mount(notificationsRouter, '/api/v1/notifications', 'notifications', [
     }),
     handler: async ({ query, user }) => {
       // $9 = company, $10 = supervisor's sites; limit/offset follow.
-      const where = `n.audience = 'ADMIN' AND n.org_id = $9 AND ${notificationSites('$10')} AND ($1::text IS NULL OR n.type = $1) AND ($2::text IS NULL OR n.severity = $2) AND ($3::uuid IS NULL OR n.employee_id = $3)
+      const where = `n.audience = 'ADMIN' AND n.org_id = $9 AND ${visibleTo('$8', '$10')} AND ($1::text IS NULL OR n.type = $1) AND ($2::text IS NULL OR n.severity = $2) AND ($3::uuid IS NULL OR n.employee_id = $3)
         AND ($4::uuid IS NULL OR n.workplace_id = $4) AND ($5::date IS NULL OR n.created_at >= ${dayStartSql('$5', '$9')}) AND ($6::date IS NULL OR n.created_at < ${dayEndSql('$6', '$9')})
         AND ($7::boolean IS NULL OR (nr.user_id IS NULL) = $7)`;
       const params = [query.type ?? null, query.severity ?? null, query.employeeId ?? null, query.workplaceId ?? null, query.from ?? null, query.to ?? null, query.unread === undefined ? null : query.unread === 'true', user.id, user.orgId, alertSites(user)];
@@ -73,7 +78,7 @@ mount(notificationsRouter, '/api/v1/notifications', 'notifications', [
     handler: async ({ user }) =>
       one(
         `SELECT count(*)::int AS unread, count(*) FILTER (WHERE n.severity = 'CRITICAL')::int AS critical FROM notifications n
-         WHERE n.audience = 'ADMIN' AND n.org_id = $2 AND ${notificationSites('$3')} AND n.created_at > now() - interval '30 days'
+         WHERE n.audience = 'ADMIN' AND n.org_id = $2 AND ${visibleTo('$1', '$3')} AND n.created_at > now() - interval '30 days'
            AND NOT EXISTS (SELECT 1 FROM notification_reads nr WHERE nr.notification_id = n.id AND nr.user_id = $1)`,
         [user.id, user.orgId, alertSites(user)],
       ),
@@ -99,7 +104,7 @@ mount(notificationsRouter, '/api/v1/notifications', 'notifications', [
     allow: ALL_ADMINS,
     handler: async ({ user }) => {
       await q(
-        `INSERT INTO notification_reads (notification_id, user_id) SELECT n.id, $1 FROM notifications n WHERE n.audience = 'ADMIN' AND n.org_id = $2 AND ${notificationSites('$3')} ON CONFLICT DO NOTHING`,
+        `INSERT INTO notification_reads (notification_id, user_id) SELECT n.id, $1 FROM notifications n WHERE n.audience = 'ADMIN' AND n.org_id = $2 AND ${visibleTo('$1', '$3')} ON CONFLICT DO NOTHING`,
         [user.id, user.orgId, alertSites(user)],
       );
       return { ok: true };
