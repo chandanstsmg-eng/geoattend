@@ -39,7 +39,8 @@ worker ──► SUPERVISOR ──► MANAGER ──► ACCOUNTANT ──► app
 
 **Who sees what.** Supervisors: their own team at their sites; managers: their sites; accountants: the company. Within that
 scope every request is visible at every stage; each acts only at their own step (owners at any). Owners see everything. The employee sees only their own
-(`GET /me/loans`).
+(`GET /me/loans`). Every `/me/loans` route needs payroll switched on and in the company's plan, as `/me/payslips` and
+`/me/reports` (404 otherwise); administrators' `/loans` routes answer `FEATURE_NOT_IN_PLAN`.
 
 **Notifications.** `LOAN_REQUESTED` to each person who can act at the new step (addressed to them alone:
 `notifications.recipient_id`, so nobody else's bell shows it; accountants receive these although they receive no

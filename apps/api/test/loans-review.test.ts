@@ -2,6 +2,7 @@
  * Advances and loans: findings of the independent release review (docs/LOANS.md), each with its reproduction.
  *  - Reopening a payroll month whose loans moved on since (a later month collected or closed them, or they were closed
  *    by hand) is refused, so no instalment is lost; voiding reactivates any payroll-closed loan that owes again.
+ *  - The employee's own loans (/me/loans) need payroll in the company's plan, as /me/payslips and /me/reports.
  */
 import crypto from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -156,5 +157,30 @@ describe('reopening a month whose loans moved on since', () => {
     await send(acct, 'post', `/loans/${id}/repayment`, { amount: 1000 }).expect(200);
     await reopen(M).expect(200);
     expect((await send(acct, 'get', `/loans/${id}`).expect(200)).body).toMatchObject({ status: 'ACTIVE', outstanding: 5000 });
+  });
+});
+
+describe("the employee's own loans follow the company's plan", () => {
+  it('every /me/loans route answers 404 when payroll is not in the plan, as /me/payslips', async () => {
+    const w = await worker({ supervisor: sup1.id });
+    const auth = { Authorization: `Bearer ${w.token}` };
+    const id = (await ask(w, { type: 'ADVANCE', amount: 1000, instalments: 1, reason: 'Bus pass' }).expect(201)).body.id;
+    const routes = [
+      () => request(app).get('/api/v1/me/loans').set(auth),
+      () => request(app).get(`/api/v1/me/loans/${id}`).set(auth),
+      () => request(app).post('/api/v1/me/loans').set(auth).send({ type: 'ADVANCE', amount: 1000, instalments: 1, reason: 'Bus pass' }),
+      () => request(app).post('/api/v1/me/loans/emi-preview').set(auth).send({ amount: 1000, instalments: 1 }),
+      () => request(app).post(`/api/v1/me/loans/${id}/withdraw`).set(auth),
+    ];
+    const before = (await one(`SELECT features FROM organizations WHERE id = $1`, [DEFAULT_ORG_ID])).features;
+    await q(`UPDATE organizations SET features = COALESCE(features, '{}'::jsonb) || '{"payroll": false}'::jsonb WHERE id = $1`, [DEFAULT_ORG_ID]);
+    try {
+      for (const r of routes) expect((await r().expect(404)).body.error.code).toBe('NOT_FOUND');
+      expect((await one(`SELECT status FROM loans WHERE id = $1`, [id])).status).toBe('PENDING');
+      expect((await one(`SELECT count(*)::int AS n FROM loans WHERE employee_id = $1`, [w.id])).n).toBe(1);
+    } finally {
+      await q(`UPDATE organizations SET features = $2 WHERE id = $1`, [DEFAULT_ORG_ID, before]);
+    }
+    for (const r of routes.slice(0, 2)) await r().expect(200);
   });
 });

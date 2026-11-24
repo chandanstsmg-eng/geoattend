@@ -16,7 +16,7 @@ import { badRequest, HttpError, notFound } from '../../lib/errors.js';
 import { mount, PAY_ADMINS, route } from '../../lib/http.js';
 import { assertInOrg } from '../../lib/tenancy.js';
 import { exportLimiter } from '../reports/report-files.js';
-import { assertPayrollEnabled } from './guard.js';
+import { assertOwnPayroll, assertPayrollEnabled } from './guard.js';
 import { getPayrollSettings, payslipDetailsFor } from './payroll.service.js';
 import { EMPLOYEE_SCOPE, fyMonths, fyOf, itStatement, officialRun, pfStatement, reimbursementReport, ytdStatement } from './payroll-reports.service.js';
 import { sendBulkPayslips, sendItFile, sendPfFile, sendReimbursementFile, sendYtdFile } from './payroll-reports-files.js';
@@ -144,11 +144,6 @@ mount(payrollReportsRouter, '/api/v1/payroll', 'payroll', [
   }),
 ]);
 
-/** The employee's own statements: payroll on and in the company's plan (as /me/payslips), their own id only. */
-const assertOwnPayroll = (user: AuthUser) => {
-  assertPayrollEnabled();
-  if (!user.company?.features.payroll) throw notFound('Statement');
-};
 
 export const meReportsRouter = Router();
 mount(meReportsRouter, '/api/v1/me', 'me', [
@@ -160,7 +155,7 @@ mount(meReportsRouter, '/api/v1/me', 'me', [
     afterAuth: [exportLimiter],
     query: ownQuery,
     handler: async ({ query, user, req, res }) => {
-      assertOwnPayroll(user);
+      assertOwnPayroll(user, 'Statement'); // payroll on and in the company's plan (as /me/payslips), their own id only
       const st = await ytdStatement(user.orgId, query.fy ?? (await currentFy(user.orgId)), user.id, undefined, EMPLOYEE_SCOPE);
       if (query.format === 'json') return st;
       await sendYtdFile({ user, req, res }, query.format, st, { fy: st.fy, employeeId: user.id, own: true });
@@ -174,7 +169,7 @@ mount(meReportsRouter, '/api/v1/me', 'me', [
     afterAuth: [exportLimiter],
     query: ownQuery,
     handler: async ({ query, user, req, res }) => {
-      assertOwnPayroll(user);
+      assertOwnPayroll(user, 'Statement'); // payroll on and in the company's plan (as /me/payslips), their own id only
       const st = await itStatement(user.orgId, query.fy ?? (await currentFy(user.orgId)), user.id, undefined, EMPLOYEE_SCOPE);
       if (query.format === 'json') return st;
       await sendItFile({ user, req, res }, query.format, st, { fy: st.fy, employeeId: user.id, own: true });

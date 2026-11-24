@@ -22,7 +22,7 @@ import { ALL_ADMINS, idParams, isoDate, mount, PAY_ADMINS, route } from '../../l
 import { assertInOrg } from '../../lib/tenancy.js';
 import { Outbox } from '../notifications/live-hub.js';
 import { notify } from '../notifications/notify.js';
-import { assertPayrollEnabled, assertPayrollMonthOpen } from '../payroll/guard.js';
+import { assertOwnPayroll, assertPayrollEnabled, assertPayrollMonthOpen } from '../payroll/guard.js';
 import {
   approversAt, canAct, hasRepayments, isFinalStage, LOAN_COLUMNS, LOAN_FROM, LOAN_SITE, loadLoans, loanDetail, MAX_INSTALMENTS, outstandingOf, resolveStage,
   stageAfter, startFor, summaries, visibleLoansSql, type LoanRow, type LoanType, type Stage,
@@ -506,6 +506,7 @@ mount(loansRouter, '/api/v1/loans', 'loans', [
 
 // ── the employee's own ──
 
+/** Every route: payroll switched on and in the company's plan (as /me/payslips and /me/reports), else 404. */
 export const meLoansRouter = Router();
 mount(meLoansRouter, '/api/v1/me', 'me', [
   route({
@@ -515,7 +516,7 @@ mount(meLoansRouter, '/api/v1/me', 'me', [
     access: 'employee',
     body: previewBody,
     handler: async ({ body, user }) => {
-      assertPayrollEnabled();
+      assertOwnPayroll(user, 'Advance or loan');
       const first = body.firstMonth ?? addMonths((await orgToday(user.orgId)).slice(0, 7));
       return { amount: body.amount, annualRate: body.annualRate, instalments: body.instalments, ...plan(body.amount, body.annualRate, body.instalments, first) };
     },
@@ -527,7 +528,7 @@ mount(meLoansRouter, '/api/v1/me', 'me', [
     access: 'employee',
     body: requestBody,
     handler: async ({ body, user, req, res }) => {
-      assertPayrollEnabled();
+      assertOwnPayroll(user, 'Advance or loan');
       const outbox = new Outbox();
       const id = await tx((db) => createRequest(db, outbox, user, user.id, body, 'SUPERVISOR', req));
       outbox.flush();
@@ -541,7 +542,7 @@ mount(meLoansRouter, '/api/v1/me', 'me', [
     summary: 'Your advances and loans, newest first, with status and next instalment',
     access: 'employee',
     handler: async ({ user }) => {
-      assertPayrollEnabled();
+      assertOwnPayroll(user, 'Advance or loan');
       return { items: await summaries(await loadLoans('l.employee_id = $1', [user.id], 'ORDER BY l.created_at DESC, l.id'), null, user.orgId) };
     },
   }),
@@ -552,7 +553,7 @@ mount(meLoansRouter, '/api/v1/me', 'me', [
     access: 'employee',
     params: idParams,
     handler: async ({ params, user }) => {
-      assertPayrollEnabled();
+      assertOwnPayroll(user, 'Advance or loan');
       if (!(await one(`SELECT 1 FROM loans WHERE id = $1 AND employee_id = $2`, [params.id, user.id]))) throw notFound('Advance or loan');
       return loanDetail(params.id, null, user.orgId);
     },
@@ -564,7 +565,7 @@ mount(meLoansRouter, '/api/v1/me', 'me', [
     access: 'employee',
     params: idParams,
     handler: async ({ params, user, req }) => {
-      assertPayrollEnabled();
+      assertOwnPayroll(user, 'Advance or loan');
       await tx(async (db) => {
         const l = await one<LoanRow>(`SELECT ${LOAN_COLUMNS} FROM loans l WHERE l.id = $1 AND l.employee_id = $2 FOR UPDATE`, [params.id, user.id], db);
         if (!l) throw notFound('Advance or loan');

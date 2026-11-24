@@ -5,10 +5,21 @@
  */
 import { config } from '../../config.js';
 import { one, type Queryable } from '../../db/pool.js';
-import { conflict, HttpError } from '../../lib/errors.js';
+import type { AuthUser } from '../../lib/auth.js';
+import { conflict, HttpError, notFound } from '../../lib/errors.js';
 
 export function assertPayrollEnabled() {
   if (!config.payrollEnabled) throw new HttpError(403, 'PAYROLL_DISABLED', 'Payroll is switched off on this server. Attendance, hours and overtime reports are unaffected.');
+}
+
+/**
+ * An employee's own pay information (/me/payslips, /me/reports, /me/loans): the server switch, and payroll in the
+ * company's plan. Employee routes are not gated by the plan (lib/http.ts), so each checks it here; `what` is the
+ * resource the 404 names.
+ */
+export function assertOwnPayroll(user: Pick<AuthUser, 'company'>, what: string) {
+  assertPayrollEnabled();
+  if (!user.company?.features.payroll) throw notFound(what);
 }
 
 /** Namespace of the advisory locks that serialise approving a month against changes to it. */
