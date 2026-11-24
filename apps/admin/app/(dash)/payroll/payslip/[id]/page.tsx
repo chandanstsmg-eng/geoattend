@@ -69,7 +69,7 @@ export default function PayslipPage() {
       </div>
       <span className="sr-only" role="status" aria-live="polite">{pdf.busy ? 'Preparing the payslip PDF…' : ''}</span>
       {pdf.dialog}
-      <QueryState query={slip}>{(p: any) => <PayslipView extras={extras} slip={{ ...p.data, month: p.month ?? p.data?.month, lines: p.lines, payslipDetails: p.payslipDetails, companyName: p.company_name, status: p.run_status, approvedAt: fmtDate(p.approved_at?.slice(0, 10)) }} />}</QueryState>
+      <QueryState query={slip}>{(p: any) => <PayslipView extras={extras} slip={{ ...p.data, month: p.month ?? p.data?.month, lines: p.lines, payslipDetails: p.payslipDetails, companyName: p.company_name, status: p.run_status, approvedAt: fmtDate(p.approved_at?.slice(0, 10)), paidAt: p.paid_at ? fmtDate(p.paid_at.slice(0, 10)) : null }} />}</QueryState>
     </>
   );
 }

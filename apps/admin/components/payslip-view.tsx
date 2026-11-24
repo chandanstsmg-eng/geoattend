@@ -73,7 +73,7 @@ export function PayslipView({ slip, extras = {} }: { slip: any; extras?: Payslip
           <p className="font-semibold text-gray-900">Payslip for {monthName(slip.month)}</p>
           <p className="text-xs text-gray-500">
             {slip.status === 'PAID' ? 'Paid' : 'Approved'}
-            {slip.approvedAt ? ` · ${slip.approvedAt}` : ''}
+            {slip.status === 'PAID' && slip.paidAt ? ` · ${slip.paidAt}` : slip.approvedAt ? ` · ${slip.approvedAt}` : ''}
           </p>
         </div>
       </header>

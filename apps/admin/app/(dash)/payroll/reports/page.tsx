@@ -115,10 +115,10 @@ function useEmployeeName(id: string) {
 
 function FyPicker({ fys, value, onChange }: { fys: string[]; value: string; onChange: (v: string) => void }) {
   return (
-    <Field label="Financial year">
+    <Field label="Financial year" hint={`Apr ${value.slice(0, 4)} – Mar ${Number(value.slice(0, 4)) + 1}`}>
       <Select value={value} onChange={(e) => onChange(e.target.value)}>
         {fys.map((f) => (
-          <option key={f} value={f}>{fyLabel(f)}</option>
+          <option key={f} value={f}>{fyLabel(f, true)}</option>
         ))}
       </Select>
     </Field>

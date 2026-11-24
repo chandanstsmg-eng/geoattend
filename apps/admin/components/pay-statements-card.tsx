@@ -23,9 +23,9 @@ export function PayStatementsCard({ employeeId, employeeName, employeeCode }: { 
   return (
     <Card title="Pay statements" description="From approved and paid months only.">
       <div className="space-y-3">
-        <Field label="Financial year">
+        <Field label="Financial year" hint={`Apr ${fy.slice(0, 4)} – Mar ${Number(fy.slice(0, 4)) + 1}`}>
           <Select value={fy} onChange={(e) => setFy(e.target.value)}>
-            {fyOptions(current, 6).map((f) => <option key={f} value={f}>{fyLabel(f)}</option>)}
+            {fyOptions(current, 6).map((f) => <option key={f} value={f}>{fyLabel(f, true)}</option>)}
           </Select>
         </Field>
         <ul className="divide-y divide-gray-100">
