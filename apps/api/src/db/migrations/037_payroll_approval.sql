@@ -70,9 +70,11 @@ CREATE POLICY company_isolation ON payroll_runs TO geoattend_tenant
 
 -- ── Notifications for one administrator ──
 -- recipient_id set: only that administrator sees it (inbox, count, live stream, push, e-mail), whatever their sites.
--- Used for payroll decisions sent to the accountant who asked (accountants see no other alerts).
-ALTER TABLE notifications ADD COLUMN recipient_id UUID REFERENCES users(id) ON DELETE CASCADE;
-CREATE INDEX notifications_recipient_idx ON notifications (recipient_id, created_at DESC) WHERE recipient_id IS NOT NULL;
+-- Used for payroll decisions sent to the accountant who asked (accountants see no other alerts) and, from migration 038,
+-- for loan requests sent to the next approver. The one place this column is created (IF NOT EXISTS only for development
+-- databases that ran an earlier draft of 038, which added the same column).
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS recipient_id UUID REFERENCES users(id) ON DELETE CASCADE;
+CREATE INDEX IF NOT EXISTS notifications_recipient_idx ON notifications (recipient_id, created_at DESC) WHERE recipient_id IS NOT NULL;
 DROP POLICY company_isolation ON notifications;
 CREATE POLICY company_isolation ON notifications TO geoattend_tenant
   USING (org_id = app_org())

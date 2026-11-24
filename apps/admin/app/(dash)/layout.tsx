@@ -14,6 +14,7 @@ import {
   ChevronDown,
   ChevronRight,
   ClipboardCheck,
+  HandCoins,
   FileBarChart,
   FlaskConical,
   Hourglass,
@@ -90,6 +91,7 @@ const NAV: NavGroup[] = [
       { href: '/accountant', label: 'Accountant dashboard', icon: Calculator },
       { href: '/payroll', label: 'Payroll', icon: Wallet },
       { href: '/payroll/reports', label: 'Payroll reports', icon: FileStack },
+      { href: '/loans', label: 'Advances & loans', icon: HandCoins },
     ],
   },
   {
@@ -110,7 +112,7 @@ const NAV: NavGroup[] = [
 ];
 
 /** Pages of an optional module are shown only when the company's plan includes it (the API refuses them otherwise). */
-const MODULE_PAGES: Record<string, 'payroll' | 'announcements' | 'overtime'> = { '/payroll': 'payroll', '/payroll/reports': 'payroll', '/accountant': 'payroll', '/announcements': 'announcements', '/overtime': 'overtime' };
+const MODULE_PAGES: Record<string, 'payroll' | 'announcements' | 'overtime'> = { '/payroll': 'payroll', '/payroll/reports': 'payroll', '/accountant': 'payroll', '/loans': 'payroll', '/announcements': 'announcements', '/overtime': 'overtime' };
 const moduleOn = (href: string, me: Me) => {
   const m = MODULE_PAGES[href];
   if (!m) return true;

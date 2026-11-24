@@ -4,6 +4,27 @@ Migrations are the numbered files in `apps/api/src/db/migrations`. Each runs onc
 
 Before applying one to a database that matters, follow "Before any risky migration" in [RUNBOOK.md](RUNBOOK.md).
 
+## 038_advances_and_loans
+
+Salary advances and loans with an approval chain and EMI ([LOANS.md](LOANS.md)). Additive: no existing row or pay figure changes.
+
+- New tables (each with `org_id`, row-level security and a `company_isolation` policy that also checks every reference):
+  `loans` (request, chain step, current terms, EMI, first deduction month, outcome), `loan_steps` (timeline of every step),
+  `loan_skips` (months nothing is collected), `loan_repayments` (PAYROLL: posted when a month is approved, voided on reopen;
+  MANUAL: lump sums). Checks in the database too: advances at most 3 instalments and no interest; terms only lowered;
+  `amount = principal + interest` on every repayment; one live payroll repayment per loan and month.
+- `payroll_settings`: `loan_default_rate` (0), `loan_settings_updated_by`, `loan_settings_updated_at`; the write policy also checks the new reference.
+- Loan notifications addressed to one administrator (the next approver; decisions to the employee's approvers) use
+  `notifications.recipient_id` from **037** (one column, one policy check, one delivery rule for payroll and loans):
+  038 does not touch `notifications`. Apply after 037.
+- Rollback: [migrations/038_rollback.sql](migrations/038_rollback.sql). Loses every advance / loan request, its timeline,
+  skipped months and repayment records, the default loan rate, and the loan notifications (`LOAN_REQUESTED`,
+  `LOAN_DECIDED`); `notifications.recipient_id` stays (037's). Approved payslips keep loan instalments in their frozen
+  data. Deploy the earlier code with it. To roll back both, run 038's rollback, then 037's.
+- **Rehearsed** by `apps/api/test/migration-038.test.ts` on a throw-away database: apply, roll back (037's recipient
+  column and policy kept), apply again. Not applied to `geoattend` or `geoattend_demo`.
+- A development database that ran an earlier draft of 038 (which also added `recipient_id`) still takes 037: 037 adds
+  the column and its index only if missing.
 ## 037_payroll_approval
 
 Payroll approval workflow ([STATUS.md](STATUS.md#payroll-approval-workflow-nov-2026)): a month is sent for approval, an owner approves or rejects it, then it is processed (payslips published to employees) and paid. Additive: no pay figure changes.

@@ -138,6 +138,11 @@ export default function NotificationsPage() {
                       {PAYROLL_TYPES.has(n.type) && /^\d{4}-\d{2}$/.test(n.data?.month ?? '') && (
                         <Link href={`/payroll?month=${n.data.month}`} className="mt-1 inline-block text-sm font-medium text-primary-600 hover:underline">Open payroll for {monthLabel(n.data.month)}</Link>
                       )}
+                      {n.data?.loanId && (
+                        <Link href={`/loans?id=${n.data.loanId}`} className="mt-1 inline-block text-sm font-medium text-primary-600 hover:underline">
+                          Open the request
+                        </Link>
+                      )}
                       <p className="mt-1 text-xs text-gray-500">
                         {fmtDateTime(n.created_at)} · {n.employee_name ?? 'System'} {n.workplace_name ? `· ${n.workplace_name}` : ''}
                         {(n.deliveries ?? []).map((dl: any, i: number) => (

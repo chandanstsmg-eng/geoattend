@@ -341,6 +341,16 @@ describe('files', () => {
     expect(audit.after_data).toMatchObject({ month: MAY, format: 'zip', rows: 2 });
   });
 
+  it('without loans there is no Loan EMI column: register file, salary sheet, YTD statement', async () => {
+    const reg = await xlsxText((await get(owner, `/payroll/${MAY}/register?format=xlsx`).expect(200)).body as Buffer);
+    expect(reg).toContain('Net pay');
+    expect(reg).not.toContain('Loan EMI');
+    const csv = (await get(accountant, `/payroll/${MAY}/salary.csv`).expect(200)).body.toString('utf8') as string;
+    expect(csv.split('\n')[0]).not.toMatch(/Loan EMI/);
+    const st = await json(owner, `/payroll/reports/ytd?fy=${FY}`);
+    expect(st.columns.deductions.map((c: any) => c.code)).not.toContain('LOAN_EMI');
+  });
+
   it('the payslip YTD column sums the approved months of the FY up to the payslip', async () => {
     const may = await one(`SELECT p.id FROM payslips p JOIN payroll_runs r ON r.id = p.run_id WHERE p.employee_id = $1 AND p.month = $2 AND r.superseded_at IS NULL`, [asha.id, MAY]);
     await get(owner, `/payroll/payslips/${may.id}?format=pdf`).expect(200);

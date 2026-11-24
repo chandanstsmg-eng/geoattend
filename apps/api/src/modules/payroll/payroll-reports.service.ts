@@ -66,7 +66,7 @@ export function monthRange(from: string, to: string): string[] {
 // ───────────────────────────── one payslip's figures ─────────────────────────────
 
 /** Loan EMI lines (added by the loans module as `lines.loans`; rendered generically, absent when there is none). */
-export interface LoanLine { loanId: string; type?: string; label: string; instalmentNo?: number; instalments?: number; principal?: number; interest?: number; amount: number }
+export interface LoanLine { loanId: string; type?: string; label: string; instalmentNo?: number; instalments?: number; principal?: number; interest?: number; amount: number; deferred?: number }
 
 export interface ReimbursementItem { label: string; note: string | null; amount: number }
 

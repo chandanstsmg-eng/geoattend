@@ -19,6 +19,13 @@ test('payroll reports: owner and accountant only', () => {
   assert.ok(!canOpen('MANAGER', '/payroll/reports') && !canOpen('SUPERVISOR', '/payroll/reports'));
 });
 
+test('every role opens advances and loans (each acts at its own step)', () => {
+  for (const r of ['OWNER', 'MANAGER', 'SUPERVISOR', 'ACCOUNTANT'] as const) {
+    assert.ok(canOpen(r, '/loans'), r);
+    assert.ok(canOpen(r, '/loans/abc'), r);
+  }
+});
+
 test('the owner opens everything, including the accountant dashboard', () => {
   for (const p of ['/', '/team', '/payroll', '/accountant', '/reports/employee-month', '/demo']) assert.ok(canOpen('OWNER', p), p);
 });

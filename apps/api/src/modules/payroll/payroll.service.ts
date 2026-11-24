@@ -8,7 +8,8 @@
 import pg from 'pg';
 import { one, onClient, q, type Queryable } from '../../db/pool.js';
 import { monthlySummary } from '../reports/reports.routes.js';
-import { calculatePay, daysIn, EMPLOYEE_STATUTORY_DEFAULT, STATUTORY_OFF, type EmployeeStatutory, type PayType, type StatutorySettings } from './calc.js';
+import { calculatePay, daysIn, EMPLOYEE_STATUTORY_DEFAULT, STATUTORY_OFF, type EmployeeStatutory, type LoanLine, type PayType, type StatutorySettings } from './calc.js';
+import { loanDuesForMonth } from '../loans/loans.service.js';
 import { assertPayrollEnabled } from './guard.js';
 
 // ── company statutory settings ──
@@ -101,6 +102,8 @@ export async function computeMonth(orgId: string, month: string, employeeId?: st
   );
   const company = await getPayrollSettings(orgId, db);
   const statutory: StatutorySettings = fromSettings(company);
+  // Loan and advance instalments due this month (modules/loans), collected after statutory deductions.
+  const loanDues = await loanDuesForMonth(orgId, month, db, employeeId);
   const byEmp = new Map(summary.rows.map((r: any) => [r.employee_id, r]));
   const days = daysIn(month);
   return people
@@ -125,7 +128,7 @@ export async function computeMonth(orgId: string, month: string, employeeId?: st
         statutorySettings: statutory,
         employeeStatutory,
         result: pay
-          ? calculatePay(pay, attendance, { advance: sum('ADVANCE'), bonus: sum('BONUS'), allowance: sum('ALLOWANCE'), deduction: sum('DEDUCTION'), carriedForward: sum('DEDUCTION', 'CARRY_FORWARD'), reimbursement: sum('REIMBURSEMENT') }, statutory, employeeStatutory)
+          ? calculatePay(pay, attendance, { advance: sum('ADVANCE'), bonus: sum('BONUS'), allowance: sum('ALLOWANCE'), deduction: sum('DEDUCTION'), carriedForward: sum('DEDUCTION', 'CARRY_FORWARD'), reimbursement: sum('REIMBURSEMENT'), ...(loanDues.has(p.id) ? { loans: loanDues.get(p.id) } : {}) }, statutory, employeeStatutory)
           : null,
       };
     });
@@ -161,6 +164,11 @@ export interface RegisterRow {
    * there is one (rows keep exactly their earlier fields otherwise); read it as `reimbursement ?? 0`.
    */
   reimbursement?: number;
+  /**
+   * Loan and advance instalments deducted (modules/loans): included in deductions.total. Present only when there is
+   * one; read it as `loans ?? 0`.
+   */
+  loans?: number;
   netPay: number;
   /** Shortfall this month could not recover; posted into next month when the month is approved. */
   carryForwardToNextMonth: number;
@@ -173,6 +181,8 @@ export interface RegisterTotals {
   earnings: RegisterRow['earnings'];
   deductions: RegisterRow['deductions'];
   reimbursement: number;
+  /** Loan and advance instalments (included in deductions.total). */
+  loans: number;
   netPay: number;
   carryForwardToNextMonth: number;
 }
@@ -193,6 +203,7 @@ export function registerRow(d: any, status: RunStatus, payslipId: string | null 
   const other = r.otherDeductions ?? sumAdj('DEDUCTION');
   const carriedForward = r.carriedForwardIn ?? sumAdj('DEDUCTION', true);
   const reimbursement = r2(r.reimbursement ?? sumAdj('REIMBURSEMENT'));
+  const loans = r2(r.loanRecovery ?? 0);
   return {
     employeeId: d.employee.id,
     employeeCode: d.employee.employeeCode ?? null,
@@ -209,6 +220,7 @@ export function registerRow(d: any, status: RunStatus, payslipId: string | null 
     earnings: { basic: r.basic, lossOfPay: r.lossOfPay, base: r2(r.baseEarned ?? r.basic - r.lossOfPay), overtime: r.overtimePay, bonus: r2(bonus), allowance: r2(allowance), gross: r.gross },
     deductions: { advance: r2(advance), other: r2(other), carriedForward: r2(carriedForward), pf: r.pf ?? 0, esi: r.esi ?? 0, professionalTax: r.professionalTax ?? 0, tds: r.tds ?? 0, total: r.deductions },
     ...(reimbursement ? { reimbursement } : {}),
+    ...(loans ? { loans } : {}),
     netPay: r.net,
     carryForwardToNextMonth: r.carryForward ?? 0,
     status,
@@ -227,6 +239,7 @@ export function registerTotals(rows: RegisterRow[]): RegisterTotals {
     earnings: add((r) => r.earnings),
     deductions: add((r) => r.deductions),
     reimbursement: r2(rows.reduce((n, r) => n + (r.reimbursement ?? 0), 0)),
+    loans: r2(rows.reduce((n, r) => n + (r.loans ?? 0), 0)),
     netPay: r2(rows.reduce((n, r) => n + r.netPay, 0)),
     carryForwardToNextMonth: r2(rows.reduce((n, r) => n + r.carryForwardToNextMonth, 0)),
   };
@@ -241,11 +254,18 @@ const EMPTY_ROW = {
 export type EarningCode = 'BASIC' | 'LOSS_OF_PAY' | 'OVERTIME' | 'BONUS' | 'ALLOWANCE';
 export type DeductionCode = 'PF' | 'ESI' | 'PROFESSIONAL_TAX' | 'TDS' | 'ADVANCE' | 'DEDUCTION' | 'CARRIED_FORWARD';
 export interface PayslipLine<C extends string> { code: C; label: string; amount: number; note?: string }
+/** One loan's instalment on a payslip: amount = principal + interest deducted; deferred = the part not collected. */
+export interface PayslipLoanLine { loanId: string; type: 'ADVANCE' | 'LOAN'; label: string; instalmentNo: number; instalments: number; principal: number; interest: number; amount: number; deferred: number }
 export interface PayslipLines {
   earnings: PayslipLine<EarningCode>[];
   deductions: PayslipLine<DeductionCode>[];
   /** Expenses paid back with salary, added to net pay (not earnings). Present only when there is one. */
   reimbursements?: PayslipLine<'REIMBURSEMENT'>[];
+  /**
+   * Loan and advance instalments, under Deductions after the statutory lines (modules/loans). Present only when one was
+   * due. totalDeductions = Σ deductions + Σ loans.amount.
+   */
+  loans?: PayslipLoanLine[];
   gross: number;
   totalDeductions: number;
   netPay: number;
@@ -286,7 +306,10 @@ export function payslipLines(d: any): PayslipLines | null {
   x('CARRIED_FORWARD', 'Carried forward', r.deductions.carriedForward, notes('DEDUCTION', true));
   // Not earnings: added after deductions, so netPay = gross − totalDeductions + reimbursements (key only when there is one).
   const reimbursements: PayslipLine<'REIMBURSEMENT'>[] = r.reimbursement ? [{ code: 'REIMBURSEMENT', label: 'Reimbursement', amount: r.reimbursement, ...(notes('REIMBURSEMENT', false) ? { note: notes('REIMBURSEMENT', false) } : {}) }] : [];
-  return { earnings, deductions, ...(reimbursements.length ? { reimbursements } : {}), gross: r.earnings.gross, totalDeductions: r.deductions.total, netPay: r.netPay, carryForwardToNextMonth: r.carryForwardToNextMonth };
+  const loans: PayslipLoanLine[] = ((d.result.loans ?? []) as LoanLine[]).map((l) => ({
+    loanId: l.loanId, type: l.type, label: l.label, instalmentNo: l.instalmentNo, instalments: l.instalments, principal: l.principal, interest: l.interest, amount: l.amount, deferred: l.deferred,
+  }));
+  return { earnings, deductions, ...(reimbursements.length ? { reimbursements } : {}), ...(loans.length ? { loans } : {}), gross: r.earnings.gross, totalDeductions: r.deductions.total, netPay: r.netPay, carryForwardToNextMonth: r.carryForwardToNextMonth };
 }
 
 export async function currentRun(orgId: string, month: string, db?: Queryable) {

@@ -55,6 +55,8 @@ const PAGES: Record<string, readonly AdminRole[]> = {
   '/demo': OWNER,
   '/payroll': PAY,
   '/payroll/reports': PAY,
+  // Advances and loans: each role acts at its own step of the approval chain (supervisor → manager → accountant).
+  '/loans': ALL,
   '/reports': ALL,
   '/reports/employee-month': OPS,
   '/notifications': ALL,

@@ -34,16 +34,20 @@ export function salarySheet(month: string, register: Register) {
   // A month with reimbursements gets one more column at the end (Net pay = Gross − "Advances + deductions" + Reimbursement);
   // other months keep exactly the columns of earlier releases.
   const reimbursed = register.rows.some((r) => (r.reimbursement ?? 0) > 0);
+  // Likewise loan and advance instalments (already inside "Advances + deductions" and "Total deductions"): a column at the end.
+  const loans = register.rows.some((r) => (r.loans ?? 0) > 0);
   const head = [
     ...SALARY_SHEET_LEGACY_HEAD,
     'Department', 'Gross earnings', 'Carried forward from last month', 'PF (employee)', 'ESI (employee)', 'Professional tax', 'TDS', 'Total deductions', 'Carried forward to next month',
     ...(reimbursed ? ['Reimbursement'] : []),
+    ...(loans ? ['Loan EMI'] : []),
   ];
   const table = register.rows.map((r) => [
     month, register.status, r.employeeCode, r.fullName, r.payType, r.rate, r.daysPayable ?? '', r.lossOfPayDays,
     r.hoursWorked.toFixed(2), r.overtimeHours, r.earnings.basic, r.earnings.lossOfPay, r.earnings.overtime, r2(r.earnings.bonus + r.earnings.allowance), r.deductions.total, r.netPay,
     r.department ?? '', r.earnings.gross, r.deductions.carriedForward, r.deductions.pf, r.deductions.esi, r.deductions.professionalTax, r.deductions.tds, r.deductions.total, r.carryForwardToNextMonth,
     ...(reimbursed ? [r.reimbursement ?? 0] : []),
+    ...(loans ? [r.loans ?? 0] : []),
   ]);
   return { head, table };
 }
@@ -85,19 +89,25 @@ const registerCells = (e: RegisterRow['earnings'], d: RegisterRow['deductions'])
   pf: d.pf, esi: d.esi, pt: d.professionalTax, tds: d.tds, advance: d.advance, other: d.other, carriedIn: d.carriedForward, deductions: d.total,
 });
 
-/** The register as rows keyed by REGISTER_COLUMNS, and its totals row (the register's own totals). A month with reimbursements adds that column before Net pay. */
+/**
+ * The register as rows keyed by REGISTER_COLUMNS, and its totals row (the register's own totals). A month with
+ * reimbursements adds that column before Net pay; a month with loan instalments adds "Loan EMI" before Advance recovery.
+ */
 export function registerTable(register: Register) {
   const reimbursed = register.rows.some((r) => (r.reimbursement ?? 0) > 0);
-  const columns = reimbursed ? REGISTER_COLUMNS.flatMap((c) => (c.key === 'net' ? [money('reimbursement', 'Reimbursement'), c] : [c])) : REGISTER_COLUMNS;
+  const loaned = register.rows.some((r) => (r.loans ?? 0) > 0);
+  const columns = REGISTER_COLUMNS.flatMap((c) =>
+    c.key === 'net' && reimbursed ? [money('reimbursement', 'Reimbursement'), c] : c.key === 'advance' && loaned ? [money('loans', 'Loan EMI'), c] : [c],
+  );
   const rows = register.rows.map((r) => ({
     code: r.employeeCode ?? '', name: r.fullName, department: r.department ?? '', payType: r.payType, rate: r.rate, daysPayable: r.daysPayable ?? '', lop: r.lossOfPayDays,
-    hours: r.hoursWorked, otHours: r.overtimeHours, ...registerCells(r.earnings, r.deductions), ...(reimbursed ? { reimbursement: r.reimbursement ?? 0 } : {}), net: r.netPay, carryOut: r.carryForwardToNextMonth,
+    hours: r.hoursWorked, otHours: r.overtimeHours, ...registerCells(r.earnings, r.deductions), ...(loaned ? { loans: r.loans ?? 0 } : {}), ...(reimbursed ? { reimbursement: r.reimbursement ?? 0 } : {}), net: r.netPay, carryOut: r.carryForwardToNextMonth,
   }));
   const t = register.totals;
   const totals = {
     code: 'Total', name: `${t.employees} employee${t.employees === 1 ? '' : 's'}`, department: '', payType: '', rate: '', daysPayable: '', lop: r2(register.rows.reduce((n, r) => n + r.lossOfPayDays, 0)),
     hours: r2(register.rows.reduce((n, r) => n + r.hoursWorked, 0)), otHours: r2(register.rows.reduce((n, r) => n + r.overtimeHours, 0)),
-    ...registerCells(t.earnings, t.deductions), ...(reimbursed ? { reimbursement: t.reimbursement ?? 0 } : {}), net: t.netPay, carryOut: t.carryForwardToNextMonth,
+    ...registerCells(t.earnings, t.deductions), ...(loaned ? { loans: t.loans ?? 0 } : {}), ...(reimbursed ? { reimbursement: t.reimbursement ?? 0 } : {}), net: t.netPay, carryOut: t.carryForwardToNextMonth,
   };
   return { columns, rows, totals };
 }
@@ -166,7 +176,7 @@ export interface PayslipDoc {
   /** FY-to-date figures by line; loaded by sendPayslipPdf when not given (no YTD column without it). */
   ytd?: PayslipYtd | null;
   /** The payslip's lines when already worked out (payslipLines(data) otherwise). */
-  lines?: (PayslipLines & { loans?: LoanLine[] }) | null;
+  lines?: PayslipLines | null;
 }
 
 const PAY_TYPE = { MONTHLY: 'Monthly salary', DAILY: 'Daily wage', HOURLY: 'Hourly wage' } as Record<string, string>;
@@ -335,13 +345,21 @@ function drawPayslip(doc: PDFKit.PDFDocument, p: PayslipDoc, timezone?: string) 
   type Item = { label: string; amount: number; note?: string; ytd?: number | null };
   const earnings: Item[] = (lines?.earnings ?? []).map((it: any) => ({ ...it, ytd: ytd ? ytd.earnings[it.code] ?? null : null }));
   const deductions: Item[] = (lines?.deductions ?? []).map((it: any) => ({ ...it, ytd: ytd ? ytd.deductions[it.code] ?? null : null }));
-  // Loan EMIs (`lines.loans`, from the loans module): "Personal loan EMI (3/12)", principal and interest below.
-  for (const l of (lines?.loans ?? []) as LoanLine[]) {
-    const n = l.instalmentNo && l.instalments ? ` (${l.instalmentNo}/${l.instalments})` : '';
-    const short = (n: number) => (Number.isInteger(n) ? `₹${inr.format(n).replace(/\.00$/, '')}` : rupee(n));
-    const split = [l.principal != null ? `principal ${short(Number(l.principal))}` : '', l.interest ? `interest ${short(Number(l.interest))}` : ''].filter(Boolean).join(' · ');
-    deductions.push({ label: `${l.label || 'Loan EMI'}${n}`, amount: Number(l.amount), note: split || undefined, ytd: ytd ? ytd.loans[l.loanId] ?? null : null });
-  }
+  // Loan and advance instalments (`lines.loans`, modules/loans): after the statutory lines, before the other deductions
+  // (the order they are collected in). "Loan EMI 3/12"; principal and interest below when it carries interest, and any
+  // part deferred to a later month.
+  const short = (v: number) => (Number.isInteger(v) ? `₹${inr.format(v).replace(/\.00$/, '')}` : rupee(v));
+  const loanItems: Item[] = ((lines?.loans ?? []) as LoanLine[]).map((l) => {
+    const n = l.instalmentNo && l.instalments && !String(l.label ?? '').includes(`${l.instalmentNo}/${l.instalments}`) ? ` (${l.instalmentNo}/${l.instalments})` : '';
+    const note = [
+      l.interest ? `principal ${short(Number(l.principal ?? 0))} · interest ${short(Number(l.interest))}` : '',
+      l.deferred ? `${short(Number(l.deferred))} deferred to a later month` : '',
+    ].filter(Boolean).join('; ');
+    return { label: `${l.label || 'Loan EMI'}${n}`, amount: Number(l.amount), note: note || undefined, ytd: ytd ? ytd.loans[l.loanId] ?? null : null };
+  });
+  const STATUTORY = ['PF', 'ESI', 'PROFESSIONAL_TAX', 'TDS'];
+  const firstOther = deductions.findIndex((d: any) => !STATUTORY.includes(d.code));
+  deductions.splice(firstOther < 0 ? deductions.length : firstOther, 0, ...loanItems);
   const tableW = (W - 12) / 2;
   const amountW = 68;
   const labelW = tableW - amountW * (ytd ? 2 : 1) - 10;

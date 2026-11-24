@@ -28,6 +28,7 @@ export const qk = {
   reviews: ['me', 'reviews'] as const,
   leave: ['me', 'leave'] as const,
   earnings: ['me', 'earnings'] as const,
+  loans: ['me', 'loans'] as const,
   tasks: ['me', 'tasks'] as const,
   privacy: ['me', 'privacy-notice'] as const,
   me: ['auth', 'me'] as const,

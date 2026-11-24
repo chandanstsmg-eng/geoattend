@@ -14,6 +14,9 @@
  *            + the optional statutory deductions below (each OFF unless the company turns it on).
  * Statutory deductions are taken first, in the order PF, ESI, PT, TDS, each capped so their running total
  * never exceeds gross (a capped line is what is actually withheld; statutory is never carried forward).
+ * Loan and salary-advance instalments (modules/loans, migration 038) come next, each limited to what is left of gross
+ * (plus reimbursements) after statutory and earlier instalments: an instalment never makes net pay negative; the part
+ * not collected is `deferred` (the loan's schedule gets longer), never carried forward.
  * Advances, other deductions and amounts carried in come after them.
  * Reimbursements (expenses paid back with salary) are not earnings: they are not in gross, so never PF wages, ESI
  * wages or a reason for PT / TDS; they are added to what is paid.
@@ -62,6 +65,59 @@ export interface Adjustments {
   carriedForward?: number;
   /** Expenses paid back with salary: added to net pay only, never part of gross (REIMBURSEMENT adjustments). */
   reimbursement?: number;
+  /** Loan / advance instalments due this month, in the order they are collected (modules/loans loanDuesForMonth). */
+  loans?: LoanDue[];
+}
+
+/** One loan's instalment due in a month (modules/loans/schedule.ts nextInstalment). */
+export interface LoanDue {
+  loanId: string;
+  type: 'ADVANCE' | 'LOAN';
+  instalmentNo: number;
+  instalments: number;
+  principal: number;
+  interest: number;
+  /** principal + interest */
+  amount: number;
+}
+
+/** What a month collected towards one loan: interest first, then principal; `deferred` = due − collected. */
+export interface LoanLine {
+  loanId: string;
+  type: 'ADVANCE' | 'LOAN';
+  /** "Loan EMI 3/12", "Salary advance 1/1" */
+  label: string;
+  instalmentNo: number;
+  instalments: number;
+  /** The instalment due (principal + interest). */
+  due: number;
+  principal: number;
+  interest: number;
+  /** Collected this month (principal + interest). */
+  amount: number;
+  /** Interest due but not covered (added to the loan's balance). */
+  interestCapitalized: number;
+  deferred: number;
+}
+
+export const loanLabel = (type: 'ADVANCE' | 'LOAN', no: number, of: number) => `${type === 'ADVANCE' ? 'Salary advance' : 'Loan EMI'} ${no}/${of}`;
+
+const paise = (n: number) => Math.round(Math.round(n * 1000) / 10);
+
+/** Collects each instalment in turn from `room` (rupees available); never more than is left. */
+export function collectLoans(dues: LoanDue[], room: number): LoanLine[] {
+  let left = Math.max(0, Math.floor(room * 100 + 1e-6));
+  return dues.map((d) => {
+    const due = paise(d.amount);
+    const amount = Math.min(due, left);
+    left -= amount;
+    const interest = Math.min(amount, paise(d.interest));
+    return {
+      loanId: d.loanId, type: d.type, label: loanLabel(d.type, d.instalmentNo, d.instalments), instalmentNo: d.instalmentNo, instalments: d.instalments,
+      due: due / 100, principal: (amount - interest) / 100, interest: interest / 100, amount: amount / 100,
+      interestCapitalized: (paise(d.interest) - interest) / 100, deferred: (due - amount) / 100,
+    };
+  });
 }
 
 /** The company's statutory settings (payroll_settings, migration 034). */
@@ -183,8 +239,11 @@ export function calculatePay(pay: PaySetup, a: MonthAttendance, adj: Adjustments
   professionalTax = withhold(professionalTax);
   tds = withhold(tds);
   const statutoryTotal = pf + esi + professionalTax + tds;
-  const deductions = adj.advance + adj.deduction + carriedForwardIn + statutoryTotal;
   const reimbursement = adj.reimbursement ?? 0;
+  // Loan instalments next, from what statutory left (reimbursements included, as for the other deductions).
+  const loans = adj.loans?.length ? collectLoans(adj.loans, gross - statutoryTotal + reimbursement) : null;
+  const loanRecovery = loans ? loans.reduce((n, l) => n + paise(l.amount), 0) / 100 : 0;
+  const deductions = adj.advance + adj.deduction + carriedForwardIn + statutoryTotal + loanRecovery;
   const raw = gross - deductions + reimbursement;
   const net = Math.max(0, Math.round(raw));
   return {
@@ -196,7 +255,7 @@ export function calculatePay(pay: PaySetup, a: MonthAttendance, adj: Adjustments
     overtimeHours: r2(overtimeHours),
     overtimePay: r2(overtimePay),
     additions: r2(adj.bonus + adj.allowance),
-    /** Every deduction together: advances, other deductions, carried forward and statutory. */
+    /** Every deduction together: advances, other deductions, carried forward, statutory and loan instalments. */
     deductions: r2(deductions),
     gross: r2(gross),
     net,
@@ -216,6 +275,8 @@ export function calculatePay(pay: PaySetup, a: MonthAttendance, adj: Adjustments
     professionalTax,
     tds,
     statutoryTotal,
+    // Only when a loan or advance instalment was due this month (payslips without one keep exactly their fields).
+    ...(loans ? { loans, loanRecovery } : {}),
     statutory: {
       // due: the amount before the cap at gross; capped: less than due was withheld (the rest is not carried forward).
       pf: { applied: pfReason === null, reason: pfReason, wages: r2(pfWages), rate: company.pfEmployeeRate, ceiling: company.pfApplyWageCeiling ? company.pfWageCeiling : null, due: due.pf, capped: pf < due.pf },

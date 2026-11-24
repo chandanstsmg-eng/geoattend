@@ -31,7 +31,10 @@ export interface NotifyInput {
   simulated?: boolean;
   /** The company, for notifications about no employee or workplace (payroll). Otherwise taken from them. */
   orgId?: string | null;
-  /** ADMIN audience: only this administrator sees it (inbox, live stream, push, e-mail), whatever their sites. */
+  /**
+   * ADMIN audience: only this administrator sees it (inbox, live stream, push, e-mail), whatever their sites
+   * (notifications.recipient_id, migration 037): payroll decisions to the requester, loan requests to the next approver.
+   */
   recipientId?: string | null;
 }
 
@@ -57,7 +60,7 @@ export async function notify(db: Queryable, outbox: Outbox, n: NotifyInput) {
       n.dedupeKey ?? null,
       n.simulated ?? false,
       n.orgId ?? null,
-      n.recipientId ?? null,
+      audience === 'ADMIN' ? (n.recipientId ?? null) : null, // addressing is for administrators only
     ],
     db,
   );

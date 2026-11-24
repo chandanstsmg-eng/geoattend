@@ -8,7 +8,7 @@ every route; the dashboard's menus follow `GET /api/v1/auth/me` → `access.role
 | **OWNER** | all | everyone | everything |
 | **SUPERVISOR** | `site_ids` | only their own team (`employee_profiles.supervisor_id`) at those sites | day-to-day work at their sites: live map, attendance, leave, approvals, roster, tasks, devices |
 | **MANAGER** | `site_ids` | **everyone** at those sites (no team rule) | what a supervisor does, at their sites; never owner-only routes |
-| **ACCOUNTANT** | none (company-wide for pay) | everyone, read only | pay matters only: payroll (send for approval, process, mark paid — not approve / reject / reopen), pay setup, adjustments, payslips, register, salary sheet, payroll reports (bulk payslips, YTD, reimbursements, PF and IT statements; docs/PAYROLL-REPORTS.md), payroll and payslip settings, employees' statutory and bank details, monthly attendance totals |
+| **ACCOUNTANT** | none (company-wide for pay) | everyone, read only | pay matters only: payroll (send for approval, process, mark paid — not approve / reject / reopen), pay setup, adjustments, payslips, register, salary sheet, payroll reports (bulk payslips, YTD, reimbursements, PF and IT statements; docs/PAYROLL-REPORTS.md), payroll and payslip settings, employees' statutory and bank details, monthly attendance totals, advances and loans (final approval, skip / repay / close / cancel) |
 
 ## How routes decide
 
@@ -76,8 +76,17 @@ their payroll request approved or sent back) reach them in the inbox, the count,
 | `reports.routes.ts` workforce split | their sites, optional supervisor filter | route not allowed |
 | `statement.ts` employee statements | their sites, optional supervisor filter | routes not allowed |
 | `auth.routes.ts /me` `demoMode` | false (owners only) | false |
+| `loans.service.ts` advance / loan chain ([LOANS.md](LOANS.md)) | the MANAGER step for everyone at their sites; see and act on requests at that step | the ACCOUNTANT step (final: rate, first deduction month); every approved loan; skip / repay / close / cancel (also owners) |
+| `notify.ts` notifications for one person (`recipient_id`) | receive loan requests at their step | receive loan requests at their step (no attendance alerts) |
 
 ## Changing roles
 
 Owners add, change, deactivate, reset and re-invite managers and accountants exactly like supervisors
 (`/api/v1/team`). Changing a supervisor to another role drops their team links. The company must keep one active owner.
+
+## Advances and loans
+
+The chain is SUPERVISOR (the employee's own) → MANAGER (of the employee's workplace) → ACCOUNTANT; a level with nobody is
+skipped, and with no accountant the owner's step is last. Owners act at any step. Supervisors see their team's requests,
+managers their sites', accountants and owners the company's, at every stage; each acts only at their own step. Routes: `/api/v1/loans` (every role; the accountant controls owner + accountant only), `/api/v1/me/loans` (employees).
+Details in [LOANS.md](LOANS.md).

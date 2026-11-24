@@ -14,7 +14,7 @@ import { employeeSite, siteFilter } from '../../lib/tenancy.js';
 const notificationSites = (param: string) => siteFilter(`COALESCE(n.workplace_id, ${employeeSite('n.employee_id')})`, param, 'n.employee_id');
 /**
  * What the caller (`userParam`) sees: notifications addressed to them (recipient_id, migration 037: payroll decisions,
- * whatever their sites), and the unaddressed ones of their sites.
+ * loan requests at their step; whatever their sites), which nobody else sees, and the unaddressed ones of their sites.
  */
 const visibleTo = (userParam: string, sitesParam: string) => `(n.recipient_id = ${userParam}::uuid OR (n.recipient_id IS NULL AND ${notificationSites(sitesParam)}))`;
 

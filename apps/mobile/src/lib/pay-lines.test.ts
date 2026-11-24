@@ -54,3 +54,22 @@ test('reimbursements are added after the deductions', () => {
   assert.deepEqual(s.map((x) => x.amount), [250]);
 });
 
+test('loan instalments are taken after the statutory lines, interest shown', () => {
+  const lines = payLines(null, [], {
+    earnings: [{ code: 'BASIC', label: 'Basic pay', amount: 20000 }],
+    deductions: [
+      { code: 'PF', label: 'Provident Fund (employee)', amount: 1200 },
+      { code: 'DEDUCTION', label: 'Deduction', amount: 100 },
+    ],
+    loans: [
+      { loanId: 'a', type: 'LOAN', label: 'Loan EMI 3/12', instalmentNo: 3, instalments: 12, principal: 7884.88, interest: 1000, amount: 8884.88, deferred: 0 },
+      { loanId: 'b', type: 'ADVANCE', label: 'Salary advance 1/1', instalmentNo: 1, instalments: 1, principal: 5000, interest: 0, amount: 5000, deferred: 0 },
+    ],
+  });
+  assert.deepEqual(lines.map((l) => [l.label, l.amount]), [
+    ['Provident Fund (employee)', -1200],
+    ['Loan EMI 3/12 (incl. ₹1,000 interest)', -8884.88],
+    ['Salary advance 1/1', -5000],
+    ['Deduction', -100],
+  ]);
+});

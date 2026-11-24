@@ -16,7 +16,8 @@ import { MissingDetails } from '@/components/accountant/missing-details';
 import { RecentAdjustments } from '@/components/accountant/recent-adjustments';
 import { QuickLinks } from '@/components/accountant/quick-links';
 import { ReportLinks } from '@/components/accountant/report-links';
-import { AdvanceLoanRequests, PayrollApprovalRequests } from '@/components/accountant/placeholders';
+import { PayrollApprovalRequests } from '@/components/accountant/approval-requests';
+import { AdvanceLoanRequests } from '@/components/accountant/loan-requests';
 
 export default function AccountantDashboardPage() {
   const { me, query } = useMe();

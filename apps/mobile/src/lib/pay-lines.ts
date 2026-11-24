@@ -19,7 +19,11 @@ export interface ServerPayLines {
   deductions: Array<{ code: string; label: string; amount: number; note?: string | null }>;
   /** Only when there is one: paid with salary, added to net pay, not taxed. */
   reimbursements?: Array<{ code: string; label: string; amount: number; note?: string | null }>;
+  /** Only when there is one: loan and advance instalments taken from pay (API-CONTRACT-LOANS.md). */
+  loans?: Array<{ loanId: string; type: 'ADVANCE' | 'LOAN'; label: string; instalmentNo: number; instalments: number; principal: number; interest: number; amount: number; deferred: number }>;
 }
+
+const STATUTORY_CODES = new Set(['PF', 'ESI', 'PROFESSIONAL_TAX', 'TDS']);
 
 export interface PayLine {
   key: string;
@@ -34,9 +38,19 @@ const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0
 export function payLines(result: object | null | undefined, adjustments: PayLineAdjustment[] | null | undefined, server?: ServerPayLines | null): PayLine[] {
   if (server && Array.isArray(server.earnings) && Array.isArray(server.deductions)) {
     const label = (l: ServerPayLines['earnings'][number]) => (l.code === 'CARRIED_FORWARD' && l.note ? l.note : `${l.label}${l.note ? ` (${l.note})` : ''}`);
+    const deductions = server.deductions.map((l, i) => ({ key: `${l.code}-d${i}`, label: label(l), amount: -num(l.amount) }));
+    const cut = server.deductions.filter((l) => STATUTORY_CODES.has(l.code)).length;
+    // Loan instalments follow the statutory lines, as on the payslip: "Loan EMI 3/12 (incl. ₹1,000 interest)".
+    const loans = (server.loans ?? []).map((l, i) => ({
+      key: `LOAN-${l.loanId}-${i}`,
+      label: `${l.label}${num(l.interest) > 0 ? ` (incl. ₹${num(l.interest).toLocaleString('en-IN')} interest)` : ''}`,
+      amount: -num(l.amount),
+    }));
     return [
       ...server.earnings.filter((l) => l.code !== 'BASIC').map((l, i) => ({ key: `${l.code}-${i}`, label: label(l), amount: num(l.amount) })),
-      ...server.deductions.map((l, i) => ({ key: `${l.code}-d${i}`, label: label(l), amount: -num(l.amount) })),
+      ...deductions.slice(0, cut),
+      ...loans,
+      ...deductions.slice(cut),
       ...(server.reimbursements ?? []).map((l, i) => ({ key: `${l.code}-r${i}`, label: `${LABEL.REIMBURSEMENT}${l.note ? ` (${l.note})` : ''}`, amount: num(l.amount) })),
     ].filter((l) => l.amount !== 0);
   }

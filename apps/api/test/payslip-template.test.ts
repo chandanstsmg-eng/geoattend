@@ -46,12 +46,13 @@ describe('payslip template', () => {
     for (const s of ['Acme Facilities Pvt Ltd', '12 MG Road, Bengaluru', 'KNBLR0012345000', '53000123450001001', 'BLRA12345B', 'AABCA1234C', 'PAYSLIP', 'October 2026',
       'Asha Rao', 'E-101', 'Guard', 'Security', 'Whitefield', '17 Jun 2024', 'ABCDE1234F', '100123456789', '3100123456', 'XXXX XXXX 4321', 'HDFC Bank', 'HDFC0001234', 'XXXXXX8391',
       'Paid days', 'LOP days', 'Earnings', 'Deductions', 'YTD', 'Basic pay', 'Provident Fund (employee)', 'Professional Tax', 'TDS (income tax)', 'Advance recovery',
-      'Personal loan EMI (3/12)', 'Salary advance EMI (1/4)', 'principal ₹900 · interest ₹100', 'Reimbursements', 'Gross earnings', 'Total deductions', 'NET PAY',
+      'Loan EMI 3/12', 'Salary advance 1/3', 'principal ₹900 · interest ₹100', 'Reimbursements', 'Gross earnings', 'Total deductions', 'NET PAY',
       'This is a computer-generated payslip and does not require a signature.']) {
       expect(text, s).toContain(s);
     }
     expect(text).toContain('₹1,40,000.00'); // YTD of basic, Indian grouping
     expect(text).toContain('₹3,000.00'); // YTD of the first loan, by loan id
+    expect(text).not.toContain('3/12 (3/12)'); // the instalment number is in the label already
     expect(text).toContain(rupeesInWords(lines.netPay));
     expect(text).toContain(`₹${new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2 }).format(lines.totalDeductions)}`); // loans in total deductions
   });

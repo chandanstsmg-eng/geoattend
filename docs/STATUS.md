@@ -174,6 +174,20 @@ Open points:
 - Approved months that existed before 037 count as processed (their employees already saw them).
 - None of the new notification types is pushed or e-mailed by default; owners choose them in Settings › Alerts.
 
+## Advances and loans, merged with the approval workflow and reports (Nov 2026)
+
+Salary advances and loans ([LOANS.md](LOANS.md), migration 038): request (employee or administrator), chain
+supervisor → manager → accountant (owner when there is no accountant), EMI, payslip deduction lines (`lines.loans`),
+repayments posted at payroll approval and voided on reopen, skips, lump sums, early close.
+
+| Area | What | Evidence |
+|---|---|---|
+| One addressing mechanism | `notifications.recipient_id` is created once, by 037; 038 does not touch `notifications`. Payroll decisions and loan requests use the same `notify({ recipientId })` and the same inbox / count / live-stream / push / e-mail rule. 038's rollback removes the loan notification types only; 037's removes the column | `migration-037`, `migration-038`, `loans`, `payroll-approval` |
+| Approval workflow | Loan instalments are part of the calculation the request fingerprints; active loans are locked while a month is sent for approval or approved; approval posts the repayments | `loans.test.ts` (accountant sends, owner approves, accountant processes) |
+| Payslip PDF (report template) | Each instalment after the statutory lines ("Loan EMI 3/12"; principal · interest when it carries interest; any part deferred), with its own YTD by loan | `payslip-template.test.ts`, `loans.test.ts` (real loan data) |
+| Reports | YTD statement: one `LOAN_EMI` deduction column; register and salary files: "Loan EMI" column only when a month has one | `loans.test.ts`, `payroll-files.test.ts` |
+| Employee's own reports | `/me/reports/ytd`, `/me/reports/it-statement` and the YTD on their own payslip PDF count processed months only, as the payslips they can see; administrators' reports count approved, processed and paid months | `payroll-reports.test.ts` |
+
 ## Security and production blockers (4 Nov 2026)
 
 See [MIGRATIONS.md](MIGRATIONS.md) for 022. Regression tests: `security.test.ts`, `restore-target.test.ts`, `s3-storage.test.ts`.

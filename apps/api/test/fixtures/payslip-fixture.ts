@@ -4,6 +4,7 @@
  * module adds them to the payslip lines.
  */
 import { calculatePay, EMPLOYEE_STATUTORY_DEFAULT, STATUTORY_OFF } from '../../src/modules/payroll/calc.js';
+import type { PayslipLoanLine } from '../../src/modules/payroll/payroll.service.js';
 
 export const FIXTURE_STATUTORY = { ...STATUTORY_OFF, pfEnabled: true, esiEnabled: true, ptEnabled: true };
 
@@ -24,8 +25,8 @@ export function fixturePayslipData(opts: { month?: string; amount?: number; reim
   };
 }
 
-/** Loan EMI lines as the loans module adds them to `lines.loans`. */
-export const FIXTURE_LOANS = [
-  { loanId: 'loan-1', type: 'PERSONAL', label: 'Personal loan EMI', instalmentNo: 3, instalments: 12, principal: 900, interest: 100, amount: 1000 },
-  { loanId: 'loan-2', type: 'ADVANCE_EMI', label: 'Salary advance EMI', instalmentNo: 1, instalments: 4, principal: 500, interest: 0, amount: 500 },
+/** Payslip loan lines as payroll.service.ts payslipLines returns them (labels from calc.ts loanLabel). */
+export const FIXTURE_LOANS: PayslipLoanLine[] = [
+  { loanId: 'loan-1', type: 'LOAN', label: 'Loan EMI 3/12', instalmentNo: 3, instalments: 12, principal: 900, interest: 100, amount: 1000, deferred: 0 },
+  { loanId: 'loan-2', type: 'ADVANCE', label: 'Salary advance 1/3', instalmentNo: 1, instalments: 3, principal: 500, interest: 0, amount: 500, deferred: 0 },
 ];
