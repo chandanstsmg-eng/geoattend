@@ -28,6 +28,7 @@ import { holidaysRouter } from './modules/holidays/holidays.routes.js';
 import { approvalsRouter } from './modules/approvals/approvals.routes.js';
 import { organizationRouter } from './modules/organization/organization.routes.js';
 import { payrollRouter } from './modules/payroll/payroll.routes.js';
+import { meReportsRouter, payrollReportsRouter } from './modules/payroll/payroll-reports.routes.js';
 import { insightsRouter } from './modules/reports/insights.routes.js';
 import { teamRouter } from './modules/team/team.routes.js';
 import { rosterRouter } from './modules/roster/roster.js';
@@ -125,6 +126,7 @@ export function createApp() {
   app.use('/api/v1/auth', authRouter);
   app.use('/api/v1/me', meRouter);
   app.use('/api/v1/me', meStatementRouter);
+  app.use('/api/v1/me', meReportsRouter);
   app.use('/api/v1/employees', employeesRouter);
   app.use('/api/v1/workplaces', workplacesRouter);
   app.use('/api/v1/shifts', shiftsRouter);
@@ -144,6 +146,8 @@ export function createApp() {
   app.use('/api/v1/holidays', holidaysRouter);
   app.use('/api/v1/approvals', approvalsRouter);
   app.use('/api/v1/organization', organizationRouter);
+  // Reports first: the payroll router's `/:month` routes would otherwise take `/reports`.
+  app.use('/api/v1/payroll', payrollReportsRouter);
   app.use('/api/v1/payroll', payrollRouter);
   app.use('/api/v1/insights', insightsRouter);
   app.use('/api/v1/team', teamRouter);
