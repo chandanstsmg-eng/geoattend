@@ -86,8 +86,16 @@ outstanding) and writes off anything left (`written_off`). **Cancel** is possibl
 
 **Only approving a payroll month consumes instalments**: approval posts one `loan_repayments` row per loan line of the
 frozen payslips (a fully deferred one too) and closes loans it paid off. **Reopening** the month voids those rows (kept,
-not deleted) and makes a loan it had closed ACTIVE again, so the loan stands exactly as before. Live (unapproved) months
-show what would be collected. A loan's balance, instalment number and schedule are always computed from its terms and
+not deleted) and makes a loan it had closed ACTIVE again; so does any loan payroll had closed that owes something again
+once those rows are voided. The loan then stands as before the approval, which holds only if nothing collected it
+since, so reopening is **refused** (409) when a loan the month collected:
+
+- was also collected, or closed, by a **later** approved month: `LATER_MONTH_COLLECTED`, with the later months and the
+  loans (`details.months`, `details.loans`). Reopen those months first, latest first, then this one. (Voiding only this
+  month would leave the later month's instalment in place and the loan possibly CLOSED, so this month would compute
+  again with no instalment and the amount would never be collected.)
+
+Live (unapproved) months show what would be collected. A loan's balance, instalment number and schedule are always computed from its terms and
 its live repayments, never stored.
 
 On payslips (`lines.loans`, only when there is one): `{ loanId, type, label: "Loan EMI 3/12" | "Salary advance 1/1",
@@ -100,6 +108,7 @@ the payslip PDF lists the instalments under Deductions after the statutory lines
 - Deferral and skipped months do not charge penal interest; a skipped month charges no interest at all.
 - Approvers who are away (`away_until`) still count as present for the chain (requests wait for them; owners can act).
 - Months approved out of order still collect the right amounts, but instalment numbers follow the order of approval.
-- Reopening a month whose loans were collected again in a later approved month is allowed; the later month keeps its
-  repayment and its frozen payslip (as carried-forward amounts are not, this is not blocked).
+- Reopening a month whose loans were collected again in a later approved month is refused (`LATER_MONTH_COLLECTED`, see
+  Payroll above): reopen the later months first, latest first. A month approved out of order (an earlier month approved
+  after a later one) does not block reopening the later month.
 - An employee may have several requests and loans at once; there is no limit against salary.

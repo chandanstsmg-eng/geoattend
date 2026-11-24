@@ -29,7 +29,7 @@ import { unconfirmedDays } from '../reports/insights.routes.js';
 import { assertPayrollEnabled, assertPayrollMonthOpen, lockPayrollMonth } from './guard.js';
 import { exportFormat, exportLimiter, sendReportFile } from '../reports/report-files.js';
 import { salarySheet, sendPayslipPdf, sendRegisterFile } from './payroll-files.js';
-import { postPayrollRepayments, voidPayrollRepayments } from '../loans/loans.service.js';
+import { assertReopenKeepsLoans, postPayrollRepayments, voidPayrollRepayments } from '../loans/loans.service.js';
 import { buildRegister, carryNote, computeMonth, currentRun, getPayrollSettings, getPayslipDetails, nextMonth, payslipDetailsFor, payslipLines, savePayrollSettings, savePayslipDetails } from './payroll.service.js';
 import { assertMonthApproved, changesSince, hasActiveAccountant, historySteps, monthsUpTo, monthWorkflow, payrollFingerprint, pendingRequest, WORKFLOW_STATES } from './approval.js';
 import { notify } from '../notifications/notify.js';
@@ -632,7 +632,7 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
   route({
     method: 'post',
     path: '/:month/reopen',
-    summary: 'Unlock an approved month: the run and its payslips stay as history, its carried-forward amounts are voided (reason required)',
+    summary: 'Unlock an approved month: the run and its payslips stay as history, its carried-forward amounts and loan instalments are voided (reason required). Refused while a loan it collected was collected or closed by a later month (LATER_MONTH_COLLECTED: reopen those first, latest first) or closed by hand (LOAN_CLOSED_SINCE)',
     access: 'admin',
     ownerOnly: true,
     params: monthParam,
@@ -657,7 +657,9 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
           }
           await q(`UPDATE pay_adjustments SET voided_at = now(), voided_by = $2, void_reason = $3 WHERE carried_from_run = $1 AND voided_at IS NULL`, [run.id, user.id, `${params.month} reopened: ${body.reason}`], db);
         }
-        // The loan instalments it collected are voided too: the loans stand as before the approval.
+        // The loan instalments it collected are voided too: the loans stand as before the approval. Refused when a loan
+        // moved on since (collected or closed by a later month, or closed by hand): the reopened month would lose it.
+        await assertReopenKeepsLoans(run.id, params.month, db);
         const loans = await voidPayrollRepayments(run.id, params.month, user.orgId, user.id, body.reason, db);
         await audit({ actor: user, action: 'payroll.reopen', resourceType: 'payroll_run', resourceId: run.id, before: { status: run.status, totalNet: run.total_net, revision: run.revision, carriesVoided: carries.length, ...(loans.voided ? { loanRepaymentsVoided: loans.voided, loansReopened: loans.reopened } : {}) }, reason: body.reason, req }, db);
       });

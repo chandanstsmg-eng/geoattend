@@ -7,10 +7,12 @@
  * any step.
  *
  * A loan's state is never stored: it is worked out from its terms and its live repayments (loan_repayments), so voiding
- * a payroll month's repayments (reopening the month) restores the loan exactly.
+ * a payroll month's repayments (reopening the month) restores the loan, as long as nothing collected it since: reopening
+ * is refused when a later month collected or closed it (assertReopenKeepsLoans).
  */
 import { one, q, type Queryable } from '../../db/pool.js';
 import type { AdminAccess, AuthUser } from '../../lib/auth.js';
+import { conflict } from '../../lib/errors.js';
 import { employeeSite } from '../../lib/tenancy.js';
 import type { LoanDue, LoanLine } from '../payroll/calc.js';
 import { addMonths, nextInstalment, project, sumRupees, type LoanState, type LoanTerms, type ScheduleRow } from './schedule.js';
@@ -222,16 +224,60 @@ export async function postPayrollRepayments(runId: string, month: string, orgId:
   return { posted: lines.length, closed };
 }
 
-/** Reopening a payroll month: its repayments are voided (kept) and loans it closed are active again. */
+const loanName = (r: { type: string; employee_name: string }) => `${r.employee_name}'s ${r.type === 'ADVANCE' ? 'salary advance' : 'loan'}`;
+
+/**
+ * Before reopening a payroll month (run `runId`): refused when a loan it collected has moved on since, because voiding
+ * this month's instalment and computing the month again would lose it.
+ *  - LATER_MONTH_COLLECTED: a later approved month collected the loan too, or closed it. Reopen the later months first,
+ *    latest first.
+ */
+export async function assertReopenKeepsLoans(runId: string, month: string, db: Queryable) {
+  const later = await q(
+    `SELECT DISTINCT l.id AS loan_id, l.type, e.full_name AS employee_name, lr.month
+     FROM loan_repayments mine JOIN loans l ON l.id = mine.loan_id JOIN users e ON e.id = l.employee_id
+     JOIN loan_repayments lr ON lr.loan_id = l.id AND lr.voided_at IS NULL AND lr.source = 'PAYROLL' AND lr.month > $2 AND lr.run_id <> $1
+     JOIN payroll_runs r ON r.id = lr.run_id AND r.superseded_at IS NULL
+     WHERE mine.run_id = $1 AND mine.voided_at IS NULL
+     UNION
+     SELECT DISTINCT l.id, l.type, e.full_name, r.month
+     FROM loan_repayments mine JOIN loans l ON l.id = mine.loan_id JOIN users e ON e.id = l.employee_id
+     JOIN payroll_runs r ON r.id = l.closed_by_run AND r.superseded_at IS NULL AND r.month > $2
+     WHERE mine.run_id = $1 AND mine.voided_at IS NULL AND l.status = 'CLOSED' AND l.closed_by_run <> $1
+     ORDER BY month DESC, employee_name, loan_id`,
+    [runId, month],
+    db,
+  );
+  if (later.length) {
+    const months = [...new Set(later.map((r) => r.month as string))];
+    throw conflict(
+      'LATER_MONTH_COLLECTED',
+      `Advances or loans collected in ${month} were collected again in ${months.join(', ')} (${[...new Set(later.map(loanName))].join(', ')}). Reopen ${months.length > 1 ? 'those months first, latest first' : `${months[0]} first`}.`,
+      { months, loans: later.map((r) => ({ loanId: r.loan_id, employeeName: r.employee_name, type: r.type, month: r.month })) },
+    );
+  }
+}
+
+/**
+ * Reopening a payroll month: its repayments are voided (kept) and loans it closed are active again, as is any loan that
+ * payroll had closed and that owes something again once these repayments are voided.
+ */
 export async function voidPayrollRepayments(runId: string, month: string, orgId: string, userId: string, reason: string, db: Queryable) {
   const voided = await q(
     `UPDATE loan_repayments SET voided_at = now(), voided_by = $2, void_reason = $3 WHERE run_id = $1 AND voided_at IS NULL RETURNING loan_id`,
     [runId, userId, `${month} reopened: ${reason}`.slice(0, 600)],
     db,
   );
+  const touched = [...new Set(voided.map((v) => v.loan_id as string))];
+  const closedByPayroll = touched.length
+    ? await q<LoanRow>(`SELECT ${LOAN_COLUMNS} FROM loans l WHERE l.id = ANY($1::uuid[]) AND l.status = 'CLOSED' AND l.closed_by_run IS NOT NULL`, [touched], db)
+    : [];
+  const reps = closedByPayroll.length ? await repaymentsOf(closedByPayroll.map((l) => l.id), db) : [];
+  const owing = closedByPayroll.filter((l) => stateFrom(l, reps.filter((r) => r.loan_id === l.id)).balance > 0).map((l) => l.id);
   const reopened = await q(
-    `UPDATE loans SET status = 'ACTIVE', closed_at = NULL, close_reason = NULL, closed_by_run = NULL, updated_at = now() WHERE closed_by_run = $1 AND status = 'CLOSED' RETURNING id`,
-    [runId],
+    `UPDATE loans SET status = 'ACTIVE', closed_at = NULL, close_reason = NULL, closed_by_run = NULL, updated_at = now()
+     WHERE status = 'CLOSED' AND (closed_by_run = $1 OR (id = ANY($2::uuid[]) AND closed_by_run IS NOT NULL)) RETURNING id`,
+    [runId, owing],
     db,
   );
   for (const l of reopened) {

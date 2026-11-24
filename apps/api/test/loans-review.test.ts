@@ -1,0 +1,125 @@
+/**
+ * Advances and loans: findings of the independent release review (docs/LOANS.md), each with its reproduction.
+ *  - Reopening a payroll month whose loans moved on since (a later month collected or closed them, or they were closed
+ *    by hand) is refused, so no instalment is lost; voiding reactivates any payroll-closed loan that owes again.
+ */
+import crypto from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import request from 'supertest';
+import type { Express } from 'express';
+import { DateTime } from 'luxon';
+import { one, q } from '../src/db/pool.js';
+import { createApp } from '../src/app.js';
+import { DEFAULT_ORG_ID } from '../src/lib/tenancy.js';
+import { hashPassword } from '../src/lib/password.js';
+import { adminAgent, createEmployee, createTestDatabase, mobileLogin, PASSWORD, seedBase } from './helpers.js';
+
+type Agent = Awaited<ReturnType<typeof adminAgent>> & { id: string };
+let app: Express;
+let db: Awaited<ReturnType<typeof createTestDatabase>>;
+let base: Awaited<ReturnType<typeof seedBase>>;
+let owner: Agent;
+let sup1: Agent;
+let acct: Agent;
+
+async function admin(access: string, sites: string[]): Promise<Agent> {
+  const u = await one(`INSERT INTO users (email, password_hash, role, full_name, org_id) VALUES ($1, $2, 'ADMIN', $3, $4) RETURNING id, email`, [`${access.toLowerCase()}-${crypto.randomUUID()}@review.test`, await hashPassword(PASSWORD), `${access} x`, DEFAULT_ORG_ID]);
+  await q(`INSERT INTO administrator_profiles (user_id, access, site_ids) VALUES ($1, $2, $3)`, [u.id, access, sites]);
+  return { ...(await adminAgent(app, u.email)), id: u.id };
+}
+
+beforeAll(async () => {
+  db = await createTestDatabase();
+  base = await seedBase();
+  app = createApp();
+  owner = { ...(await adminAgent(app)), id: base.adminId };
+  sup1 = await admin('SUPERVISOR', [base.workplaceId]);
+  acct = await admin('ACCOUNTANT', []);
+});
+afterAll(async () => {
+  await db.drop();
+});
+
+const send = (a: Agent, method: string, path: string, body?: object) => {
+  const r = (a.agent as any)[method](`/api/v1${path}`).set('X-CSRF-Token', a.csrf);
+  return method === 'get' ? r : r.send(body ?? {});
+};
+async function worker(opts: { supervisor?: string } = {}) {
+  const e = await createEmployee({ workplaceId: base.workplaceId, supervisorId: opts.supervisor });
+  return { ...e, token: await mobileLogin(app, e.email) };
+}
+type Worker = Awaited<ReturnType<typeof worker>>;
+const ask = (w: Worker, body: object) => request(app).post('/api/v1/me/loans').set({ Authorization: `Bearer ${w.token}` }).send(body);
+const m = (k: number) => DateTime.utc().startOf('month').minus({ months: k }).toFormat('yyyy-MM');
+const live = async (month: string, empId: string) => (await send(owner, 'get', `/payroll/${month}`).expect(200)).body.rows.find((r: any) => r.employee.id === empId);
+const closeDays = (month: string) =>
+  q(`INSERT INTO day_closes (org_id, close_date, closed_by, summary) SELECT $1, d::date, $2, '{"test":true}' FROM generate_series($3::date, ($3::date + interval '1 month' - interval '1 day'), interval '1 day') d ON CONFLICT DO NOTHING`, [DEFAULT_ORG_ID, base.adminId, `${month}-01`]);
+/** The accountant sends the month, the owner approves it; `process` publishes the payslips too. */
+async function approveMonth(month: string, process = true) {
+  await send(acct, 'post', `/payroll/${month}/request-approval`).expect(201);
+  await send(owner, 'post', `/payroll/${month}/approve`).expect(200);
+  if (process) await send(acct, 'post', `/payroll/${month}/process`).expect(200);
+}
+/** Approved through the chain by the owner; the first deduction month is then moved into the past (the API does not allow it). */
+async function approvedLoan(w: Worker, body: object, firstMonth: string) {
+  const r = (await ask(w, body).expect(201)).body;
+  let stage = r.stage;
+  while (stage) stage = (await send(owner, 'post', `/loans/${r.id}/approve`, {}).expect(200)).body.stage;
+  await q(`UPDATE loans SET first_deduction_month = $2 WHERE id = $1`, [r.id, firstMonth]);
+  return r.id as string;
+}
+const liveRepaid = async (loanId: string) => (await one(`SELECT coalesce(sum(amount), 0)::float AS s FROM loan_repayments WHERE loan_id = $1 AND voided_at IS NULL`, [loanId])).s as number;
+const reopen = (month: string) => send(owner, 'post', `/payroll/${month}/reopen`, { reason: 'Attendance fix' });
+
+describe('reopening a month whose loans moved on since', () => {
+  it('is refused while a later month collected (and closed) the loan; reopening latest first loses nothing', async () => {
+    const M1 = m(12);
+    const M2 = m(11);
+    const w = await worker({ supervisor: sup1.id });
+    await send(acct, 'put', `/payroll/pay/${w.id}`, { payType: 'MONTHLY', amount: 5000 }).expect(200);
+    const id = await approvedLoan(w, { type: 'ADVANCE', amount: 9000, instalments: 1, reason: 'Hospital' }, M1);
+    for (const month of [M1, M2]) await closeDays(month);
+    await approveMonth(M1); // collects 5,000, defers 4,000
+    await approveMonth(M2); // collects 4,000 and closes the advance
+    expect((await send(acct, 'get', `/loans/${id}`).expect(200)).body.status).toBe('CLOSED');
+
+    const refused = (await reopen(M1).expect(409)).body.error;
+    expect(refused.code).toBe('LATER_MONTH_COLLECTED');
+    expect(refused.details).toMatchObject({ months: [M2], loans: [expect.objectContaining({ loanId: id, month: M2, type: 'ADVANCE' })] });
+    expect(refused.message).toContain(`Reopen ${M2} first`);
+    // Nothing changed: M1 is still approved, its repayment live, the advance closed.
+    expect(await one(`SELECT 1 FROM payroll_runs WHERE month = $1 AND superseded_at IS NULL`, [M1])).toBeTruthy();
+    expect(await liveRepaid(id)).toBe(9000);
+
+    // Latest first: M2, then M1. The advance is owed in full again, and both months collect it anew.
+    await reopen(M2).expect(200);
+    await reopen(M1).expect(200);
+    const after = (await send(acct, 'get', `/loans/${id}`).expect(200)).body;
+    expect(after).toMatchObject({ status: 'ACTIVE', outstanding: 9000 });
+    expect((await live(M1, w.id)).lines.loans).toEqual([expect.objectContaining({ amount: 5000, deferred: 4000 })]);
+    await approveMonth(M1);
+    await approveMonth(M2);
+    expect((await send(acct, 'get', `/loans/${id}`).expect(200)).body).toMatchObject({ status: 'CLOSED', outstanding: 0, writtenOff: 0 });
+    expect(await liveRepaid(id)).toBe(9000);
+  });
+
+  it('voiding makes a loan payroll closed in another month active again when it owes once more (months approved out of order)', async () => {
+    const M1 = m(10);
+    const M2 = m(9);
+    const w = await worker({ supervisor: sup1.id });
+    await send(acct, 'put', `/payroll/pay/${w.id}`, { payType: 'MONTHLY', amount: 30000 }).expect(200);
+    const id = await approvedLoan(w, { type: 'ADVANCE', amount: 6000, instalments: 2, reason: 'Fees' }, M1);
+    for (const month of [M1, M2]) await closeDays(month);
+    await approveMonth(M2); // instalment 1
+    await approveMonth(M1); // instalment 2: closes it (closed by M1's run)
+    expect((await send(acct, 'get', `/loans/${id}`).expect(200)).body.status).toBe('CLOSED');
+    // M1 is earlier, so reopening M2 is allowed; the advance owes 3,000 again and is active.
+    await reopen(M2).expect(200);
+    expect((await send(acct, 'get', `/loans/${id}`).expect(200)).body).toMatchObject({ status: 'ACTIVE', outstanding: 3000 });
+    expect((await live(M2, w.id)).lines.loans).toEqual([expect.objectContaining({ amount: 3000 })]);
+    // M2 holds no live repayment now, so M1 can be reopened too.
+    await reopen(M1).expect(200);
+    expect((await send(acct, 'get', `/loans/${id}`).expect(200)).body).toMatchObject({ status: 'ACTIVE', outstanding: 6000 });
+    expect(await liveRepaid(id)).toBe(0);
+  });
+});
