@@ -131,12 +131,14 @@ export function workflowSteps(w: Workflow): Step[] {
   ];
 }
 
-export interface PayPermissions { editPayroll: boolean; approvePayroll: boolean; markPayrollPaid: boolean }
+export interface PayPermissions { requestApproval: boolean; process: boolean; approvePayroll: boolean; markPayrollPaid: boolean }
 
-/** Permissions from /auth/me; an older server without the flags reads as owner-only. */
+/** Permissions from /auth/me (requestPayrollApproval, processPayroll, approvePayroll, markPayrollPaid); missing flags fall back to editPayroll, then owner-only. */
 export function payPermissions(p: any, isOwner: boolean): PayPermissions {
+  const edit = p?.editPayroll ?? p?.viewPayroll ?? isOwner;
   return {
-    editPayroll: p?.editPayroll ?? p?.viewPayroll ?? isOwner,
+    requestApproval: p?.requestPayrollApproval ?? edit,
+    process: p?.processPayroll ?? edit,
     approvePayroll: p?.approvePayroll ?? isOwner,
     markPayrollPaid: p?.markPayrollPaid ?? isOwner,
   };
@@ -162,11 +164,11 @@ export function workflowActions(w: Workflow, p: PayPermissions): Actions {
   // A pending request whose figures changed may be sent again: the new request replaces it (API: request-approval).
   const stale = pending && !!w.request?.changedSinceRequest;
   return {
-    send: p.editPayroll && (open || stale),
+    send: p.requestApproval && (open || stale),
     approve: p.approvePayroll && (pending || approveDirect),
     approveDirect,
     reject: p.approvePayroll && pending,
-    process: p.editPayroll && w.state === 'APPROVED',
+    process: p.process && w.state === 'APPROVED',
     markPaid: p.markPayrollPaid && w.state === 'PROCESSED',
     reopen: p.approvePayroll && (w.state === 'APPROVED' || w.state === 'PROCESSED' || w.state === 'PAID'),
   };

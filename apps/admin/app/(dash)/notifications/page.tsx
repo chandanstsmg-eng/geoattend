@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BellRing, CheckCheck } from 'lucide-react';
 import { NOTIFICATION_LABELS, NOTIFICATION_TYPES } from '@geoattend/shared';
@@ -9,6 +10,7 @@ import { Badge, Button, Card, cx, EmptyState, Input, PageHeader, Pagination, Que
 import { SeverityBadge } from '@/components/state-badge';
 import { EmployeeSelect, WorkplaceSelect } from '@/components/filters';
 import { useMe } from '@/lib/me';
+import { monthLabel } from '@/lib/payroll';
 
 function b64ToBytes(b64: string) {
   const pad = '='.repeat((4 - (b64.length % 4)) % 4);
@@ -73,6 +75,9 @@ function PushOptIn() {
   );
 }
 
+/** Payroll workflow alerts link to the month on the payroll page. */
+const PAYROLL_TYPES = new Set(['PAYROLL_APPROVAL_REQUESTED', 'PAYROLL_APPROVED', 'PAYROLL_REJECTED']);
+
 export default function NotificationsPage() {
   const qc = useQueryClient();
   const { isAccountant } = useMe();
@@ -100,7 +105,7 @@ export default function NotificationsPage() {
         <Toolbar>
           <Select aria-label="Event type" value={f.type} onChange={(e) => set('type')(e.target.value)} className="w-auto">
             <option value="">All event types</option>
-            {NOTIFICATION_TYPES.filter((t) => t !== 'ATTENDANCE_READY').map((t) => <option key={t} value={t}>{NOTIFICATION_LABELS[t]}</option>)}
+            {NOTIFICATION_TYPES.filter((t) => t !== 'ATTENDANCE_READY' && t !== 'PAYSLIP_PUBLISHED').map((t) => <option key={t} value={t}>{NOTIFICATION_LABELS[t]}</option>)}
           </Select>
           <Select aria-label="Severity" value={f.severity} onChange={(e) => set('severity')(e.target.value)} className="w-auto">
             <option value="">Any severity</option>
@@ -130,6 +135,9 @@ export default function NotificationsPage() {
                         {n.is_simulated && <SimBadge />}
                       </div>
                       <p className="mt-1 text-sm text-gray-600">{n.body}</p>
+                      {PAYROLL_TYPES.has(n.type) && /^\d{4}-\d{2}$/.test(n.data?.month ?? '') && (
+                        <Link href={`/payroll?month=${n.data.month}`} className="mt-1 inline-block text-sm font-medium text-primary-600 hover:underline">Open payroll for {monthLabel(n.data.month)}</Link>
+                      )}
                       <p className="mt-1 text-xs text-gray-500">
                         {fmtDateTime(n.created_at)} · {n.employee_name ?? 'System'} {n.workplace_name ? `· ${n.workplace_name}` : ''}
                         {(n.deliveries ?? []).map((dl: any, i: number) => (

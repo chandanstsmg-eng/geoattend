@@ -245,7 +245,7 @@ export default function SettingsPage() {
                           <table className="w-full text-sm">
                             <thead><tr className="text-left text-xs text-gray-500"><th className="py-1">Event</th><th>Browser push</th><th>E-mail</th></tr></thead>
                             <tbody>
-                              {NOTIFICATION_TYPES.filter((t) => t !== 'ATTENDANCE_READY' && t !== 'LEAVE_DECIDED').map((t) => (
+                              {NOTIFICATION_TYPES.filter((t) => t !== 'ATTENDANCE_READY' && t !== 'LEAVE_DECIDED' && t !== 'PAYSLIP_PUBLISHED').map((t) => (
                                 <tr key={t} className="border-t border-gray-100">
                                   <td className="py-1">{NOTIFICATION_LABELS[t]}</td>
                                   <td><input type="checkbox" aria-label={`Browser push for ${NOTIFICATION_LABELS[t]}`} checked={v.webPushTypes.includes(t)} onChange={() => toggle('webPushTypes', t)} /></td>

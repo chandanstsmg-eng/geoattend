@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { downloadsBlocked, historyTitle, payPermissions, snapshotChanges, workflowActions, workflowOf, workflowSteps, type Workflow } from './payroll-approval.ts';
 
-const owner = payPermissions({ editPayroll: true, approvePayroll: true, markPayrollPaid: true }, true);
-const accountant = payPermissions({ editPayroll: true, approvePayroll: false, markPayrollPaid: true }, false);
+const owner = payPermissions({ requestPayrollApproval: true, processPayroll: true, approvePayroll: true, markPayrollPaid: true }, true);
+const accountant = payPermissions({ requestPayrollApproval: true, processPayroll: true, editPayroll: true, approvePayroll: false, markPayrollPaid: true }, false);
 const snap = { employees: 3, gross: 60000, deductions: 4000, net: 56000, reimbursements: 0 };
 const base = (state: Workflow['state'], extra: Partial<Workflow> = {}): Workflow =>
   workflowOf({ workflow: { state, draft: ['DRAFT', 'PENDING_APPROVAL', 'REJECTED'].includes(state), downloadsAllowed: ['APPROVED', 'PROCESSED', 'PAID'].includes(state), accountantRequired: true, request: null, decision: null, processed: null, paid: null, ...extra } });
@@ -86,8 +86,9 @@ test('snapshot changes list only the lines that differ', () => {
 });
 
 test('permissions from an older server read as owner-only', () => {
-  assert.deepEqual(payPermissions(null, false), { editPayroll: false, approvePayroll: false, markPayrollPaid: false });
-  assert.deepEqual(payPermissions({}, true), { editPayroll: true, approvePayroll: true, markPayrollPaid: true });
+  assert.deepEqual(payPermissions(null, false), { requestApproval: false, process: false, approvePayroll: false, markPayrollPaid: false });
+  assert.deepEqual(payPermissions({}, true), { requestApproval: true, process: true, approvePayroll: true, markPayrollPaid: true });
+  assert.equal(payPermissions({ editPayroll: true }, false).requestApproval, true, 'without the new flags, editing payroll means sending it');
 });
 
 test('history steps have a readable title', () => {

@@ -108,6 +108,12 @@ function Payroll() {
         <div className="mt-4 border-t border-gray-100 pt-4">
           <WorkflowStepper workflow={workflow} />
         </div>
+        {(workflow.state === 'DRAFT' || workflow.state === 'REJECTED') && perms.approvePayroll && workflow.accountantRequired && (
+          <p className="mt-4 text-xs text-gray-600">Your accountant sends the month for approval when it is ready; you then approve it here or from Approvals. You can also send it yourself.</p>
+        )}
+        {workflow.state === 'DRAFT' && !perms.approvePayroll && !workflow.reopened && (
+          <p className="mt-4 text-xs text-gray-600">Draft – not approved. When the month is ready, send it to the owner for approval.</p>
+        )}
         {workflow.state === 'PENDING_APPROVAL' && !perms.approvePayroll && (
           <Callout tone="info" className="mt-4">Waiting for the owner to approve. You can still correct the month; the owner is told if the figures changed after you sent it.</Callout>
         )}
