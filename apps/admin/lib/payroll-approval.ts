@@ -159,8 +159,10 @@ export function workflowActions(w: Workflow, p: PayPermissions): Actions {
   const open = w.state === 'DRAFT' || w.state === 'REJECTED';
   const pending = w.state === 'PENDING_APPROVAL';
   const approveDirect = p.approvePayroll && open && !w.accountantRequired;
+  // A pending request whose figures changed may be sent again: the new request replaces it (API: request-approval).
+  const stale = pending && !!w.request?.changedSinceRequest;
   return {
-    send: p.editPayroll && open,
+    send: p.editPayroll && (open || stale),
     approve: p.approvePayroll && (pending || approveDirect),
     approveDirect,
     reject: p.approvePayroll && pending,

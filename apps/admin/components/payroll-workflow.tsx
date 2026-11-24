@@ -139,7 +139,7 @@ export function WorkflowActions({ month, workflow, actions, totals, blockedReaso
         {actions.send && (
           <div className="flex flex-col items-end gap-1">
             <Button variant={actions.approveDirect ? 'secondary' : 'primary'} disabled={draftBlocked} aria-describedby={blockedReason ? 'workflow-blocked' : undefined} onClick={() => setDialog('send')}>
-              <Send className="h-4 w-4" aria-hidden /> {workflow.state === 'REJECTED' ? 'Send again for approval' : 'Send for approval'}
+              <Send className="h-4 w-4" aria-hidden /> {workflow.state === 'REJECTED' ? 'Send again for approval' : workflow.state === 'PENDING_APPROVAL' ? 'Send again with the new figures' : 'Send for approval'}
             </Button>
           </div>
         )}
@@ -191,13 +191,13 @@ function SendDialog({ open, month, totals, carried, onClose }: { open: boolean; 
   const snap = totalsSnapshot(totals);
   const send = useMutation({
     meta: { success: 'Sent to the owner for approval' },
-    mutationFn: () => post(`/payroll/${month}/request-approval`, { note: note.trim() || undefined, expectedTotalNet: snap?.net }),
+    mutationFn: () => post(`/payroll/${month}/request-approval`, { note: note.trim() || undefined }),
     onSuccess: () => {
       setNote('');
       refreshAll(qc);
       onClose();
     },
-    onError: (e) => e instanceof ApiError && e.code === 'TOTAL_CHANGED' && qc.invalidateQueries({ queryKey: ['payroll', month] }),
+    onError: () => qc.invalidateQueries({ queryKey: ['payroll', month] }),
   });
   const close = (o: boolean) => {
     if (o) return;
@@ -210,7 +210,7 @@ function SendDialog({ open, month, totals, carried, onClose }: { open: boolean; 
         {snap && <SnapshotTotals s={snap} />}
         <CarryNote month={month} carried={carried} />
         <Field label="Note for the owner (optional)" hint="e.g. what changed since last month">
-          <Textarea maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />
+          <Textarea maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
         </Field>
         <InlineError error={send.error} />
         <div className="flex flex-wrap justify-end gap-2">
@@ -233,7 +233,7 @@ function ApproveDialog({ open, month, workflow, totals, direct, carried, onClose
   const shown = direct ? live : (req?.snapshot ?? live);
   const approve = useMutation({
     meta: { success: 'Payroll approved and locked' },
-    mutationFn: () => post(`/payroll/${month}/approve`, direct ? { expectedTotalNet: live?.net } : { requestId: req?.id, expectedTotalNet: req?.snapshot?.net ?? live?.net }),
+    mutationFn: () => post(`/payroll/${month}/approve`, { expectedTotalNet: direct ? live?.net : (req?.snapshot?.net ?? live?.net) }),
     onSuccess: () => {
       refreshAll(qc);
       onClose();
@@ -310,7 +310,7 @@ function RejectDialog({ open, month, workflow, onClose }: { open: boolean; month
   const changed = !!workflow.request?.changedSinceRequest;
   const reject = useMutation({
     meta: { success: 'Sent back with your reason' },
-    mutationFn: () => post(`/payroll/${month}/reject`, { reason: reason.trim(), requestId: workflow.request?.id }),
+    mutationFn: () => post(`/payroll/${month}/reject`, { reason: reason.trim() }),
     onSuccess: () => {
       setReason('');
       refreshAll(qc);
@@ -326,7 +326,7 @@ function RejectDialog({ open, month, workflow, onClose }: { open: boolean; month
     <Modal open={open} onOpenChange={close} title={`Send ${monthLabel(month)} back?`} description="The month returns to draft. The accountant sees your reason, corrects the month and sends it again.">
       <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); reject.mutate(); }}>
         <Field label="Reason (required)" hint="The accountant sees this; it is kept in the month’s history.">
-          <Textarea required minLength={3} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={changed ? 'Figures changed after the request. Please check and send again.' : undefined} />
+          <Textarea required minLength={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={changed ? 'Figures changed after the request. Please check and send again.' : undefined} />
         </Field>
         {changed && !reason && (
           <Button type="button" size="sm" variant="ghost" onClick={() => setReason('The figures changed after the request was sent. Please check them and send the month again.')}>Use “figures changed” as the reason</Button>
@@ -356,7 +356,7 @@ function ReopenDialog({ open, month, onClose }: { open: boolean; month: string; 
   return (
     <Modal open={open} onOpenChange={(o) => !o && (reopen.reset(), onClose())} title={`Reopen ${monthLabel(month)}?`} description="These payslips are kept as history and pay is recalculated from current attendance. Employees stop seeing them; the month must be sent for approval again.">
       <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); reopen.mutate(); }}>
-        <Field label="Reason (recorded in the audit log)"><Textarea required minLength={5} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+        <Field label="Reason (recorded in the audit log)"><Textarea required minLength={5} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
         <InlineError error={reopen.error} />
         <div className="flex flex-wrap justify-end gap-2">
           <Button type="button" onClick={onClose}>Cancel</Button>

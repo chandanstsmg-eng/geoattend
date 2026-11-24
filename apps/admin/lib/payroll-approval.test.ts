@@ -28,6 +28,8 @@ test('the accountant sends; only the owner approves or rejects', () => {
   assert.ok(!workflowActions(pending, accountant).approve && !workflowActions(pending, accountant).reject);
   assert.ok(workflowActions(pending, owner).approve && workflowActions(pending, owner).reject);
   assert.ok(!workflowActions(pending, owner).approveDirect);
+  const stale = base('PENDING_APPROVAL', { request: { id: 'r', status: 'PENDING', by: null, at: '2026-11-01T00:00:00Z', note: null, snapshot: snap, changedSinceRequest: true } });
+  assert.ok(workflowActions(stale, accountant).send, 'figures changed: the accountant may send again');
 });
 
 test('without an accountant the owner may approve a draft directly', () => {
