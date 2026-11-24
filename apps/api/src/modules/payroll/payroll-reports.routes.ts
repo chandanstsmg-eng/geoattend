@@ -17,16 +17,15 @@ import { assertInOrg } from '../../lib/tenancy.js';
 import { exportLimiter } from '../reports/report-files.js';
 import { assertPayrollEnabled } from './guard.js';
 import { getPayrollSettings, payslipDetailsFor } from './payroll.service.js';
-import { fyMonths, fyOf, itStatement, monthRange, officialRun, pfStatement, reimbursementReport, ytdStatement } from './payroll-reports.service.js';
+import { fyMonths, fyOf, itStatement, officialRun, pfStatement, reimbursementReport, ytdStatement } from './payroll-reports.service.js';
 import { sendBulkPayslips, sendItFile, sendPfFile, sendReimbursementFile, sendYtdFile } from './payroll-reports-files.js';
 
 const fy = z.string().refine((v) => fyMonths(v) !== null, 'Expected a financial year such as 2026-27').optional();
-const monthValue = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Expected YYYY-MM');
+/** A month, YYYY-MM (a date YYYY-MM-DD stands for its month). */
+const monthValue = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])(-\d{2})?$/, 'Expected YYYY-MM').transform((v) => v.slice(0, 7));
 const format = z.enum(['json', 'pdf', 'xlsx', 'csv']).default('json');
 const statementQuery = z.object({ fy, employeeId: z.guid().optional(), format });
 const ownQuery = z.object({ fy, format });
-/** Longest reimbursement report, in months. */
-const MAX_MONTHS = 36;
 
 const currentFy = async (orgId: string) => fyOf(await orgToday(orgId));
 
@@ -45,11 +44,13 @@ mount(payrollReportsRouter, '/api/v1/payroll', 'payroll', [
     ownerOnly: true,
     allow: PAY_ADMINS,
     raw: true,
-    params: z.object({ file: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])\.(pdf|zip)$/, 'Expected YYYY-MM.pdf or YYYY-MM.zip') }),
+    // Checked in the handler, after the payroll guard: while payroll is off every payroll route answers PAYROLL_DISABLED.
+    params: z.object({ file: z.string() }),
     /** employeeIds: a comma-separated subset of the month's payslips. */
     query: z.object({ employeeIds: z.string().regex(/^[0-9a-fA-F-]{36}(,[0-9a-fA-F-]{36})*$/, 'Comma-separated employee ids').optional() }),
     handler: async ({ params, query, user, req, res }) => {
       assertPayrollEnabled();
+      if (!/^\d{4}-(0[1-9]|1[0-2])\.(pdf|zip)$/.test(params.file)) throw badRequest('VALIDATION_FAILED', 'Expected YYYY-MM.pdf or YYYY-MM.zip');
       const [month, ext] = params.file.split('.') as [string, 'pdf' | 'zip'];
       const run = await officialRun(user.orgId, month);
       if (!run) throw new HttpError(404, 'NOT_APPROVED', 'This month has no approved payroll yet.');
@@ -100,7 +101,6 @@ mount(payrollReportsRouter, '/api/v1/payroll', 'payroll', [
       const from = query.from ?? fyMonths(fyOf(today))![0]!;
       const to = query.to ?? (today >= from ? today : from);
       if (to < from) throw badRequest('BAD_PERIOD', '"to" must not be before "from".');
-      if (monthRange(from, to).length > MAX_MONTHS) throw badRequest('PERIOD_TOO_LONG', `Choose at most ${MAX_MONTHS} months.`);
       const r = await reimbursementReport(user.orgId, from, to, query.employeeId);
       if (query.format === 'json') return r;
       await sendReimbursementFile({ user, req, res }, query.format, r, { from, to, employeeId: query.employeeId });

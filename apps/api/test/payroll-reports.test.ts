@@ -178,7 +178,7 @@ describe('access', () => {
   });
 
   it('validates the year and the period', async () => {
-    for (const path of ['/payroll/reports/ytd?fy=2026-28', '/payroll/reports/ytd?fy=26-27', `/payroll/reports/reimbursements?from=${MAY}&to=${APR}`, '/payroll/reports/reimbursements?from=2020-01&to=2026-01', '/payroll/reports/payslips/2026-04.docx', '/payroll/reports/ytd?format=docx']) {
+    for (const path of ['/payroll/reports/ytd?fy=2026-28', '/payroll/reports/ytd?fy=26-27', `/payroll/reports/reimbursements?from=${MAY}&to=${APR}`, '/payroll/reports/reimbursements?from=2026-13', '/payroll/reports/payslips/2026-04.docx', '/payroll/reports/ytd?format=docx']) {
       await get(owner, path).expect(400);
     }
     expect(JSON.parse((await get(owner, '/payroll/reports/payslips/2026-08.pdf').expect(404)).body.toString()).error.code).toBe('NOT_APPROVED');

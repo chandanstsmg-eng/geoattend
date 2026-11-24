@@ -79,7 +79,7 @@ table (Employee ID, Employee, Month, …) with an `FY total` row per employee an
 ## 3. Reimbursement report — `/payroll/reports/reimbursements?from&to`
 
 Each reimbursement of an approved month (its note as the label), with totals by employee and by month. `from`/`to`
-(YYYY-MM) default to this FY's April and the current month; at most 36 months. CSV holds the items; PDF and Excel add
+(YYYY-MM; a date YYYY-MM-DD counts as its month) default to this FY's April and the current month. CSV holds the items; PDF and Excel add
 the two summaries (Excel as their own sheets).
 
 ## 4. PF statement — `/payroll/reports/pf-statement`

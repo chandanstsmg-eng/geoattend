@@ -146,14 +146,16 @@ export function slipFigures(data: any, month: string, status: string, payslipId:
 export interface OfficialSlip { id: string; month: string; employeeId: string; status: string; data: any }
 
 /** Frozen payslips of the official runs of `months` (one employee or all), ordered by name then month. */
-export async function officialPayslips(orgId: string, months: string[], employeeId?: string | null, db?: Queryable): Promise<OfficialSlip[]> {
+export async function officialPayslips(orgId: string, months: string[] | { from: string; to: string }, employeeId?: string | null, db?: Queryable): Promise<OfficialSlip[]> {
+  const range = Array.isArray(months) ? null : months;
   const rows = await q(
     `SELECT p.id, p.month, p.employee_id, r.status, p.data
      FROM payslips p JOIN payroll_runs r ON r.id = p.run_id
-     WHERE r.org_id = $1 AND r.superseded_at IS NULL AND r.status = ANY($2::text[]) AND p.month = ANY($3::text[])
+     WHERE r.org_id = $1 AND r.superseded_at IS NULL AND r.status = ANY($2::text[])
+       AND ($3::text[] IS NULL OR p.month = ANY($3::text[])) AND ($5::text IS NULL OR p.month BETWEEN $5 AND $6)
        AND ($4::uuid IS NULL OR p.employee_id = $4)
      ORDER BY p.data->'employee'->>'fullName', p.employee_id, p.month`,
-    [orgId, [...OFFICIAL_RUN_STATUSES], months, employeeId ?? null],
+    [orgId, [...OFFICIAL_RUN_STATUSES], range ? null : months, employeeId ?? null, range?.from ?? null, range?.to ?? null],
     db,
   );
   return rows.map((r) => ({ id: r.id, month: r.month, employeeId: r.employee_id, status: r.status, data: r.data }));
@@ -301,8 +303,7 @@ export type YtdStatement = Awaited<ReturnType<typeof ytdStatement>>;
 // ───────────────────────────── reimbursements ─────────────────────────────
 
 export async function reimbursementReport(orgId: string, from: string, to: string, employeeId?: string | null, db?: Queryable) {
-  const months = monthRange(from, to);
-  const slips = await officialPayslips(orgId, months, employeeId, db);
+  const slips = await officialPayslips(orgId, { from, to }, employeeId, db);
   const groups = groupByEmployee(slips);
   const info = await employeeInfo(orgId, groups.map((g) => g.employeeId), db);
   const items: Array<{ month: string; employeeId: string; employeeCode: string | null; fullName: string; label: string; note: string | null; amount: number; payslipId: string | null }> = [];
