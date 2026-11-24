@@ -9,10 +9,10 @@ const READINGS = [
   { n: 3, x: 330, y: 58, r: 22, color: '#dc2626' },
 ];
 
-export function AccuracyDiagram({ legend }: { legend: Copy['proof']['legend'] }) {
+export function AccuracyDiagram({ legend }: { legend: Copy['attendance']['legend'] }) {
   const labels = [legend.inside, legend.unsure, legend.outside];
   return (
-    <figure className="rounded-lg border border-gray-200 bg-white p-4 sm:p-6">
+    <figure className="rounded-xl bg-white p-4 shadow-[0_24px_60px_-24px_rgb(4_33_47/0.35)] ring-1 ring-navy-900/10 sm:p-6">
       <svg viewBox="0 0 380 270" className="h-auto w-full" role="img" aria-label={`${legend.zone}. 1: ${labels[0]}. 2: ${labels[1]}. 3: ${labels[2]}.`}>
         <defs>
           <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse">
@@ -38,7 +38,7 @@ export function AccuracyDiagram({ legend }: { legend: Copy['proof']['legend'] })
       </svg>
       <figcaption className="mt-4 grid gap-2 text-sm sm:grid-cols-2">
         <span className="flex items-center gap-2 text-gray-700">
-          <span className="h-3 w-5 shrink-0 rounded-sm border-2 border-dashed border-accent-600 bg-accent-50" aria-hidden />
+          <span className="h-3 w-5 shrink-0 rounded-sm border-2 border-dashed border-navy-700 bg-navy-50" aria-hidden />
           {legend.zone}
         </span>
         {READINGS.map((p, i) => (

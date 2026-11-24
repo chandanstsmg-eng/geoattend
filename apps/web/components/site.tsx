@@ -1,121 +1,195 @@
 import Link from 'next/link';
+import type { LucideIcon } from 'lucide-react';
 import {
   ArrowRight,
   BellRing,
-  Building,
+  Building2,
+  CalendarDays,
+  CalendarRange,
   Camera,
   Check,
   ChevronDown,
   Clock,
+  DatabaseZap,
+  Eye,
+  Factory,
   FileSpreadsheet,
+  GraduationCap,
+  HandCoins,
+  HardHat,
   History,
+  Hotel,
   Languages,
+  ListChecks,
+  Lock,
+  Mail,
   MapPinned,
+  Megaphone,
   Menu,
   MessageCircle,
   Phone,
-  Mail,
+  Receipt,
+  ScrollText,
+  ServerCog,
+  ShieldAlert,
+  ShieldCheck,
+  Smartphone,
+  Sparkles,
+  Stethoscope,
+  Store,
+  Timer,
+  Trash2,
+  UserCog,
+  Users,
+  Wallet,
+  Warehouse,
   WifiOff,
   X,
+  Percent,
+  Signal,
 } from 'lucide-react';
 import { copy, type Lang } from '@/lib/i18n';
 import { hasContact, site } from '@/lib/site';
 import { DashboardLink } from './dashboard-link';
 import { HeroVisual } from './hero-visual';
 import { AccuracyDiagram } from './accuracy-diagram';
+import { PayslipCard, ReportCard } from './product-visuals';
+import { Logo, LogoSymbol } from './logo';
 
-const FEATURE_ICONS = [MapPinned, BellRing, Camera, Clock, WifiOff, History, FileSpreadsheet, Building];
+// Icons follow the order of the matching lists in lib/i18n.ts.
+const STEP_ICONS = [MapPinned, Users, Wallet];
+const ATTENDANCE_ICONS = [MapPinned, Camera, WifiOff, ShieldAlert, Signal, ServerCog];
+const LIVE_ICONS = [MapPinned, BellRing, CalendarRange, ListChecks, UserCog];
+const PAYROLL_ICONS = [Percent, HandCoins, Timer, Receipt, Lock];
+const REPORT_ICONS = [Users, CalendarDays, Clock];
+const MORE_ICONS = [Clock, CalendarDays, History, Building2, Megaphone, Smartphone];
+const WHO_ICONS = [ShieldCheck, HardHat, Factory, Sparkles, Store, Stethoscope, Warehouse, Hotel, GraduationCap];
+const TRUST_ICONS = [Clock, Eye, ScrollText, DatabaseZap, History, Trash2];
 
-const btnPrimary = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-accent-600 px-5 py-2.5 font-semibold text-white transition-colors hover:bg-accent-700';
-const btnGhost = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-5 py-2.5 font-semibold text-navy-900 ring-1 ring-inset ring-gray-300 transition-colors hover:bg-white';
+const btnPrimary =
+  'inline-flex min-h-12 items-center justify-center gap-2 rounded-lg bg-accent-600 px-5 py-3 font-semibold text-white shadow-sm transition-colors hover:bg-accent-700';
+const btnGhost =
+  'inline-flex min-h-12 items-center justify-center gap-2 rounded-lg bg-white px-5 py-3 font-semibold text-navy-900 ring-1 ring-inset ring-gray-300 transition-colors hover:bg-navy-50';
+const btnOnDark =
+  'inline-flex min-h-12 items-center justify-center gap-2 rounded-lg px-5 py-3 font-semibold text-white ring-1 ring-inset ring-white/40 transition-colors hover:bg-white/10';
 
-function Logo({ dark }: { dark?: boolean }) {
+function Section({ id, className = '', labelledBy, children }: { id?: string; className?: string; labelledBy?: string; children: React.ReactNode }) {
   return (
-    <span className="flex items-center gap-2">
-      <span className="flex h-8 w-8 items-center justify-center rounded-md bg-navy-800 text-white">
-        <MapPinned className="h-4 w-4" aria-hidden />
-      </span>
-      <span className={`text-lg font-bold tracking-tight ${dark ? 'text-white' : 'text-navy-900'}`}>GeoAttend</span>
-    </span>
-  );
-}
-
-function Section({ id, className = '', children }: { id?: string; className?: string; children: React.ReactNode }) {
-  return (
-    <section id={id} className={`px-4 py-16 sm:px-6 sm:py-24 ${className}`}>
+    <section id={id} aria-labelledby={labelledBy} className={`px-4 py-16 sm:px-6 sm:py-24 ${className}`}>
       <div className="mx-auto max-w-6xl">{children}</div>
     </section>
   );
 }
 
-function H2({ children, light, className = '' }: { children: React.ReactNode; light?: boolean; className?: string }) {
-  return <h2 className={`max-w-3xl text-3xl font-bold tracking-tight text-balance sm:text-4xl ${light ? 'text-white' : 'text-navy-900'} ${className}`}>{children}</h2>;
+function H2({ id, children, light, className = '' }: { id?: string; children: React.ReactNode; light?: boolean; className?: string }) {
+  return (
+    <h2 id={id} className={`max-w-3xl text-3xl font-bold tracking-tight text-balance sm:text-4xl ${light ? 'text-white' : 'text-navy-900'} ${className}`}>
+      {children}
+    </h2>
+  );
 }
 
-/** Small label above a section heading; it names the section in the page outline. */
+/** Small label above a section heading. */
 function Kicker({ children, light }: { children: React.ReactNode; light?: boolean }) {
-  return <p className={`mb-3 text-sm font-semibold ${light ? 'text-accent-500' : 'text-accent-700'}`}>{children}</p>;
+  return (
+    <p className={`mb-3 inline-flex items-center gap-2 text-sm font-semibold ${light ? 'text-accent-400' : 'text-accent-700'}`}>
+      <span className={`h-1.5 w-6 rounded-full ${light ? 'bg-accent-400' : 'bg-accent-500'}`} aria-hidden />
+      {children}
+    </p>
+  );
+}
+
+function IconBadge({ Icon, light }: { Icon: LucideIcon; light?: boolean }) {
+  return (
+    <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${light ? 'bg-white/10 text-accent-400' : 'bg-navy-50 text-navy-800'}`} aria-hidden>
+      <Icon className="h-5 w-5" />
+    </span>
+  );
+}
+
+/** A list of short points with icons: title + one sentence each. */
+function PointList({ items, icons, light, cols = 'sm:grid-cols-2' }: { items: { t: string; d: string }[]; icons: LucideIcon[]; light?: boolean; cols?: string }) {
+  return (
+    <ul className={`grid gap-x-8 gap-y-7 ${cols}`}>
+      {items.map((p, i) => (
+        <li key={p.t} className="flex gap-4">
+          <IconBadge Icon={icons[i]} light={light} />
+          <div>
+            <h3 className={`font-semibold ${light ? 'text-white' : 'text-navy-900'}`}>{p.t}</h3>
+            <p className={`mt-1 text-[15px] leading-relaxed ${light ? 'text-navy-100' : 'text-gray-600'}`}>{p.d}</p>
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 export function Site({ lang }: { lang: Lang }) {
   const t = copy[lang];
   const home = lang === 'en' ? '/' : '/hi';
   const other = lang === 'en' ? '/hi' : '/';
+  const otherLang = lang === 'en' ? 'hi' : 'en';
   const navLinks = [
     ['#how', t.nav.how],
-    ['#proof', t.nav.proof],
-    ['#features', t.nav.features],
+    ['#attendance', t.nav.attendance],
+    ['#payroll', t.nav.payroll],
+    ['#reports', t.nav.reports],
+    ['#privacy', t.nav.privacy],
     ['#faq', t.nav.faq],
   ] as const;
   const talkHref = site.whatsapp ? `https://wa.me/${site.whatsapp}` : site.phone ? `tel:${site.phone}` : site.email ? `mailto:${site.email}` : '';
 
   return (
     <>
-      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded focus:bg-white focus:px-3 focus:py-2">
-        Skip to content
+      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded focus:bg-white focus:px-3 focus:py-2 focus:text-navy-900">
+        {t.nav.skip}
       </a>
 
       {/* Header */}
-      <header className="sticky top-0 z-40 border-b border-gray-200 bg-[#f4f7fa] pt-[env(safe-area-inset-top)]">
+      <header className="sticky top-0 z-40 border-b border-gray-200/80 bg-canvas/95 pt-[env(safe-area-inset-top)] backdrop-blur">
         <div className="mx-auto flex h-16 max-w-6xl items-center gap-6 px-4 sm:px-6">
-          <Link href={home} aria-label="GeoAttend home">
-            <Logo />
+          <Link href={home} aria-label={t.nav.home} className="shrink-0">
+            <Logo className="h-9 w-auto" />
           </Link>
-          <nav className="hidden items-center gap-6 text-sm text-gray-700 lg:flex" aria-label="Sections">
+          <nav className="hidden items-center gap-5 text-sm text-gray-700 lg:flex" aria-label={t.nav.sections}>
             {navLinks.map(([href, label]) => (
-              <a key={href} href={href} className="hover:text-navy-900">
+              <a key={href} href={href} className="whitespace-nowrap hover:text-navy-900">
                 {label}
               </a>
             ))}
           </nav>
-          <div className="ml-auto hidden items-center gap-2 lg:flex">
-            <Link href={other} hrefLang={lang === 'en' ? 'hi' : 'en'} className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-2 text-sm text-gray-700 hover:bg-white">
+          <div className="ml-auto hidden items-center gap-1.5 lg:flex">
+            <Link href={other} hrefLang={otherLang} lang={otherLang} className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-2 text-sm text-gray-700 hover:bg-white">
               <Languages className="h-4 w-4" aria-hidden /> {t.nav.lang}
             </Link>
-            <DashboardLink className="rounded-md px-3 py-2 text-sm font-medium text-navy-900 hover:bg-white">{t.nav.login}</DashboardLink>
-            <DashboardLink path="/signup" className="rounded-md bg-navy-900 px-4 py-2 text-sm font-semibold text-white hover:bg-navy-800">{t.nav.demo}</DashboardLink>
+            <DashboardLink className="whitespace-nowrap rounded-md px-3 py-2 text-sm font-medium text-navy-900 hover:bg-white">{t.nav.login}</DashboardLink>
+            <DashboardLink path="/signup" className="whitespace-nowrap rounded-lg bg-navy-800 px-4 py-2 text-sm font-semibold text-white hover:bg-navy-900">
+              {t.nav.demo}
+            </DashboardLink>
           </div>
 
           {/* Phone menu: no JavaScript needed */}
           <details className="group ml-auto lg:hidden">
-            <summary className="flex cursor-pointer items-center gap-1 rounded-md p-2.5 text-navy-900" aria-label={t.nav.menu}>
+            <summary className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-md text-navy-900" aria-label={t.nav.menu}>
               <Menu className="h-6 w-6 group-open:hidden" aria-hidden />
               <X className="hidden h-6 w-6 group-open:block" aria-hidden />
             </summary>
-            <div className="absolute inset-x-0 top-full border-b border-gray-200 bg-[#f4f7fa] px-4 pb-5 pt-2 shadow-lg">
-              <nav className="flex flex-col text-base" aria-label="Sections">
+            <div className="absolute inset-x-0 top-full border-b border-gray-200 bg-canvas px-4 pb-5 pt-2 shadow-lg">
+              <nav className="flex flex-col text-base" aria-label={t.nav.sections}>
                 {navLinks.map(([href, label]) => (
-                  <a key={href} href={href} className="border-b border-gray-100 py-3 text-gray-800">
+                  <a key={href} href={href} className="border-b border-gray-200/70 py-3 text-gray-800">
                     {label}
                   </a>
                 ))}
-                <Link href={other} className="flex items-center gap-2 py-3 text-gray-800">
+                <Link href={other} hrefLang={otherLang} lang={otherLang} className="flex items-center gap-2 py-3 text-gray-800">
                   <Languages className="h-4 w-4" aria-hidden /> {t.nav.lang}
                 </Link>
               </nav>
               <div className="mt-2 grid grid-cols-2 gap-2">
                 <DashboardLink className={btnGhost}>{t.nav.login}</DashboardLink>
-                <DashboardLink path="/signup" className={btnPrimary}>{t.nav.demo}</DashboardLink>
+                <DashboardLink path="/signup" className={btnPrimary}>
+                  {t.nav.demo}
+                </DashboardLink>
               </div>
             </div>
           </details>
@@ -124,14 +198,17 @@ export function Site({ lang }: { lang: Lang }) {
 
       <main id="main">
         {/* Hero */}
-        <section className="overflow-hidden px-4 pb-16 pt-10 sm:px-6 sm:pt-16 lg:pb-24">
-          <div className="mx-auto grid max-w-6xl items-center gap-14 lg:grid-cols-[1.1fr_1fr]">
+        <section aria-labelledby="hero-title" className="bg-dots overflow-hidden px-4 pb-16 pt-10 sm:px-6 sm:pt-16 lg:pb-24">
+          <div className="mx-auto grid max-w-6xl items-center gap-12 lg:grid-cols-[1fr_1.08fr] lg:gap-14">
             <div>
-              <p className="text-sm font-medium text-gray-600">{t.hero.badge}</p>
-              <h1 className="mt-4 text-4xl font-extrabold tracking-tight text-balance text-navy-900 sm:text-5xl lg:text-[3.5rem] lg:leading-[1.05]">
-                {t.hero.title1} <span className="text-accent-600">{t.hero.titleMark}</span> {t.hero.title2}
+              <p className="inline-flex items-center gap-2 rounded-full bg-white px-3 py-1.5 text-sm font-medium text-navy-800 shadow-sm ring-1 ring-gray-200">
+                <LogoSymbol className="h-4 w-4" />
+                {t.hero.badge}
+              </p>
+              <h1 id="hero-title" className="mt-6 text-4xl font-extrabold tracking-tight text-balance text-navy-900 sm:text-5xl lg:text-[3.6rem] lg:leading-[1.05]">
+                {t.hero.title1} <span className="text-accent-600">{t.hero.titleMark}</span>
               </h1>
-              <p className="mt-6 max-w-xl text-lg leading-relaxed text-gray-600">{t.hero.lead}</p>
+              <p className="mt-6 max-w-xl text-lg leading-relaxed text-gray-700">{t.hero.lead}</p>
               <div className="mt-8 flex flex-col gap-3 sm:flex-row">
                 <DashboardLink path="/signup" className={btnPrimary}>
                   {t.hero.primary} <ArrowRight className="h-4 w-4" aria-hidden />
@@ -140,130 +217,163 @@ export function Site({ lang }: { lang: Lang }) {
                   {t.hero.secondary}
                 </a>
               </div>
-              <ul className="mt-8 flex flex-col gap-2 border-t border-gray-200 pt-6 text-sm text-gray-700 sm:flex-row sm:flex-wrap sm:gap-x-6">
+              <ul className="mt-8 flex flex-col gap-2.5 text-sm text-gray-700 sm:flex-row sm:flex-wrap sm:gap-x-6">
                 {t.hero.points.map((p) => (
                   <li key={p} className="flex items-center gap-2">
-                    <Check className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden /> {p}
+                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700" aria-hidden>
+                      <Check className="h-3.5 w-3.5" strokeWidth={3} />
+                    </span>
+                    {p}
                   </li>
                 ))}
               </ul>
             </div>
-            <HeroVisual phone={t.phone} live={t.live} />
+            <HeroVisual m={t.mock} />
           </div>
         </section>
 
-        {/* Who it's for: a plain line of trades, not a wall of pills */}
-        <section className="border-y border-gray-200 bg-white px-4 py-6 sm:px-6">
-          <div className="mx-auto flex max-w-6xl flex-col gap-2 text-sm sm:flex-row sm:items-baseline sm:gap-6">
-            <h2 className="shrink-0 font-semibold text-navy-900">{t.who.title}</h2>
-            <p className="leading-relaxed text-gray-600">{t.who.items.join(' · ')}</p>
-          </div>
-        </section>
-
-        {/* Before / after: a real comparison, so it stays a table */}
-        <Section>
-          <H2>{t.compare.title}</H2>
-          <div className="mt-10 overflow-hidden rounded-lg border border-gray-200 bg-white">
-            <div className="hidden grid-cols-2 border-b border-gray-200 text-sm font-semibold sm:grid">
-              <p className="px-6 py-3 text-gray-500">{t.compare.before}</p>
-              <p className="border-l border-gray-200 px-6 py-3 text-emerald-800">{t.compare.after}</p>
+        {/* Who it's for */}
+        <section aria-labelledby="who-title" className="border-y border-gray-200 bg-white px-4 py-12 sm:px-6">
+          <div className="mx-auto max-w-6xl">
+            <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:gap-4">
+              <h2 id="who-title" className="text-lg font-bold text-navy-900">
+                {t.who.title}
+              </h2>
+              <p className="text-gray-600">{t.who.lead}</p>
             </div>
-            {t.compare.rows.map(([before, after]) => (
-              <div key={before} className="grid border-b border-gray-100 last:border-0 sm:grid-cols-2">
-                <p className="flex gap-3 px-5 pb-1 pt-4 text-gray-500 sm:px-6 sm:py-4">
-                  <X className="mt-0.5 h-4 w-4 shrink-0 text-red-500" aria-label={t.compare.before} />
-                  {before}
-                </p>
-                <p className="flex gap-3 px-5 pb-4 pt-1 font-medium text-navy-900 sm:border-l sm:border-gray-200 sm:px-6 sm:py-4">
-                  <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" aria-label={t.compare.after} />
-                  {after}
-                </p>
-              </div>
-            ))}
+            <ul className="mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+              {t.who.items.map((w, i) => {
+                const Icon = WHO_ICONS[i];
+                return (
+                  <li key={w} className="flex items-center gap-2.5 rounded-lg bg-canvas px-3 py-2.5 text-sm font-medium text-navy-900">
+                    <Icon className="h-4 w-4 shrink-0 text-accent-600" aria-hidden />
+                    {w}
+                  </li>
+                );
+              })}
+            </ul>
           </div>
-        </Section>
+        </section>
 
-        {/* How it works: a sequence, drawn as one */}
-        <Section id="how" className="border-t border-gray-200 bg-white">
-          <H2>{t.how.title}</H2>
-          <ol className="mt-12 grid gap-10 md:grid-cols-3 md:gap-8">
-            {t.how.steps.map((s, i) => (
-              <li key={s.t} className="border-t-2 border-navy-900 pt-5">
-                <span className="text-sm font-semibold tabular-nums text-accent-700">0{i + 1}</span>
-                <h3 className="mt-2 text-xl font-semibold text-navy-900">{s.t}</h3>
-                <p className="mt-2 leading-relaxed text-gray-600">{s.d}</p>
-              </li>
-            ))}
+        {/* How it works */}
+        <Section id="how" labelledBy="how-title">
+          <Kicker>{t.how.kicker}</Kicker>
+          <H2 id="how-title">{t.how.title}</H2>
+          <ol className="relative mt-12 grid gap-6 md:grid-cols-3">
+            {t.how.steps.map((s, i) => {
+              const Icon = STEP_ICONS[i];
+              return (
+                <li key={s.t} className="relative rounded-xl bg-white p-6 shadow-sm ring-1 ring-gray-200">
+                  <div className="flex items-center justify-between">
+                    <span className="flex h-11 w-11 items-center justify-center rounded-full bg-navy-800 text-lg font-bold text-white">{i + 1}</span>
+                    <Icon className="h-6 w-6 text-accent-600" aria-hidden />
+                  </div>
+                  <h3 className="mt-5 text-xl font-semibold text-navy-900">{s.t}</h3>
+                  <p className="mt-2 leading-relaxed text-gray-600">{s.d}</p>
+                </li>
+              );
+            })}
           </ol>
         </Section>
 
-        {/* Accuracy: the differentiator. Diagram beside the rules it illustrates. */}
-        <Section id="proof" className="border-t border-gray-200">
-          <Kicker>{t.proof.kicker}</Kicker>
-          <div className="grid items-start gap-12 lg:grid-cols-[1fr_1.05fr]">
+        {/* Attendance with proof */}
+        <Section id="attendance" labelledBy="attendance-title" className="border-t border-gray-200 bg-white">
+          <div className="grid items-start gap-12 lg:grid-cols-[1.05fr_1fr] lg:gap-16">
             <div>
-              <H2>{t.proof.title}</H2>
-              <p className="mt-4 text-lg leading-relaxed text-gray-600">{t.proof.lead}</p>
-              <div className="mt-8">
-                <AccuracyDiagram legend={t.proof.legend} />
+              <Kicker>{t.attendance.kicker}</Kicker>
+              <H2 id="attendance-title">{t.attendance.title}</H2>
+              <p className="mt-4 text-lg leading-relaxed text-gray-700">{t.attendance.lead}</p>
+              <div className="mt-10">
+                <PointList items={t.attendance.points} icons={ATTENDANCE_ICONS} />
               </div>
             </div>
-            <dl className="grid gap-x-8 sm:grid-cols-2 lg:mt-1">
-              {t.proof.points.map((p, i) => (
-                <div key={p.t} className="border-t border-gray-200 py-5">
-                  <dt className="flex items-baseline gap-2 font-semibold text-navy-900">
-                    <span className="text-xs font-semibold tabular-nums text-gray-400" aria-hidden>
-                      {i + 1}
-                    </span>
-                    {p.t}
-                  </dt>
-                  <dd className="mt-1.5 text-sm leading-relaxed text-gray-600">{p.d}</dd>
-                </div>
-              ))}
-            </dl>
+            <div className="lg:sticky lg:top-24">
+              <AccuracyDiagram legend={t.attendance.legend} />
+            </div>
           </div>
         </Section>
 
-        {/* Features: a reference list on the dark band, without a box around every item */}
-        <Section id="features" className="bg-navy-900">
-          <H2 light>{t.features.title}</H2>
-          <ul className="mt-12 grid gap-x-8 sm:grid-cols-2 lg:grid-cols-4">
-            {t.features.items.map((f, i) => {
-              const Icon = FEATURE_ICONS[i];
+        {/* Live map and approvals: dark band */}
+        <Section labelledBy="live-title" className="bg-dots-light bg-navy-900">
+          <div className="grid gap-10 lg:grid-cols-[1fr_1.6fr] lg:gap-16">
+            <div>
+              <Kicker light>{t.live.kicker}</Kicker>
+              <H2 id="live-title" light>
+                {t.live.title}
+              </H2>
+              <p className="mt-4 text-lg leading-relaxed text-navy-100">{t.live.lead}</p>
+            </div>
+            <PointList items={t.live.points} icons={LIVE_ICONS} light />
+          </div>
+        </Section>
+
+        {/* Payroll */}
+        <Section id="payroll" labelledBy="payroll-title">
+          <div className="grid items-center gap-12 lg:grid-cols-[1fr_1.1fr] lg:gap-16">
+            <div className="order-2 lg:order-1">
+              <PayslipCard s={t.payroll.slip} lang={lang} />
+            </div>
+            <div className="order-1 lg:order-2">
+              <Kicker>{t.payroll.kicker}</Kicker>
+              <H2 id="payroll-title">{t.payroll.title}</H2>
+              <p className="mt-4 text-lg leading-relaxed text-gray-700">{t.payroll.lead}</p>
+              <div className="mt-10">
+                <PointList items={t.payroll.points} icons={PAYROLL_ICONS} cols="" />
+              </div>
+            </div>
+          </div>
+        </Section>
+
+        {/* Reports, contract and in-house staff */}
+        <Section id="reports" labelledBy="reports-title" className="border-t border-gray-200 bg-white">
+          <div className="grid items-center gap-12 lg:grid-cols-[1.1fr_1fr] lg:gap-16">
+            <div>
+              <Kicker>{t.reports.kicker}</Kicker>
+              <H2 id="reports-title">{t.reports.title}</H2>
+              <p className="mt-4 text-lg leading-relaxed text-gray-700">{t.reports.lead}</p>
+              <div className="mt-10">
+                <PointList items={t.reports.points} icons={REPORT_ICONS} cols="" />
+              </div>
+            </div>
+            <ReportCard c={t.reports.card} example={t.mock.example} />
+          </div>
+        </Section>
+
+        {/* Everything around it */}
+        <Section labelledBy="more-title" className="border-t border-gray-200">
+          <H2 id="more-title">{t.more.title}</H2>
+          <ul className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {t.more.items.map((f, i) => {
+              const Icon = MORE_ICONS[i];
               return (
-                <li key={f.t} className="border-t border-white/15 py-6">
-                  <h3 className="flex items-center gap-2.5 font-semibold text-white">
-                    <Icon className="h-5 w-5 shrink-0 text-accent-500" aria-hidden />
+                <li key={f.t} className="rounded-xl bg-white p-5 shadow-sm ring-1 ring-gray-200">
+                  <h3 className="flex items-center gap-2.5 font-semibold text-navy-900">
+                    <Icon className="h-5 w-5 shrink-0 text-accent-600" aria-hidden />
                     {f.t}
                   </h3>
-                  <p className="mt-2 text-sm leading-relaxed text-navy-100/75">{f.d}</p>
+                  <p className="mt-2 text-[15px] leading-relaxed text-gray-600">{f.d}</p>
                 </li>
               );
             })}
           </ul>
         </Section>
 
-        {/* Privacy */}
-        <Section className="bg-white">
-          <div className="grid gap-8 lg:grid-cols-[1fr_1.4fr] lg:gap-16">
+        {/* Privacy and trust */}
+        <Section id="privacy" labelledBy="privacy-title" className="border-t border-gray-200 bg-white">
+          <div className="grid gap-10 lg:grid-cols-[1fr_2fr] lg:gap-16">
             <div>
-              <H2>{t.privacy.title}</H2>
-              <p className="mt-3 text-lg text-gray-600">{t.privacy.lead}</p>
+              <Kicker>{t.trust.kicker}</Kicker>
+              <H2 id="privacy-title">{t.trust.title}</H2>
+              <p className="mt-4 text-lg leading-relaxed text-gray-700">{t.trust.lead}</p>
             </div>
-            <ul className="divide-y divide-gray-200 border-y border-gray-200">
-              {t.privacy.points.map((p) => (
-                <li key={p} className="flex gap-3 py-4 text-gray-800">
-                  <Check className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" aria-hidden /> {p}
-                </li>
-              ))}
-            </ul>
+            <PointList items={t.trust.points} icons={TRUST_ICONS} />
           </div>
         </Section>
 
         {/* FAQ */}
-        <Section id="faq" className="border-t border-gray-200">
+        <Section id="faq" labelledBy="faq-title" className="border-t border-gray-200">
           <div className="grid gap-8 lg:grid-cols-[1fr_2fr] lg:gap-16">
-            <H2>{t.faq.title}</H2>
+            <H2 id="faq-title">{t.faq.title}</H2>
             <div className="divide-y divide-gray-200 border-y border-gray-200">
               {t.faq.items.map((f) => (
                 <details key={f.q} className="group">
@@ -271,7 +381,7 @@ export function Site({ lang }: { lang: Lang }) {
                     {f.q}
                     <ChevronDown className="h-5 w-5 shrink-0 text-gray-500 transition-transform group-open:rotate-180" aria-hidden />
                   </summary>
-                  <p className="-mt-1 max-w-2xl pb-5 leading-relaxed text-gray-600">{f.a}</p>
+                  <p className="-mt-1 max-w-2xl pb-5 leading-relaxed text-gray-700">{f.a}</p>
                 </details>
               ))}
             </div>
@@ -279,34 +389,41 @@ export function Site({ lang }: { lang: Lang }) {
         </Section>
 
         {/* Closing call to action */}
-        <section className="border-t border-gray-200 bg-white px-4 py-16 sm:px-6 sm:py-20">
-          <div className="mx-auto flex max-w-6xl flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
-            <div>
-              <H2>{t.cta.title}</H2>
-              <p className="mt-4 max-w-xl text-lg text-gray-600">{t.cta.lead}</p>
-            </div>
-            <div className="flex shrink-0 flex-col gap-3 sm:flex-row">
-              <DashboardLink path="/signup" className={btnPrimary}>
-                {t.cta.primary} <ArrowRight className="h-4 w-4" aria-hidden />
-              </DashboardLink>
-              {talkHref && (
-                <a href={talkHref} className={btnGhost}>
-                  <MessageCircle className="h-4 w-4" aria-hidden /> {t.cta.talk}
-                </a>
-              )}
+        <section aria-labelledby="cta-title" className="px-4 pb-16 sm:px-6 sm:pb-24">
+          <div className="bg-dots-light relative mx-auto max-w-6xl overflow-hidden rounded-2xl bg-navy-800 px-6 py-12 sm:px-12 sm:py-16">
+            <LogoSymbol light className="pointer-events-none absolute -right-10 -top-6 h-64 w-64 opacity-10" />
+            <div className="relative flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
+              <div>
+                <H2 id="cta-title" light>
+                  {t.cta.title}
+                </H2>
+                <p className="mt-4 max-w-xl text-lg text-navy-100">{t.cta.lead}</p>
+              </div>
+              <div className="flex shrink-0 flex-col gap-3 sm:flex-row">
+                <DashboardLink path="/signup" className={btnPrimary}>
+                  {t.cta.primary} <ArrowRight className="h-4 w-4" aria-hidden />
+                </DashboardLink>
+                {talkHref && (
+                  <a href={talkHref} className={btnOnDark}>
+                    <MessageCircle className="h-4 w-4" aria-hidden /> {t.cta.talk}
+                  </a>
+                )}
+              </div>
             </div>
           </div>
         </section>
       </main>
 
       {/* Footer */}
-      <footer className="bg-navy-950 px-4 pb-[max(2rem,env(safe-area-inset-bottom))] pt-12 text-sm text-navy-100/70 sm:px-6">
+      <footer className="bg-navy-950 px-4 pb-[max(2rem,env(safe-area-inset-bottom))] pt-14 text-sm text-navy-100 sm:px-6">
         <div className="mx-auto grid max-w-6xl gap-10 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr]">
           <div>
-            <Logo dark />
-            <p className="mt-3 max-w-xs">{t.footer.tagline}</p>
+            <Link href={home} aria-label={t.nav.home} className="inline-block">
+              <Logo light className="h-9 w-auto" />
+            </Link>
+            <p className="mt-4 max-w-sm leading-relaxed">{t.footer.tagline}</p>
             <p className="mt-4">
-              {t.footer.by} <span className="font-semibold text-white">Dhisha AI</span>
+              {t.footer.by} <span className="font-semibold text-white">Dhisha AI</span> · {t.footer.madeIn}
             </p>
           </div>
           <div>
@@ -321,6 +438,11 @@ export function Site({ lang }: { lang: Lang }) {
               ))}
               <li>
                 <DashboardLink className="hover:text-white">{t.nav.login}</DashboardLink>
+              </li>
+              <li>
+                <DashboardLink path="/signup" className="hover:text-white">
+                  {t.nav.demo}
+                </DashboardLink>
               </li>
             </ul>
           </div>
@@ -353,11 +475,11 @@ export function Site({ lang }: { lang: Lang }) {
             </div>
           )}
         </div>
-        <div className="mx-auto mt-10 flex max-w-6xl flex-col gap-2 border-t border-white/10 pt-6 text-xs sm:flex-row sm:justify-between">
+        <div className="mx-auto mt-12 flex max-w-6xl flex-col gap-2 border-t border-white/10 pt-6 text-xs sm:flex-row sm:justify-between">
           <p>
             © {new Date().getFullYear()} Dhisha AI. {t.footer.rights}
           </p>
-          <Link href={other} className="inline-flex items-center gap-1.5 hover:text-white">
+          <Link href={other} hrefLang={otherLang} lang={otherLang} className="inline-flex items-center gap-1.5 hover:text-white">
             <Languages className="h-3.5 w-3.5" aria-hidden /> {t.nav.lang}
           </Link>
         </div>
