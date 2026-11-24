@@ -3,7 +3,7 @@
 | Symptom | Cause / fix |
 |---|---|
 | `Missing configuration: JWT_SECRET …` | No `.env`. Run `npm run setup`. |
-| `Port 4400 is already in use` | Another GeoAttend API is running (another terminal). Stop it, or set `API_PORT`. The dashboard uses 3400 (`next dev --port 3400`). |
+| `Port 4400 is already in use` | Another TimeSync API is running (another terminal). Stop it, or set `API_PORT`. The dashboard uses 3400 (`next dev --port 3400`). |
 | `Database did not start (pg_ctl exit …)` | Look at the log the message names: `data/logs/postgres.log` for the dev database, `data/logs/postgres-<folder>.log` for any other (tests use `postgres-pg-test-<pid>.log`). Each database has its own, because on Windows a running server locks its log. Common: port 54340 taken (set `PG_PORT`), or a stale `data/pg/postmaster.pid` after a hard power-off — make sure no `postgres.exe` is running, then delete that file. |
 | `pg_dump.exe is not included in the built-in PostgreSQL` (`db:backup` or `db:restore` on Windows) | The embedded Windows package has only the server. Use `npm run db:backup:online`, or set `PG_BIN` to the `bin` folder of PostgreSQL 18 client tools (RUNBOOK.md). |
 | `npm test` fails with `Startup Error … code.charCodeAt is not a function` | Vitest's error printer hiding a start-up failure, usually the test database not starting. See the database row above; with versions before 10 Nov 2026 it happened whenever the dev database was running. |

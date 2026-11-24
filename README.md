@@ -1,4 +1,6 @@
-# GeoAttend
+# TimeSync
+
+_TimeSync was formerly called GeoAttend; internal names (npm packages `@geoattend/*`, `GEOATTEND_*` variables, database names, the app id `com.geoattend.employee`) keep the old name._
 
 GPS-geofenced employee attendance, shift-scoped live tracking and workforce alerts.
 

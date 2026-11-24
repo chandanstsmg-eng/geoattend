@@ -6,7 +6,7 @@
 
 # Platform administration, companies and sign-in
 
-GeoAttend serves many companies from one installation. This page covers the four kinds of account, how they are created, editions and subscriptions, and the development demo company. Migrations: `032_platform_and_subscriptions` and `035_platform_sessions_and_two_factor` ([MIGRATIONS.md](MIGRATIONS.md)). Step by step: [Provisioning a client end to end](#provisioning-a-client-end-to-end) and the [Operations checklist](#operations-checklist).
+TimeSync serves many companies from one installation. This page covers the four kinds of account, how they are created, editions and subscriptions, and the development demo company. Migrations: `032_platform_and_subscriptions` and `035_platform_sessions_and_two_factor` ([MIGRATIONS.md](MIGRATIONS.md)). Step by step: [Provisioning a client end to end](#provisioning-a-client-end-to-end) and the [Operations checklist](#operations-checklist).
 
 ## The four account roles
 
@@ -15,7 +15,7 @@ GeoAttend serves many companies from one installation. This page covers the four
 | **Platform super administrator** | Dashboard `/platform/login` | Every company's registration, status, plan, active-people counts and owners. Never attendance, locations, photos, leave or pay | Whoever runs the server, with `npm run platform:admin` (no web sign-up exists) |
 | **Company owner** | Dashboard `/login` | Their whole company | The platform (new company or "Add owner"), another owner, or self sign-up when it is open |
 | **Supervisor** | Dashboard `/login` | Only their own team, at their own workplaces, including SOS | An owner (Supervisors page) |
-| **Employee** | GeoAttend mobile app | Their own attendance, shifts, leave and notifications | An owner (Employees page, or import) |
+| **Employee** | TimeSync mobile app | Their own attendance, shifts, leave and notifications | An owner (Employees page, or import) |
 
 Platform administrators are a separate table with their own token key, cookies (scoped to `/api/v1/platform`) and CSRF token. A company token is refused by the platform API and the other way round. A platform sign-in rotates its token on every refresh, idles out after 2 hours and ends after 12 hours whatever happens. A used token that comes back ends the whole sign-in, except within 60 seconds while the sign-in is still alive: two console tabs refreshing at the same instant both stay signed in (each gets its own token), and a refresh retried with the same `requestId` after a lost answer gets the same token again. This is the fix migration 030 made for company sign-ins, copied by migration 035. After a sign-out or a password change an old token never brings the sign-in back.
 
@@ -101,7 +101,7 @@ Attendance, GPS geofencing, leave, approvals, reports, CSV exports, SOS and noti
 3. **Invitation**: the owner gets an e-mail with a one-time link valid 7 days. Without SMTP the console shows the link once: send it to the owner privately, never in a shared channel. The company page shows the invitation as open until it is used.
 4. **The owner sets their password** from the link and signs in at `/login`. Link expired or lost: company page › Owners › Resend invitation (the old link stops working).
 5. **Adjust the plan if agreed**: company page › Plan: edition, per-company limits (empty = no limit), modules on or off, renewal date, with a reason. Saving warns when more people are active than a lowered limit allows.
-6. **The owner configures the company**: workplaces (address and geofence radius), shifts, company settings (time zone, alerts, leave), then supervisors and employees (or the import). Employees install the GeoAttend app and sign in; each new phone waits for approval.
+6. **The owner configures the company**: workplaces (address and geofence radius), shifts, company settings (time zone, alerts, leave), then supervisors and employees (or the import). Employees install the TimeSync app and sign in; each new phone waits for approval.
 7. **Check**: the company page shows the workplaces, employees and a recent "last activity"; the company is Active in Platform › Overview.
 
 ## Operations checklist

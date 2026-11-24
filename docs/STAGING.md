@@ -1,6 +1,6 @@
 # Staging on a Linux server
 
-How to bring up GeoAttend staging on a separate Ubuntu server, prove each external integration, test real devices, and run the regression there. **None of it has been run yet:** no Linux server, credentials or devices were available (9 November 2026). Record every result in the log at the end, with date and evidence. A step that was not run is "not tested", never "pass".
+How to bring up TimeSync staging on a separate Ubuntu server, prove each external integration, test real devices, and run the regression there. **None of it has been run yet:** no Linux server, credentials or devices were available (9 November 2026). Record every result in the log at the end, with date and evidence. A step that was not run is "not tested", never "pass".
 
 Staging is a separate server with its own secrets, its own database and its own buckets. **Never point it at production data or production credentials,** and never run these scripts on the production server.
 

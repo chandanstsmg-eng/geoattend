@@ -1,6 +1,6 @@
 # External dependencies
 
-What GeoAttend needs from outside this repository before launch, and what has really been tested. Last updated 4 Nov 2026.
+What TimeSync needs from outside this repository before launch, and what has really been tested. Last updated 4 Nov 2026.
 
 | Dependency | State | Needed from the business |
 |---|---|---|

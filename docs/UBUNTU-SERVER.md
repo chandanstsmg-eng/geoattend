@@ -1,6 +1,6 @@
-# Ubuntu 24.04 LTS server for GeoAttend
+# Ubuntu 24.04 LTS server for TimeSync
 
-Exact steps to turn a **new, empty** Ubuntu 24.04 LTS server into a GeoAttend staging (or later production) host. It assumes nothing exists yet. Do every step in order; each ends with a check. After section 8, continue with [STAGING.md](STAGING.md) section 2.
+Exact steps to turn a **new, empty** Ubuntu 24.04 LTS server into a TimeSync staging (or later production) host. It assumes nothing exists yet. Do every step in order; each ends with a check. After section 8, continue with [STAGING.md](STAGING.md) section 2.
 
 **Not yet run on a real server** (9 November 2026). Record any difference you meet, and fix this page.
 

@@ -48,7 +48,7 @@ position keeps working (`test/export-headers.test.ts` pins the original header s
 ## PDF (`lib/export.ts`, pdfkit)
 
 - A4; landscape automatically when the columns do not fit upright.
-- Header on the first page of each section: "GeoAttend", company name, report title, filter lines and the generated
+- Header on the first page of each section: "TimeSync", company name, report title, filter lines and the generated
   time; on later pages a one-line header. The table header repeats on every page; zebra rows; long text wraps;
   "Page x of y" in the footer.
 - Font: DejaVu Sans Condensed, bundled at `apps/api/assets/fonts` with its licence (`DejaVu-LICENSE.txt`, Bitstream Vera

@@ -1,6 +1,6 @@
 # Privacy, transparency and compliance design
 
-GeoAttend processes employee location and photographs — sensitive personal data. The software is built to support a lawful, transparent deployment, but **it does not make a deployment lawful by itself**. Before going live, have the processing reviewed against the employment, privacy and data-protection law of every jurisdiction where employees work (for example GDPR/UK GDPR, India's DPDP Act 2023, state laws in the US), consult employee representatives where required, and complete a data-protection impact assessment. An employee clicking "I acknowledge" is **not** a substitute for that review and is not treated as consent.
+TimeSync processes employee location and photographs — sensitive personal data. The software is built to support a lawful, transparent deployment, but **it does not make a deployment lawful by itself**. Before going live, have the processing reviewed against the employment, privacy and data-protection law of every jurisdiction where employees work (for example GDPR/UK GDPR, India's DPDP Act 2023, state laws in the US), consult employee representatives where required, and complete a data-protection impact assessment. An employee clicking "I acknowledge" is **not** a substitute for that review and is not treated as consent.
 
 ## What the system does
 
@@ -27,11 +27,11 @@ GeoAttend processes employee location and photographs — sensitive personal dat
 
 ## Identity verification
 
-The attendance photo is evidence for human review. GeoAttend also compares it with the face the employee enrolled, where the company requires enrollment: a mismatch is a prompt for a person to check, never proof, and the result is kept with the record. Face data needs its own legal review.
+The attendance photo is evidence for human review. TimeSync also compares it with the face the employee enrolled, where the company requires enrollment: a mismatch is a prompt for a person to check, never proof, and the result is kept with the record. Face data needs its own legal review.
 
 ## GPS spoofing
 
-A typical app cannot completely prevent location spoofing (mock-location apps, rooted devices, emulators, GPS spoofers). GeoAttend records the OS mock-location flag as a risk indicator and supports manual review; device-integrity attestation (Play Integrity / App Attest) could be added as a further *signal*, still not as proof.
+A typical app cannot completely prevent location spoofing (mock-location apps, rooted devices, emulators, GPS spoofers). TimeSync records the OS mock-location flag as a risk indicator and supports manual review; device-integrity attestation (Play Integrity / App Attest) could be added as a further *signal*, still not as proof.
 
 ## Data held on the phone
 

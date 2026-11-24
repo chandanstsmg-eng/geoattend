@@ -1,4 +1,4 @@
-# GeoAttend — Test Plan
+# TimeSync — Test Plan
 
 Automated tests: `npm test` (from the repository root) runs
 
@@ -44,7 +44,7 @@ Run on at least one recent Pixel/Samsung and one budget device. Record device, A
 | Step | Expected |
 |---|---|
 | Fresh install → sign in → read and acknowledge notice | Notice shows retention days; Start shift disabled until acknowledged |
-| Start shift away from site | Permission explanation, then "While using" → "Allow all the time" flow; persistent "GeoAttend is tracking your shift" notification; dashboard shows the employee "Outside workplace" with distance |
+| Start shift away from site | Permission explanation, then "While using" → "Allow all the time" flow; persistent "TimeSync is tracking your shift" notification; dashboard shows the employee "Outside workplace" with distance |
 | Walk to the site | Distance falls; "Verifying your arrival"; local notification "Attendance is ready" (also with screen locked); camera does **not** open by itself |
 | Capture photo indoors with weak GPS | Submission refused with an accuracy message, retry works; no success shown before the server confirms |
 | Capture photo at site | "Attendance recorded successfully — Recorded at <server time>"; dashboard updates live |

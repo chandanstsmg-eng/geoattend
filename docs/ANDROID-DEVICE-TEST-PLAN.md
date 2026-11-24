@@ -1,6 +1,6 @@
 # Android device test plan
 
-For the person testing GeoAttend on real phones. **No real phone has run this version yet.** Offline, background tracking and battery behaviour are not proven until this plan has been completed and signed. Automated tests prove the sync rules; they cannot prove what a phone maker's battery manager does.
+For the person testing TimeSync on real phones. **No real phone has run this version yet.** Offline, background tracking and battery behaviour are not proven until this plan has been completed and signed. Automated tests prove the sync rules; they cannot prove what a phone maker's battery manager does.
 
 ## Status by brand
 
@@ -122,7 +122,7 @@ Measure on Xiaomi and one other phone, for a full 8-hour shift, screen mostly of
 | Measure | Record |
 |---|---|
 | Battery at start and end | % |
-| Share used by GeoAttend (Settings › Battery) | % |
+| Share used by TimeSync (Settings › Battery) | % |
 | Phone temperature | Warm or hot |
 | Mobile data used | MB |
 

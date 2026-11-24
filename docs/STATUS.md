@@ -1,5 +1,7 @@
 # Implementation status (2026-11-02)
 
+The product is now called **TimeSync** (formerly GeoAttend, renamed 24 Nov 2026); the entries below keep the name they were written with.
+
 ## Workforce upgrade (2026-11-02)
 
 | Area | What changed | Evidence |

@@ -1,4 +1,4 @@
-# GeoAttend — Architecture
+# TimeSync — Architecture
 
 ## Components
 

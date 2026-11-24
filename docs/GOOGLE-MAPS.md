@@ -1,6 +1,6 @@
 # Google Maps setup
 
-GeoAttend uses Google Maps **only** to visualise workplaces and employees and to help administrators pick coordinates. Whether an employee may mark attendance is decided by the API using geodesic distance — never by what a map draws.
+TimeSync uses Google Maps **only** to visualise workplaces and employees and to help administrators pick coordinates. Whether an employee may mark attendance is decided by the API using geodesic distance — never by what a map draws.
 
 ## What needs a key
 

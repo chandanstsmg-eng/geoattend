@@ -1,6 +1,6 @@
 # Time and dates
 
-The rules every part of GeoAttend follows, and how they are checked.
+The rules every part of TimeSync follows, and how they are checked.
 
 ## Rules
 
