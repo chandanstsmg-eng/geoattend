@@ -1,20 +1,24 @@
 @import 'tailwindcss';
 
+/* TimeSync palette (brand/README.md). Contrast on white: navy-800 11.4:1, accent-600 4.7:1, accent-500 3.3:1 (large text and graphics only). */
 @theme {
   --color-navy-950: #04212f;
   --color-navy-900: #062f45;
   --color-navy-800: #083e5a;
   --color-navy-700: #0b4f72;
   --color-navy-600: #14618a;
+  --color-navy-200: #bcd3e0;
   --color-navy-100: #dde9f0;
   --color-navy-50: #eef4f8;
   --color-accent-700: #994700;
   --color-accent-600: #ba5700;
-  --color-accent-500: #ee7600;
+  --color-accent-500: #e36c00;
+  --color-accent-400: #f59a3d;
   --color-accent-100: #ffe6cc;
   --color-accent-50: #fff5eb;
-  /* Devanagari falls back to the platform's Hindi font (Nirmala UI on Windows, Noto on Android). */
-  /* Platform UI font (nothing downloaded, so the strict CSP stays as it is). */
+  --color-canvas: #f4f7fa;
+  /* Platform UI font (nothing downloaded, so the strict CSP stays as it is).
+     Devanagari falls back to the platform's Hindi font (Nirmala UI on Windows, Noto on Android). */
   --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', 'Noto Sans Devanagari', 'Nirmala UI', 'Mangal', sans-serif;
 }
 
@@ -24,18 +28,18 @@
 
 html {
   scroll-behavior: smooth;
-  scroll-padding-top: 4.5rem; /* keeps anchored headings clear of the sticky header */
+  scroll-padding-top: 5rem; /* keeps anchored headings clear of the sticky header */
 }
 
 body {
-  background: #f4f7fa;
+  background: var(--color-canvas);
   color: #1f2937;
 }
 
 :where(a, button, summary, [tabindex]):focus-visible {
-  outline: 2px solid var(--color-accent-600);
+  outline: 3px solid var(--color-accent-500);
   outline-offset: 2px;
-  border-radius: 4px;
+  border-radius: 6px;
 }
 
 /* Hindi glyphs sit taller; give headings a little more line height. */
@@ -50,6 +54,16 @@ details > summary {
 }
 details > summary::-webkit-details-marker {
   display: none;
+}
+
+/* Faint dot grid behind the hero and the dark band. */
+.bg-dots {
+  background-image: radial-gradient(rgb(8 62 90 / 0.09) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+.bg-dots-light {
+  background-image: radial-gradient(rgb(255 255 255 / 0.07) 1px, transparent 1px);
+  background-size: 22px 22px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -70,7 +84,7 @@ details > summary::-webkit-details-marker {
     opacity: 0.7;
   }
   100% {
-    transform: scale(1.6);
+    transform: scale(1.8);
     opacity: 0;
   }
 }

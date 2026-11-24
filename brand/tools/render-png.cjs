@@ -16,7 +16,7 @@ const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application
 const jobs = [];
 for (const s of [16, 32, 48, 192, 512]) jobs.push(['timesync-symbol.svg', `timesync-symbol-${s}.png`, s, s]);
 for (const s of [16, 32, 48, 180, 192, 512]) jobs.push(['timesync-favicon.svg', `timesync-favicon-${s}.png`, s, s]);
-for (const s of [48, 192, 512, 1024]) jobs.push(['timesync-app-icon.svg', `timesync-app-icon-${s}.png`, s, s]);
+for (const s of [48, 180, 192, 512, 1024]) jobs.push(['timesync-app-icon.svg', `timesync-app-icon-${s}.png`, s, s]);
 jobs.push(['timesync-app-icon-foreground.svg', 'timesync-app-icon-foreground-1024.png', 1024, 1024]);
 jobs.push(['timesync-app-icon-monochrome.svg', 'timesync-app-icon-monochrome-1024.png', 1024, 1024]);
 for (const k of [1, 2, 4]) {

@@ -21,7 +21,7 @@ readable down to 16 px.
 | `timesync-favicon.svg`, `favicon.ico` | Browser tab icon (navy tile; the ICO holds 16, 32 and 48 px) |
 | `timesync-app-icon.svg` | Square app icon (navy background, full bleed; the launcher applies its own mask) |
 | `timesync-app-icon-foreground.svg`, `-background.svg`, `-monochrome.svg` | Android adaptive-icon layers on the 108 × 108 dp grid; the monochrome layer is for Android 13 themed icons |
-| `png/` | PNG exports: symbol 16/32/48/192/512, favicon 16/32/48/180/192/512, app icon 48/192/512/1024, adaptive foreground and monochrome 1024, horizontal logos at 1×/2×/4× (256/512/1024 px wide) |
+| `png/` | PNG exports: symbol 16/32/48/192/512, favicon 16/32/48/180/192/512, app icon 48/180/192/512/1024, adaptive foreground and monochrome 1024, horizontal logos at 1×/2×/4× (256/512/1024 px wide) |
 | `tools/` | `build-svg.cjs` regenerates every SVG from one geometry; `render-png.cjs` renders the PNGs and `favicon.ico` with headless Chrome |
 
 All artwork is plain SVG with no `<text>`: the wordmark is converted to outlines, so it looks the same on every
