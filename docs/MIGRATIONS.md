@@ -4,6 +4,24 @@ Migrations are the numbered files in `apps/api/src/db/migrations`. Each runs onc
 
 Before applying one to a database that matters, follow "Before any risky migration" in [RUNBOOK.md](RUNBOOK.md).
 
+## 038_advances_and_loans
+
+Salary advances and loans with an approval chain and EMI ([LOANS.md](LOANS.md)). Additive: no existing row or pay figure changes.
+
+- New tables (each with `org_id`, row-level security and a `company_isolation` policy that also checks every reference):
+  `loans` (request, chain step, current terms, EMI, first deduction month, outcome), `loan_steps` (timeline of every step),
+  `loan_skips` (months nothing is collected), `loan_repayments` (PAYROLL: posted when a month is approved, voided on reopen;
+  MANUAL: lump sums). Checks in the database too: advances at most 3 instalments and no interest; terms only lowered;
+  `amount = principal + interest` on every repayment; one live payroll repayment per loan and month.
+- `payroll_settings`: `loan_default_rate` (0), `loan_settings_updated_by`, `loan_settings_updated_at`; the write policy also checks the new reference.
+- `notifications.recipient_id`: a notification addressed to one administrator (the next approver); only they see it. The
+  write policy is the one migration 025 built plus a check that the recipient is an administrator of the company.
+- Rollback: [migrations/038_rollback.sql](migrations/038_rollback.sql). Loses every advance / loan request, its timeline,
+  skipped months and repayment records, the default loan rate, and the notifications addressed to one administrator.
+  Approved payslips keep loan instalments in their frozen data. Deploy the earlier code with it.
+- **Rehearsed** by `apps/api/test/migration-038.test.ts` on a throw-away database: apply, roll back, apply again. Not applied to `geoattend` or `geoattend_demo`.
+- Number 037 is used by another branch; 038 does not depend on it.
+
 ## 036_roles_statutory_bank
 
 Foundation of the payroll release: manager and accountant roles ([ROLES.md](ROLES.md)), employees' statutory and bank details, the company details printed on payslips, and reimbursements. Additive: no existing row or figure changes.
