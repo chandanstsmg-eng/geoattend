@@ -139,8 +139,11 @@ export default function loanFlows(suite, run) {
     await preview.waitFor({ timeout: 15_000 });
     await page.waitForFunction((el) => el.querySelectorAll('tbody tr').length === 12, await preview.elementHandle(), { timeout: 15_000 });
     const emi = emiOf(50000, 12, 12);
+    const emiText = emi.toLocaleString('en-IN', { minimumFractionDigits: 2 });
+    // The preview first shows the default rate's schedule; wait for the one at 12 %.
+    const shown = await page.waitForFunction(([el, s]) => (el.textContent ?? '').includes(s), [await decide.elementHandle(), emiText], { timeout: 15_000 }).then(() => true).catch(() => false);
     const pvText = ((await decide.textContent()) ?? '').replace(/\s+/g, ' ');
-    assert(pvText.includes(emi.toLocaleString('en-IN', { minimumFractionDigits: 2 })), `the preview does not show the EMI ₹${emi}: ${pvText.slice(0, 300)}`);
+    assert(shown, `the preview does not show the EMI ₹${emiText}: ${pvText.slice(0, 400)}`);
     await t.shot(page, 'final');
     const [resp] = await Promise.all([
       page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/loans/${l.a.id}/approve`), { timeout: 20_000 }),

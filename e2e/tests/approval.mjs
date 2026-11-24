@@ -167,6 +167,7 @@ export default function approvalFlows(suite, run) {
     const page = await t.page();
     await openMonth(page, a.m);
     const bar = statusBar(page);
+    if (!a.reason) skip('the owner did not send the month back in this run');
     await bar.getByText(a.reason).first().waitFor({ timeout: 15_000 });
     await bar.getByText('Sent back – draft').first().waitFor({ timeout: 5000 });
     await bar.getByRole('button', { name: 'Send again for approval' }).click();
@@ -289,6 +290,7 @@ export default function approvalFlows(suite, run) {
     assert(JSON.stringify(seq) === JSON.stringify(['REQUESTED', 'REJECTED', 'REQUESTED', 'APPROVED', 'PROCESSED', 'PAID']), `history after the reopen: ${seq.join(' → ')}`);
     await page.getByRole('heading', { name: /^History of / }).first().scrollIntoViewIfNeeded();
     await page.getByText('Sent back').first().waitFor({ timeout: 10_000 });
+    a.paid = true;
     t.note(`history: ${seq.join(' → ')}`);
     await t.shot(page, 'paid');
   });

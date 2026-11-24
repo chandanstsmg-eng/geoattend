@@ -650,6 +650,8 @@ export default function ownerFlows(suite, run) {
         t.note(`${m}: ${wf.state}, Export locked, files 409 NOT_APPROVED`);
         continue;
       }
+      // The menu is locked ("Loading…") until the month's data has arrived.
+      await exportTriggers(page.locator('main')).first().waitFor({ timeout: 20_000 }).catch(() => undefined);
       const ex = await downloadEveryMenu(suite, page, page.locator('main'), `payroll-${m}`);
       for (const d of ex.done) t.note(`${m}: ${d}`);
       assert(ex.done.some((d) => /Salary sheet/.test(d)) && ex.done.some((d) => /Payroll register/.test(d)), `${m}: the payroll Export menu lacks the salary sheet or the register: ${ex.done.join('; ')}`);

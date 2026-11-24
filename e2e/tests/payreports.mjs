@@ -126,7 +126,7 @@ export default function payrollReportFlows(suite) {
           for (const s of [`XXXX XXXX ${id.aadhaarLast4}`, `XXXXXX${id.accountLast4}`, id.pan]) if (!flat.includes(s)) failures.push(`bulk payslips PDF: ${id.name}'s page lacks "${s}"`);
         } else notes.push(`${id.name} is not in the ${month} payslips`);
       }
-      const rb = suite.data.appr?.reimbursement;
+      const rb = suite.data.appr?.paid ? suite.data.appr.reimbursement : null; // only when this run approved the month
       const rc = texts.find((x) => x.key === 'reimbursements' && x.kind === 'csv');
       if (rb && rc && !rc.text.includes(rb.note)) failures.push(`reimbursement CSV lacks the approved month's reimbursement "${rb.note}"`);
       const pf = texts.find((x) => x.key === 'pf' && x.kind === 'csv');
