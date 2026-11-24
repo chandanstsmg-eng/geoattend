@@ -4,6 +4,7 @@
  *    by hand) is refused, so no instalment is lost; voiding reactivates any payroll-closed loan that owes again.
  *  - The employee's own loans (/me/loans) need payroll in the company's plan, as /me/payslips and /me/reports.
  *  - Separation of duties: nobody approves a request they raised or two steps of one request (owners excepted).
+ *  - Pay privacy: supervisors and managers see a loan's terms and timeline, not what payroll collected (net pay).
  */
 import crypto from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -235,5 +236,48 @@ describe('separation of duties in the approval chain', () => {
     expect(a.steps.at(-1)).toMatchObject({ action: 'APPROVED', actor: { id: owner.id }, comment: 'Approved by the owner who raised this request' });
     const logged = await one(`SELECT after_data FROM audit_logs WHERE action = 'loan.approve' AND resource_id = $1`, [r.id]);
     expect(logged.after_data).toMatchObject({ final: true, ownRequest: true });
+  });
+});
+
+describe("supervisors and managers do not see what a loan collected (a worker's net pay)", () => {
+  it('detail and list leave out the schedule, repayments, outstanding, repaid and next instalment; owners and accountants see them', async () => {
+    const M = m(6);
+    const mgr = await admin('MANAGER', [base.workplaceId]);
+    const w = await worker({ supervisor: sup1.id });
+    await send(acct, 'put', `/payroll/pay/${w.id}`, { payType: 'MONTHLY', amount: 7345 }).expect(200);
+    const id = await approvedLoan(w, { type: 'ADVANCE', amount: 20000, instalments: 1, reason: 'Fees' }, M);
+    await closeDays(M);
+    await approveMonth(M); // collects 7,345 (all the net pay), defers 12,655
+    await send(acct, 'post', `/loans/${id}/repayment`, { amount: 1111, note: 'Cash' }).expect(200);
+    try {
+      for (const viewer of [sup1, mgr]) {
+        const d = (await send(viewer, 'get', `/loans/${id}`).expect(200)).body;
+        expect(d).toMatchObject({ id, status: 'ACTIVE', type: 'ADVANCE', amount: 20000, requestedAmount: 20000, instalments: 1, emi: 20000, payHidden: true });
+        for (const k of ['schedule', 'repayments', 'outstanding', 'repaid', 'nextInstalment', 'writtenOff']) expect(d).not.toHaveProperty(k);
+        expect(d.steps.map((s: any) => s.action)).toEqual(expect.arrayContaining(['REQUESTED', 'APPROVED', 'REPAYMENT']));
+        expect(d.steps.find((s: any) => s.action === 'REPAYMENT').amount).toBeNull();
+        const text = JSON.stringify(d);
+        for (const figure of ['7345', '12655', '1111', '11544']) expect(text).not.toContain(figure);
+        const list = (await send(viewer, 'get', `/loans?employeeId=${w.id}`).expect(200)).body.items;
+        expect(list).toEqual([expect.objectContaining({ id, payHidden: true })]);
+        for (const k of ['outstanding', 'repaid', 'nextInstalment', 'writtenOff']) expect(list[0]).not.toHaveProperty(k);
+        for (const figure of ['7345', '12655', '1111', '11544']) expect(JSON.stringify(list)).not.toContain(figure);
+      }
+      // Their notifications about the loan carry only its terms.
+      for (const n of await q(`SELECT body FROM notifications WHERE data->>'loanId' = $1`, [id])) expect(n.body).not.toMatch(/7,345|12,655/);
+      // Pay access: everything.
+      for (const viewer of [owner, acct]) {
+        const d = (await send(viewer, 'get', `/loans/${id}`).expect(200)).body;
+        expect(d).not.toHaveProperty('payHidden');
+        expect(d.repayments.map((r: any) => r.amount)).toEqual([7345, 1111]);
+        expect(d.outstanding).toBe(11544);
+        expect(d.schedule[0]).toMatchObject({ month: M, paid: 7345, deferred: 12655 });
+      }
+      // And the employee, their own.
+      const own = (await request(app).get(`/api/v1/me/loans/${id}`).set({ Authorization: `Bearer ${w.token}` }).expect(200)).body;
+      expect(own.repayments.map((r: any) => r.amount)).toEqual([7345, 1111]);
+    } finally {
+      await q(`UPDATE users SET is_active = false WHERE id = $1`, [mgr.id]);
+    }
   });
 });

@@ -337,6 +337,13 @@ export async function loadLoans(where: string, params: unknown[], tail = '', db?
   return q<LoanRow>(`${SUMMARY_SELECT} WHERE ${where} ${tail}`, params, db);
 }
 
+/**
+ * Whether the viewer may see what was collected: owners, accountants and the employee (viewer null). Supervisors and
+ * managers have no pay access, and a partly collected instalment would show a worker's take-home pay, so they get the
+ * terms (amounts, instalments, EMI), the status and the timeline, not the collection figures (`payHidden`).
+ */
+export const seesPay = (viewer: Pick<AuthUser, 'access'> | null) => !viewer || viewer.access === 'OWNER' || viewer.access === 'ACCOUNTANT';
+
 /** Loan summaries (list items), with the figures worked out from their repayments. */
 export async function summaries(rows: LoanRow[], viewer: Pick<AuthUser, 'id' | 'access' | 'sites'> | null, orgId: string, db?: Queryable) {
   if (!rows.length) return [];
@@ -375,16 +382,20 @@ function summary(l: LoanRow, reps: RepaymentRow[], skipped: Set<string>, lastApp
     rejection: l.rejected_at ? { reason: l.rejection_reason, stage: l.rejected_stage, by: person(l.rejected_by, l.rejected_by_name), at: l.rejected_at } : null,
     closedAt: l.closed_at ?? null,
     closeReason: l.close_reason ?? null,
-    writtenOff: l.written_off,
     cancelledAt: l.cancelled_at ?? null,
     cancelReason: l.cancel_reason ?? null,
-    outstanding: l.status === 'CLOSED' ? 0 : state ? Math.max(0, state.balance) : l.amount,
-    repaid: {
-      principal: sumRupees(reps.map((r) => r.principal)),
-      interest: sumRupees(reps.map((r) => r.interest)),
-      total: sumRupees(reps.map((r) => r.amount)),
-    },
-    nextInstalment: next,
+    ...(seesPay(viewer)
+      ? {
+          writtenOff: l.written_off,
+          outstanding: l.status === 'CLOSED' ? 0 : state ? Math.max(0, state.balance) : l.amount,
+          repaid: {
+            principal: sumRupees(reps.map((r) => r.principal)),
+            interest: sumRupees(reps.map((r) => r.interest)),
+            total: sumRupees(reps.map((r) => r.amount)),
+          },
+          nextInstalment: next,
+        }
+      : { payHidden: true as const }),
     canAct: viewer ? canAct(viewer, l as any) : false,
     createdAt: l.created_at,
     updatedAt: l.updated_at,
@@ -433,17 +444,24 @@ export async function loanDetail(id: string, viewer: Pick<AuthUser, 'id' | 'acce
     db,
   );
   const lastApproved = await lastApprovedMonth(orgId, db);
+  const pay = seesPay(viewer);
   return {
     ...summary(l, reps, new Set(skips.map((s) => s.month)), lastApproved, viewer),
     steps: steps.map((s) => ({
       id: s.id, stage: s.stage, action: s.action, actor: s.actor_id ? { id: s.actor_id, fullName: s.full_name, role: s.actor_role } : null,
-      amount: num(s.amount), instalments: s.instalments ?? null, annualRate: num(s.annual_rate), month: s.month ?? null, comment: s.comment ?? null, at: s.created_at,
+      // Repayments and write-offs are collection figures too.
+      amount: !pay && (s.action === 'REPAYMENT' || s.action === 'CLOSED') ? null : num(s.amount),
+      instalments: s.instalments ?? null, annualRate: num(s.annual_rate), month: s.month ?? null, comment: s.comment ?? null, at: s.created_at,
     })),
-    schedule: scheduleOf(l, reps, skips, lastApproved),
-    repayments: reps.map((r) => ({
-      id: r.id, source: r.source, month: r.month, paidOn: r.paid_on, instalmentNo: r.instalment_no, due: r.due, amount: r.amount, principal: r.principal,
-      interest: r.interest, deferred: r.deferred, note: r.note, at: r.created_at,
-    })),
+    ...(pay
+      ? {
+          schedule: scheduleOf(l, reps, skips, lastApproved),
+          repayments: reps.map((r) => ({
+            id: r.id, source: r.source, month: r.month, paidOn: r.paid_on, instalmentNo: r.instalment_no, due: r.due, amount: r.amount, principal: r.principal,
+            interest: r.interest, deferred: r.deferred, note: r.note, at: r.created_at,
+          })),
+        }
+      : {}),
     skippedMonths: skips.map((s) => ({ month: s.month, reason: s.reason, by: person(s.created_by, s.full_name), at: s.created_at })),
   };
 }

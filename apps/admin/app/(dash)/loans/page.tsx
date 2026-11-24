@@ -128,7 +128,7 @@ export default function LoansPage() {
                       </Td>
                       <Td className="tabular">
                         {l.instalments} × {l.emi != null ? rupees(l.emi) : '…'}
-                        {l.status === 'ACTIVE' && <div className="text-xs text-gray-500">{rupees(l.outstanding)} outstanding</div>}
+                        {l.status === 'ACTIVE' && l.outstanding !== undefined && <div className="text-xs text-gray-500">{rupees(l.outstanding)} outstanding</div>}
                       </Td>
                       <Td>
                         <Badge dot tone={STATUS_TONE[l.status]}>{statusText(l)}</Badge>
