@@ -8,6 +8,7 @@ import { useAuth } from '../../../lib/auth';
 import { API_URL, APP_VARIANT, APP_VERSION } from '../../../lib/config';
 import { deviceInfo } from '../../../lib/device';
 import { useAssignment, useStatus, useTrackingSnapshot } from '../../../lib/hooks';
+import { PayDetailsCard } from '../../../components/pay-details-card';
 
 export default function AccountScreen() {
   const { user, signOut, signIn } = useAuth();
@@ -100,6 +101,8 @@ export default function AccountScreen() {
         {emp?.department ? <Row label="Department" value={emp.department} /> : null}
         {assignment.data?.workplace ? <Row label="Workplace" value={assignment.data.workplace.name} /> : null}
       </Card>
+
+      <PayDetailsCard />
 
       <Card>
         <H2>Change password</H2>

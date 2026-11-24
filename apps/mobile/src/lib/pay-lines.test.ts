@@ -46,3 +46,11 @@ test('missing result, adjustments or malformed lines do not throw', () => {
   assert.equal(statutoryTotal(null), 0);
   assert.equal(statutoryTotal({ pf: 100, esi: 20, professionalTax: 200, tds: 0 }), 320);
 });
+
+test('reimbursements are added after the deductions', () => {
+  const l = payLines({ pf: 100 }, [{ kind: 'REIMBURSEMENT', amount: 400, note: 'Travel' }]);
+  assert.deepEqual(l.map((x) => [x.label, x.amount]), [['Provident Fund (employee)', -100], ['Reimbursement (not taxed) (Travel)', 400]]);
+  const s = payLines(null, null, { earnings: [], deductions: [], reimbursements: [{ code: 'REIMBURSEMENT', label: 'Reimbursement', amount: 250 }] });
+  assert.deepEqual(s.map((x) => x.amount), [250]);
+});
+
