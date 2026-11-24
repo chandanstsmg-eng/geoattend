@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { one, q, tx, type Queryable } from '../../db/pool.js';
 import { localDaySql, orgToday } from '../../lib/dates.js';
 import { badRequest, conflict, HttpError, notFound } from '../../lib/errors.js';
-import { idParams, isoDate, mount, route } from '../../lib/http.js';
+import { ALL_ADMINS, idParams, isoDate, mount, route } from '../../lib/http.js';
 import { hashPassword, passwordPolicyError } from '../../lib/password.js';
 import { revokeAllForUser, type AuthUser } from '../../lib/auth.js';
 import { assertInOrg, siteFilter, emailTaken } from '../../lib/tenancy.js';
@@ -133,6 +133,8 @@ mount(employeesRouter, '/api/v1/employees', 'employees', [
     path: '/',
     summary: 'List employees',
     access: 'admin',
+    // Accountants read employees company-wide (pay matters); they change nothing here.
+    allow: ALL_ADMINS,
     query: z.object({
       search: z.string().max(100).optional(),
       workplaceId: z.guid().optional(),
@@ -163,6 +165,8 @@ mount(employeesRouter, '/api/v1/employees', 'employees', [
     path: '/agencies',
     summary: 'Contractors / agencies of the company’s contract staff, with how many employees each has (for pickers)',
     access: 'admin',
+    // Accountants read employees company-wide (pay matters); they change nothing here.
+    allow: ALL_ADMINS,
     query: z.object({ status: z.enum(['active', 'inactive', 'all']).default('all') }),
     // Supervisors see the agencies of the employees they can see (their workplaces and team), like the list above.
     handler: async ({ query, user }) =>
@@ -258,6 +262,8 @@ mount(employeesRouter, '/api/v1/employees', 'employees', [
     path: '/:id',
     summary: 'Employee details',
     access: 'admin',
+    // Accountants read employees company-wide (pay matters); they change nothing here.
+    allow: ALL_ADMINS,
     params: idParams,
     scope: 'employee',
     handler: async ({ params }) => loadEmployee(params.id),

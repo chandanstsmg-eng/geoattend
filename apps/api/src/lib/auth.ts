@@ -17,6 +17,18 @@ import { HttpError, forbidden, unauthorized } from './errors.js';
 import { STANDING_COLUMNS, standingFromRow, suspendedError, type CompanyStanding } from './company.js';
 
 export type Role = 'ADMIN' | 'EMPLOYEE';
+export type AdminAccess = 'OWNER' | 'SUPERVISOR' | 'MANAGER' | 'ACCOUNTANT';
+export const ADMIN_ACCESS = ['OWNER', 'SUPERVISOR', 'MANAGER', 'ACCOUNTANT'] as const satisfies readonly AdminAccess[];
+/** Roles limited to their own workplaces (`site_ids`). */
+export const SITE_ROLES: readonly AdminAccess[] = ['SUPERVISOR', 'MANAGER'];
+/** The workplaces an administrator is limited to: their sites for supervisors and managers, null (company-wide) otherwise. */
+export const sitesFor = (access: string | null | undefined, siteIds: string[] | null | undefined) => (access === 'SUPERVISOR' || access === 'MANAGER' ? (siteIds ?? []) : null);
+/**
+ * The workplaces whose attendance alerts and live events an administrator receives: as `sitesFor`, except that an
+ * accountant receives none (an empty list, so site-filtered alert queries match nothing and live events carry no details).
+ */
+export const alertSitesFor = (access: string | null | undefined, siteIds: string[] | null | undefined) => (access === 'ACCOUNTANT' ? [] : sitesFor(access, siteIds));
+export const alertSites = (user: Pick<AuthUser, 'access' | 'sites'>) => (user.access === 'ACCOUNTANT' ? [] : user.sites);
 export interface AuthUser {
   id: string;
   role: Role;
@@ -25,9 +37,12 @@ export interface AuthUser {
   isDemo: boolean;
   /** The company this user belongs to; every admin query is limited to it. */
   orgId: string;
-  /** Administrators only: OWNER sees the whole company, SUPERVISOR only `sites`. */
-  access?: 'OWNER' | 'SUPERVISOR';
-  /** Workplaces a supervisor may see; null = all of the company (owners, employees). */
+  /** Administrators only: OWNER sees the whole company, SUPERVISOR and MANAGER only `sites`, ACCOUNTANT pay matters only (docs/ROLES.md). */
+  access?: AdminAccess;
+  /**
+   * Workplaces a supervisor or manager may see; null = all of the company (owners, accountants, employees).
+   * null does NOT mean "owner": an accountant has it too and reaches only the routes that allow accountants (lib/http.ts).
+   */
   sites: string[] | null;
   via: 'cookie' | 'bearer';
   /** The phone this sign-in belongs to, from the token, so a client cannot claim another one. */
@@ -220,7 +235,7 @@ async function resolveUser(req: Request): Promise<AuthUser | null> {
   const company = await standingFromRow(u);
   // A suspended company's sessions are ended too; it is refused below with the reason (suspended), not "sign in again".
   if (!u.session_alive && company.status !== 'SUSPENDED') throw new HttpError(401, 'TOKEN_EXPIRED', 'This sign-in has ended. Please sign in again.');
-  return { id: u.id, role: u.role, email: u.email, fullName: u.full_name, isDemo: u.is_demo, orgId: u.org_id, access, sites: access === 'SUPERVISOR' ? (u.site_ids ?? []) : null, via, deviceId, mustChangePassword: u.must_change_password, company };
+  return { id: u.id, role: u.role, email: u.email, fullName: u.full_name, isDemo: u.is_demo, orgId: u.org_id, access, sites: sitesFor(access, u.site_ids), via, deviceId, mustChangePassword: u.must_change_password, company };
 }
 
 /** What an administrator of a company past its grace period may still change: their own sign-in and password. */

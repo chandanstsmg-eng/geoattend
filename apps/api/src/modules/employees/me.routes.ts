@@ -6,7 +6,7 @@ import { DEFAULT_TIMEZONE, orgToday } from '../../lib/dates.js';
 import { pendingMinutes, workJoin } from '../../lib/tenancy.js';
 import { DateTime } from 'luxon';
 import { badRequest, notFound } from '../../lib/errors.js';
-import { mount, route } from '../../lib/http.js';
+import { ALL_ADMINS, mount, route } from '../../lib/http.js';
 import { currentInstance, nextInstance, todayIn } from '../../lib/shift-window.js';
 import { getSettings, photoDeletionAllowed, hasAcknowledgedNotice } from '../settings/settings.service.js';
 import { employeeAssignment, sessionStatus } from '../tracking/tracking.service.js';
@@ -187,6 +187,7 @@ mount(meRouter, '/api/v1/me', 'me', [
     path: '/privacy-notice',
     summary: 'Tracking and photo notice with retention periods',
     access: 'authenticated',
+    allow: ALL_ADMINS,
     handler: async ({ user }) => {
       const s = await getSettings(user.orgId);
       return {

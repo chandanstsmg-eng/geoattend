@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { asSystem, one, q, tx } from '../../db/pool.js';
 import { config, sampleData } from '../../config.js';
 import { HttpError, badRequest, notFound, unauthorized } from '../../lib/errors.js';
-import { idParams, mount, route } from '../../lib/http.js';
+import { ALL_ADMINS, idParams, mount, route } from '../../lib/http.js';
 import { DUMMY_HASH, hashPassword, needsRehash, passwordPolicyError, verifyPassword } from '../../lib/password.js';
 import { audit } from '../../lib/audit.js';
 import { checkDeviceAtLogin } from '../devices/devices.routes.js';
@@ -20,6 +20,7 @@ import { consumeAccountToken, findAccountToken, issueAccountToken, resetText, se
   rotateRefreshToken,
   setWebCookies,
   signAccessToken,
+  type AuthUser,
 } from '../../lib/auth.js';
 
 const tooMany = { error: { code: 'RATE_LIMITED', message: 'Too many sign-in attempts. Try again in a few minutes.' } };
@@ -80,6 +81,36 @@ const LOCK_MINUTES = 15;
 
 function publicUser(u: any) {
   return { id: u.id, email: u.email, fullName: u.full_name, role: u.role, isDemo: u.is_demo, mustChangePassword: u.must_change_password };
+}
+
+/**
+ * What the dashboard may offer an administrator, for building its menus. The API enforces the same rules on
+ * every route (lib/http.ts `allow`, docs/ROLES.md); this only saves the dashboard from offering what would be refused.
+ */
+async function adminPermissions(user: AuthUser) {
+  const a = user.access!;
+  const owner = a === 'OWNER';
+  const pay = owner || a === 'ACCOUNTANT';
+  const siteRole = a === 'SUPERVISOR' || a === 'MANAGER';
+  return {
+    publishAnnouncements: owner || (siteRole && (await getSettings(user.orgId)).workforce.supervisorAnnouncements),
+    /** Attendance, live map, approvals, leave, roster, devices, tasks: owners, supervisors and managers. */
+    attendance: owner || siteRole,
+    /** Payroll pages, pay setup, adjustments, payslips, register, salary sheet, payroll settings. */
+    viewPayroll: pay,
+    editPayroll: pay,
+    /** Approving and reopening a month stay with the owner. */
+    approvePayroll: owner,
+    markPayrollPaid: pay,
+    /** Employees' statutory numbers and bank details (and the audited reveal of a full account number). */
+    viewPayIdentity: pay,
+    editPayIdentity: pay,
+    revealBankAccount: pay,
+    /** Accountants see employees read-only. */
+    employeesReadOnly: a === 'ACCOUNTANT',
+    /** Administrators, company settings, workplaces, imports: owners only. */
+    manageCompany: owner,
+  };
 }
 
 export const authRouter = Router();
@@ -184,6 +215,7 @@ mount(authRouter, '/api/v1/auth', 'auth', [
     path: '/me',
     summary: 'Current user',
     access: 'authenticated',
+    allow: ALL_ADMINS,
     handler: async ({ user }) => {
       const u = await one('SELECT * FROM users WHERE id = $1', [user.id]);
       const org = await one('SELECT id, name FROM organizations WHERE id = $1', [user.orgId]);
@@ -191,7 +223,7 @@ mount(authRouter, '/api/v1/auth', 'auth', [
       const hasDemo = config.demoMode && !!(await one(`SELECT 1 FROM users WHERE org_id = $1 AND is_demo AND role = 'EMPLOYEE' LIMIT 1`, [user.orgId]));
       const access = user.access ? { role: user.access, sites: user.sites, awayUntil: (await one('SELECT away_until FROM administrator_profiles WHERE user_id = $1', [user.id]))?.away_until ?? null } : null;
       // What the dashboard may offer this administrator (the API enforces the same rules).
-      const permissions = user.access ? { publishAnnouncements: user.access === 'OWNER' || (await getSettings(user.orgId)).workforce.supervisorAnnouncements } : null;
+      const permissions = user.access ? await adminPermissions(user) : null;
       const c = user.company!;
       const edition = await asSystem(() => one('SELECT code, name FROM editions WHERE code = $1', [c.editionCode]));
       // Owners see the plan's limits against what is in use; everyone sees which modules are on (to hide what is not).
@@ -201,7 +233,7 @@ mount(authRouter, '/api/v1/auth', 'auth', [
         ...(user.access === 'OWNER' ? { limits: { employees: c.employeeLimit, supervisors: c.supervisorLimit }, usage: await companyUsage(user.orgId) } : {}),
       };
       const features = { ...c.features, payroll: config.payrollEnabled && c.features.payroll };
-      return { user: publicUser(u), organization: org, access, permissions, demoMode: hasDemo && user.access !== 'SUPERVISOR', sampleData, features, plan };
+      return { user: publicUser(u), organization: org, access, permissions, demoMode: hasDemo && user.access === 'OWNER', sampleData, features, plan };
     },
   }),
   route({
@@ -257,6 +289,7 @@ mount(authRouter, '/api/v1/auth', 'auth', [
     path: '/change-password',
     summary: 'Change own password (revokes other sessions)',
     access: 'authenticated',
+    allow: ALL_ADMINS,
     pre: [passwordLimiter],
     body: z.object({ currentPassword: z.string().min(1).max(200), newPassword: z.string().max(200) }),
     handler: async ({ body, user, req, res }) => {
@@ -352,6 +385,7 @@ mount(authRouter, '/api/v1/auth', 'auth', [
     path: '/sessions',
     summary: 'Your active sign-ins: browsers and phones',
     access: 'authenticated',
+    allow: ALL_ADMINS,
     handler: async ({ user, req }) => {
       const current = await currentFamily(user, req);
       const rows = await q(
@@ -368,6 +402,7 @@ mount(authRouter, '/api/v1/auth', 'auth', [
     path: '/sessions/:id/revoke',
     summary: 'Sign out one of your sign-ins (that browser or phone must sign in again)',
     access: 'authenticated',
+    allow: ALL_ADMINS,
     params: idParams,
     handler: async ({ user, params, req }) => {
       const ended = await q(`UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND family_id = $2 AND revoked_at IS NULL RETURNING client, device_id`, [user.id, params.id]);
@@ -382,6 +417,7 @@ mount(authRouter, '/api/v1/auth', 'auth', [
     path: '/sessions/revoke-others',
     summary: 'Sign out everywhere except here',
     access: 'authenticated',
+    allow: ALL_ADMINS,
     handler: async ({ user, req }) => {
       const keep = await currentFamily(user, req);
       const ended = await q(`UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL AND NOT (family_id = ANY($2::uuid[])) RETURNING family_id`, [user.id, keep]);

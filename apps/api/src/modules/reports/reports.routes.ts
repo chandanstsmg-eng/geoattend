@@ -4,7 +4,7 @@ import { DateTime } from 'luxon';
 import { asSupervisor, one, q, qPrepared } from '../../db/pool.js';
 import { DAY_LOOKUPS_AT_ONCE, mapLimit } from '../../lib/concurrency.js';
 import { dayEndSql, dayStartSql, orgTimezoneSql, orgToday } from '../../lib/dates.js';
-import { isoDate, mount, route } from '../../lib/http.js';
+import { isoDate, mount, PAY_ADMINS, route } from '../../lib/http.js';
 import { dateChunks, streamCsv, toCsv } from '../../lib/csv.js';
 import { audit } from '../../lib/audit.js';
 import { getSettings } from '../settings/settings.service.js';
@@ -248,12 +248,23 @@ export async function monthlySummary(orgId: string, month: string, workplaceId: 
   return { month, ...(await periodSummary(orgId, first.toISODate()!, first.endOf('month').toISODate()!, workplaceId, includeSimulated, scope)) };
 }
 
-/** Narrows a summary to one supervisor's workplaces, one employee and/or in-house or contract staff, as the other reports do. */
-export type SummaryScope = EmploymentFilter & { supervisorId?: string | null; employeeId?: string | null };
+/**
+ * Narrows a summary to one supervisor's workplaces, one employee and/or in-house or contract staff, as the other reports do.
+ * `sites`: the caller's own workplaces (a supervisor's or manager's `user.sites`; null = company-wide). It only narrows:
+ * with a supervisor filter as well, the workplaces both have.
+ */
+export type SummaryScope = EmploymentFilter & { supervisorId?: string | null; employeeId?: string | null; sites?: string[] | null };
+
+/** The workplaces a summary covers: the supervisor filter's sites and/or the caller's own (null = all). */
+export async function scopeSites(scope: { supervisorId?: string | null; sites?: string[] | null }): Promise<string[] | null> {
+  const sup: string[] | null = scope.supervisorId ? (await one(`SELECT ${SUPERVISOR_SITES('$1')} AS s`, [scope.supervisorId])).s : null;
+  if (!scope.sites) return sup;
+  return sup ? sup.filter((s) => scope.sites!.includes(s)) : scope.sites;
+}
 
 /** The same summary for any run of days. */
 export async function periodSummary(orgId: string, from: string, until: string, workplaceId: string | null, includeSimulated: boolean, scope: SummaryScope = {}) {
-  const sites: string[] | null = scope.supervisorId ? (await one(`SELECT ${SUPERVISOR_SITES('$1')} AS s`, [scope.supervisorId])).s : null;
+  const sites = await scopeSites(scope);
   const first = DateTime.fromISO(from);
   const today = DateTime.fromISO(await defaultDate(orgId, workplaceId));
   const last = DateTime.min(DateTime.fromISO(until), today);
@@ -574,6 +585,7 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
     access: 'admin',
     afterAuth: [exportLimiter],
     ownerOnly: true,
+    allow: PAY_ADMINS, // the month's attendance totals pay is worked out from
     query: z.object({ month: z.string().regex(/^\d{4}-\d{2}$/, 'Expected YYYY-MM'), workplaceId: z.guid().optional(), supervisorId: z.guid().optional(), employeeId: z.guid().optional(), ...employmentQuery, includeSimulated: z.enum(['true', 'false']).default('true'), limit: z.coerce.number().int().min(1).max(500).optional(), offset: z.coerce.number().int().min(0).default(0) }),
     handler: async ({ query, user }) => {
       const s = await monthlySummary(user.orgId, query.month, query.workplaceId ?? null, query.includeSimulated === 'true', query);
@@ -587,6 +599,7 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
     access: 'admin',
     afterAuth: [exportLimiter],
     ownerOnly: true,
+    allow: PAY_ADMINS, // the month's attendance totals pay is worked out from
     raw: true,
     query: z.object({ month: z.string().regex(/^\d{4}-\d{2}$/, 'Expected YYYY-MM'), workplaceId: z.guid().optional(), supervisorId: z.guid().optional(), employeeId: z.guid().optional(), ...employmentQuery, includeSimulated: z.enum(['true', 'false']).default('false'), format: exportFormat }),
     handler: async ({ query, res, user, req }) => {
@@ -731,9 +744,10 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
       const lastReal = query.to < today ? query.to : today;
       const earliest = DateTime.fromISO(lastReal).minus({ days: SPLIT_MAX_DAYS - 1 }).toISODate()!;
       const from = query.from < earliest ? earliest : query.from;
-      // A supervisor sees their own workplaces and team, whatever supervisor they name; an owner may look as one supervisor sees it.
-      const supervisorId = user.access === 'OWNER' ? (query.supervisorId ?? null) : user.id;
-      const split = await workforceSplit(user.orgId, from, query.to, query.workplaceId ?? null, query.includeSimulated === 'true', { supervisorId, employmentType: query.employmentType, agency: query.agency });
+      // A supervisor sees their own workplaces and team, whatever supervisor they name; an owner may look as one supervisor sees it;
+      // a manager sees everyone at their own workplaces, optionally as one supervisor sees it (within the manager's sites).
+      const supervisorId = user.access === 'SUPERVISOR' ? user.id : (query.supervisorId ?? null);
+      const split = await workforceSplit(user.orgId, from, query.to, query.workplaceId ?? null, query.includeSimulated === 'true', { supervisorId, sites: user.sites, employmentType: query.employmentType, agency: query.agency });
       return { ...split, requestedFrom: query.from, limited: from !== query.from };
     },
   }),

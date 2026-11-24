@@ -7,7 +7,7 @@ import type { NextFunction, Request, Response, Router } from 'express';
 import { z } from 'zod';
 import { asSystem, withOrg } from '../db/pool.js';
 import { HttpError } from './errors.js';
-import { requireAuth, type AuthUser } from './auth.js';
+import { requireAuth, type AdminAccess, type AuthUser } from './auth.js';
 import { requirePlatform, type PlatformAdmin } from './platform-auth.js';
 import { FEATURE_BY_BASE } from './company.js';
 import { assertInOrg, type Scope } from './tenancy.js';
@@ -31,8 +31,15 @@ export interface RouteDef<B extends z.ZodType = z.ZodType, Q extends z.ZodType =
   afterAuth?: Array<(req: Request, res: Response, next: NextFunction) => void>;
   /** Admin routes with `:id`: what the id refers to. Ids from another company (or a supervisor's other sites) are refused (404). */
   scope?: Scope;
-  /** Company owners only — supervisors get 403 (settings, payroll, audit log, setup changes, exports). */
+  /** No supervisors or managers: they get 403 OWNER_ONLY (settings, payroll, audit log, setup changes, exports). */
   ownerOnly?: boolean;
+  /**
+   * The administrator roles that may call this route (signed-in `admin` and `authenticated` routes). Without it:
+   * owners only when `ownerOnly`, otherwise owners, supervisors and managers. ACCOUNTANTS ARE REFUSED BY DEFAULT
+   * (403 ACCESS_DENIED): a route serves an accountant only when its list names ACCOUNTANT (docs/ROLES.md).
+   * Employees are not affected (`access` decides for them).
+   */
+  allow?: readonly AdminAccess[];
   handler: (ctx: {
     req: Request;
     res: Response;
@@ -65,10 +72,28 @@ function parse<T extends z.ZodType>(schema: T | undefined, value: unknown, where
   return result.data;
 }
 
+/** The administrator roles a route serves (see RouteDef.allow). */
+export function allowedRoles(def: Pick<RouteDef, 'allow' | 'ownerOnly'>): readonly AdminAccess[] {
+  return def.allow ?? (def.ownerOnly ? ['OWNER'] : ['OWNER', 'SUPERVISOR', 'MANAGER']);
+}
+/** Every administrator role, accountants included: a person's own account, sessions and similar. */
+export const ALL_ADMINS: readonly AdminAccess[] = ['OWNER', 'SUPERVISOR', 'MANAGER', 'ACCOUNTANT'];
+/** Pay matters: owners and accountants. */
+export const PAY_ADMINS: readonly AdminAccess[] = ['OWNER', 'ACCOUNTANT'];
+
+function assertRoleAllowed(def: RouteDef<any, any, any>, user: AuthUser) {
+  if (!user.access) return; // employees: decided by `access`
+  if (allowedRoles(def).includes(user.access)) return;
+  if (user.access === 'ACCOUNTANT') throw new HttpError(403, 'ACCESS_DENIED', 'Your accountant access does not include this.');
+  if (def.ownerOnly || !allowedRoles(def).some((r) => r === 'SUPERVISOR' || r === 'MANAGER')) throw new HttpError(403, 'OWNER_ONLY', 'Only the company owner can do this.');
+  throw new HttpError(403, 'ACCESS_DENIED', 'Your access does not include this.');
+}
+
 export function mount(router: Router, basePath: string, tag: string, defs: RouteDef<any, any, any>[]) {
   // An optional module (announcements, tasks, overtime, payroll): its administrator routes need it in the company's plan.
   const feature = FEATURE_BY_BASE[basePath];
   for (const def of defs) {
+    if (def.ownerOnly && def.allow?.some((r) => r === 'SUPERVISOR' || r === 'MANAGER')) throw new Error(`${def.method} ${basePath}${def.path}: ownerOnly routes cannot allow supervisors or managers`);
     registry.push({ tag, fullPath: basePath + def.path, def });
     const guards =
       def.access === 'public' ? [] : def.access === 'platform' ? [requirePlatform()] : [requireAuth(def.access === 'authenticated' ? undefined : def.access === 'admin' ? 'ADMIN' : 'EMPLOYEE')];
@@ -79,7 +104,7 @@ export function mount(router: Router, basePath: string, tag: string, defs: Route
         if (feature && def.access === 'admin' && user?.company && !user.company.features[feature]) {
           throw new HttpError(403, 'FEATURE_NOT_IN_PLAN', 'This module is not part of your GeoAttend plan.', { feature });
         }
-        if (def.ownerOnly && user?.access !== 'OWNER') throw new HttpError(403, 'OWNER_ONLY', 'Only the company owner can do this.');
+        if (user && def.access !== 'public' && def.access !== 'platform') assertRoleAllowed(def, user);
         const params = parse(def.params, req.params, 'path parameters');
         // Before body validation, so another company's ids always answer 404 and nothing else.
         if (def.scope) await assertInOrg(def.scope, (params as { id: string }).id, user!.orgId, user!.sites);
@@ -92,7 +117,7 @@ export function mount(router: Router, basePath: string, tag: string, defs: Route
       };
       try {
         // A signed-in user's request reaches only their company's rows, enforced by the database; a supervisor's
-        // also only their own team's employees (lib/tenancy.ts teamFilter). Public routes (sign-in, sign-up,
+        // also only their own team's employees (lib/tenancy.ts teamFilter). Managers have no team rule (their sites only). Public routes (sign-in, sign-up,
         // refresh) work before anyone is known. Platform routes span companies by design (lib/platform-auth.ts).
         await (user && def.access !== 'platform' ? withOrg(user.orgId, run, user.access === 'SUPERVISOR' ? user.id : null) : asSystem(run));
       } catch (err) {
