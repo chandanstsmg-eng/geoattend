@@ -8,6 +8,8 @@ import { get, post } from '@/lib/api';
 import { ago, fmtDate, fmtTime, metres, fmtDateTime } from '@/lib/format';
 import { LinkButton, Badge, Button, Card, EmptyState, Field, InlineError, Modal, PageHeader, QueryState, Textarea } from '@/components/ui';
 import { EmployeeDrawer } from '@/components/employee-drawer';
+import { PayrollInbox, usePayrollApprovals } from '@/components/payroll-approvals';
+import { useMe } from '@/lib/me';
 
 type Reject = { title: string; description: string; label?: string; run: (note: string) => Promise<unknown> };
 
@@ -33,6 +35,9 @@ export default function ApprovalsPage() {
   const qc = useQueryClient();
   const inbox = useQuery({ queryKey: ['approvals'], queryFn: () => get('/approvals'), refetchInterval: 60_000 });
   const [employee, setEmployee] = useState<string | null>(null);
+  const { isOwner } = useMe();
+  const payroll = usePayrollApprovals('PENDING');
+  const payrollWaiting = isOwner ? payroll.items.length : 0;
   const [rejecting, setRejecting] = useState<Reject | null>(null);
   const done = () => {
     qc.invalidateQueries({ queryKey: ['approvals'] });
@@ -49,7 +54,8 @@ export default function ApprovalsPage() {
     <>
       <PageHeader title="Approvals" description="Everything waiting for you in one place. Approve with one tap; rejections need a short reason that the employee sees." />
       <InlineError error={act.error} />
-      <QueryState query={inbox} isEmpty={(d: any) => d.counts.total === 0} empty={<EmptyState title="All caught up" icon={<Check className="h-6 w-6" />}>Nothing is waiting for a decision.</EmptyState>}>
+      <div className="mb-6 empty:hidden"><PayrollInbox /></div>
+      <QueryState query={inbox} isEmpty={(d: any) => d.counts.total === 0} empty={<EmptyState title={payrollWaiting ? 'No attendance decisions waiting' : 'All caught up'} icon={<Check className="h-6 w-6" />}>{payrollWaiting ? 'Only the payroll above is waiting for you.' : 'Nothing is waiting for a decision.'}</EmptyState>}>
         {(d: any) => (
           <div className="space-y-6">
             {d.devices.length > 0 && (

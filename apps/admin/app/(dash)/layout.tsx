@@ -322,7 +322,10 @@ function Shell({ children, me }: { children: ReactNode; me: Me }) {
     if (currentGroup && prefs.closed.includes(currentGroup)) update({ ...prefs, closed: prefs.closed.filter((t) => t !== currentGroup) });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path]);
-  const waiting = useQuery({ queryKey: ['approvals', 'count'], queryFn: () => get<{ total: number }>('/approvals/count'), refetchInterval: 60_000, enabled: ops }).data?.total ?? 0;
+  const attendanceWaiting = useQuery({ queryKey: ['approvals', 'count'], queryFn: () => get<{ total: number }>('/approvals/count'), refetchInterval: 60_000, enabled: ops }).data?.total ?? 0;
+  // Payroll months sent to the owner for approval are in Approvals too (owners only).
+  const payrollWaiting = usePayrollApprovals('PENDING').pendingCount;
+  const waiting = attendanceWaiting + (isOwner ? payrollWaiting : 0);
   // The rail only applies on wide screens; the phone drawer always shows labels.
   const rail = prefs.rail && !open;
 
@@ -545,6 +548,7 @@ function SampleBanner() {
 
 import { ChangePassword } from '@/components/change-password';
 import { SessionsDialog } from '@/components/sessions-dialog';
+import { usePayrollApprovals } from '@/components/payroll-approvals';
 import { SubscriptionBanner } from '@/components/subscription-banner';
 
 export default function DashLayout({ children }: { children: ReactNode }) {

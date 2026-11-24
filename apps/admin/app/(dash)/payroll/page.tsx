@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileText, Lock, Plus, Settings2, Trash2, Wallet } from 'lucide-react';
 import { del, get, post, put } from '@/lib/api';
@@ -37,6 +37,11 @@ function Payroll() {
   const { me, isOwner } = useMe();
   const perms = payPermissions(me?.permissions, isOwner);
   const [month, setMonth] = useState(todayISO().slice(0, 7));
+  // Opened from Approvals, the Overview or the accountant dashboard on a given month (?month=YYYY-MM).
+  useEffect(() => {
+    const m = new URLSearchParams(window.location.search).get('month');
+    if (m && /^\d{4}-(0[1-9]|1[0-2])$/.test(m)) setMonth(m);
+  }, []);
   const [payFor, setPayFor] = useState<any | null>(null);
   const [adjustFor, setAdjustFor] = useState<any | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
