@@ -20,8 +20,10 @@ export function zip(entries: ZipEntry[]): Buffer {
   const used = new Set<string>();
   for (const e of entries) {
     // Unique, plain names (no folders): a second "x.pdf" becomes "x (2).pdf".
-    let name = e.name.replace(/[\\/:*?"<>|]+/g, '_');
-    for (let i = 2; used.has(name.toLowerCase()); i++) name = e.name.replace(/(\.[^.]*)?$/, ` (${i})$1`);
+    const clean = e.name.replace(/[\\/:*?"<>|]+/g, '_');
+    let name = clean;
+    // From the cleaned name: a duplicate rebuilt from the raw one would bring back its slashes (a folder in the archive).
+    for (let i = 2; used.has(name.toLowerCase()); i++) name = clean.replace(/(\.[^.]*)?$/, ` (${i})$1`);
     used.add(name.toLowerCase());
     const nameBuf = Buffer.from(name, 'utf8');
     const deflated = deflateRawSync(e.data);

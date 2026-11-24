@@ -34,12 +34,33 @@ worker ──► SUPERVISOR ──► MANAGER ──► ACCOUNTANT ──► app
 - At each step: approve, optionally **lowering** the amount or the number of instalments and adding a comment; or reject
   with a reason (required), which ends the request.
 - A request raised by an administrator for a worker (`POST /loans`) starts above the raiser: a supervisor's goes to the
-  manager's step, a manager's or owner's to the accountant's, an accountant's stays at the accountant's step.
+  manager's step, a manager's or owner's to the accountant's, an accountant's to the **owner's** step (the accountant's
+  step is recorded as `SKIPPED`, "Raised by the accountant"), which is then final.
+- **Separation of duties.** Whoever raised a request never approves it, at any step, even after their role changes
+  (403 `SELF_APPROVAL`), and nobody approves two steps of one request (403 `SELF_APPROVAL`). They are not asked to
+  (`LOAN_REQUESTED` skips the raiser; `atMyStep` and `canAct` leave the request out). Owners, the top authority, are
+  exempt: an owner may approve a request they raised; the step says "Approved by the owner who raised this request" and
+  the audit entry has `ownRequest: true`.
 - The worker may withdraw a request while it is pending; an accountant or owner may cancel a pending request.
 
 **Who sees what.** Supervisors: their own team at their sites; managers: their sites; accountants: the company. Within that
 scope every request is visible at every stage; each acts only at their own step (owners at any). Owners see everything. The employee sees only their own
 (`GET /me/loans`).
+
+**Pay privacy.** Supervisors and managers have no pay access, and what payroll collected for a loan would show a worker's
+take-home pay (a partly collected instalment is all of it). For them `GET /loans` and `GET /loans/:id` return the status,
+the amounts asked and approved, the number of instalments, the EMI and the timeline, with `payHidden: true` and without
+`schedule`, `repayments`, `outstanding`, `repaid`, `nextInstalment` and `writtenOff`; repayment and close steps carry
+no amount. Owners, accountants and the employee (their own) get everything. Notifications carry only the terms.
+
+**The employee's view follows their payslips.** `/me/loans` shows only processed months (payslips published,
+`POST /payroll/:month/process`), as `/me/earnings` and `/me/payslips`: an approved month that is not yet processed has
+collected nothing as far as the employee can see. Its repayments are left out (the instalment shows as upcoming, `DUE`),
+a loan it paid off is still `ACTIVE` without its `CLOSED` step, and outstanding and next instalment are worked out
+without it. Administrators see the approved month at once.
+
+Every `/me/loans` route needs payroll switched on and in the company's plan, as `/me/payslips` and
+`/me/reports` (404 otherwise); administrators' `/loans` routes answer `FEATURE_NOT_IN_PLAN`.
 
 **Notifications.** `LOAN_REQUESTED` to each person who can act at the new step (addressed to them alone:
 `notifications.recipient_id`, so nobody else's bell shows it; accountants receive these although they receive no
@@ -86,8 +107,19 @@ outstanding) and writes off anything left (`written_off`). **Cancel** is possibl
 
 **Only approving a payroll month consumes instalments**: approval posts one `loan_repayments` row per loan line of the
 frozen payslips (a fully deferred one too) and closes loans it paid off. **Reopening** the month voids those rows (kept,
-not deleted) and makes a loan it had closed ACTIVE again, so the loan stands exactly as before. Live (unapproved) months
-show what would be collected. A loan's balance, instalment number and schedule are always computed from its terms and
+not deleted) and makes a loan it had closed ACTIVE again; so does any loan payroll had closed that owes something again
+once those rows are voided. The loan then stands as before the approval, which holds only if nothing collected it
+since, so reopening is **refused** (409) when a loan the month collected:
+
+- was also collected, or closed, by a **later** approved month: `LATER_MONTH_COLLECTED`, with the later months and the
+  loans (`details.months`, `details.loans`). Reopen those months first, latest first, then this one. (Voiding only this
+  month would leave the later month's instalment in place and the loan possibly CLOSED, so this month would compute
+  again with no instalment and the amount would never be collected.)
+- was **closed by hand** since (early close, or a lump-sum repayment that paid it off): `LOAN_CLOSED_SINCE`, naming
+  the loans (`details.loans`). Reopening payroll cannot undo a close by hand, so the month stays approved; make the
+  correction in an open month (an adjustment) instead. A lump sum that leaves something owing does not block reopening.
+
+Live (unapproved) months show what would be collected. A loan's balance, instalment number and schedule are always computed from its terms and
 its live repayments, never stored.
 
 On payslips (`lines.loans`, only when there is one): `{ loanId, type, label: "Loan EMI 3/12" | "Salary advance 1/1",
@@ -100,6 +132,7 @@ the payslip PDF lists the instalments under Deductions after the statutory lines
 - Deferral and skipped months do not charge penal interest; a skipped month charges no interest at all.
 - Approvers who are away (`away_until`) still count as present for the chain (requests wait for them; owners can act).
 - Months approved out of order still collect the right amounts, but instalment numbers follow the order of approval.
-- Reopening a month whose loans were collected again in a later approved month is allowed; the later month keeps its
-  repayment and its frozen payslip (as carried-forward amounts are not, this is not blocked).
+- Reopening a month whose loans were collected again in a later approved month is refused (`LATER_MONTH_COLLECTED`, see
+  Payroll above): reopen the later months first, latest first. A month approved out of order (an earlier month approved
+  after a later one) does not block reopening the later month.
 - An employee may have several requests and loans at once; there is no limit against salary.

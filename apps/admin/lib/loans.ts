@@ -29,12 +29,17 @@ export interface Loan {
   rejection: { reason: string; stage: LoanStage | null; by: Person; at: string } | null;
   closedAt: string | null;
   closeReason: string | null;
-  writtenOff: number;
   cancelledAt: string | null;
   cancelReason: string | null;
-  outstanding: number;
-  repaid: { principal: number; interest: number; total: number };
-  nextInstalment: { month: string; instalmentNo: number; instalments: number; amount: number } | null;
+  /**
+   * What payroll collected: absent for supervisors and managers (`payHidden`), who have no pay access (a partly
+   * collected instalment would show the worker's net pay). Owners and accountants always get them.
+   */
+  writtenOff?: number;
+  outstanding?: number;
+  repaid?: { principal: number; interest: number; total: number };
+  nextInstalment?: { month: string; instalmentNo: number; instalments: number; amount: number } | null;
+  payHidden?: true;
   canAct: boolean;
   createdAt: string;
   updatedAt: string;
@@ -69,8 +74,9 @@ export interface ScheduleRow {
 
 export interface LoanDetail extends Loan {
   steps: LoanStep[];
-  schedule: ScheduleRow[];
-  repayments: Array<{ id: string; source: 'PAYROLL' | 'MANUAL'; month: string | null; paidOn: string | null; instalmentNo: number | null; due: number; amount: number; principal: number; interest: number; deferred: number; note: string | null; at: string }>;
+  /** Absent with `payHidden`, as the collection figures above. */
+  schedule?: ScheduleRow[];
+  repayments?: Array<{ id: string; source: 'PAYROLL' | 'MANUAL'; month: string | null; paidOn: string | null; instalmentNo: number | null; due: number; amount: number; principal: number; interest: number; deferred: number; note: string | null; at: string }>;
   skippedMonths: Array<{ month: string; reason: string; by: Person; at: string }>;
 }
 
@@ -153,6 +159,8 @@ export function timeline(d: Pick<LoanDetail, 'status' | 'stage' | 'steps'>): Tim
       case 'REQUESTED':
         return { ...base, title: s.actor?.role === 'EMPLOYEE' || !s.actor ? 'Requested' : 'Requested on the employee’s behalf', tone: 'done' };
       case 'SKIPPED':
+        // Skipped because nobody is there, or because the raiser holds that level (nobody approves their own request).
+        if (s.comment?.startsWith('Raised by')) return { ...base, title: `${level ?? 'Level'} — skipped, raised by them`, tone: 'skipped', who: null };
         return { ...base, title: `${level ?? 'Level'} — skipped, no ${(level ?? 'approver').toLowerCase()}`, tone: 'skipped', who: null };
       case 'APPROVED':
         return { ...base, title: `${level ?? 'Approver'} — approved`, tone: 'done' };
@@ -250,7 +258,7 @@ export function scheduleTotals(rows: ScheduleRow[]) {
 export const skippableMonths = (rows: ScheduleRow[], today: string) => rows.filter((r) => r.status === 'DUE' && r.month >= today.slice(0, 7)).map((r) => r.month);
 
 /** Before the first deduction an approved loan may still be cancelled (the API also checks no repayment exists). */
-export const canCancel = (l: Pick<LoanDetail, 'status' | 'repayments'>) => l.status === 'PENDING' || (l.status === 'ACTIVE' && l.repayments.length === 0);
+export const canCancel = (l: Pick<LoanDetail, 'status' | 'repayments'>) => l.status === 'PENDING' || (l.status === 'ACTIVE' && (l.repayments?.length ?? 0) === 0);
 
 /** Sum of outstanding principal over active loans (the accountant's and the employee drawer's total). */
 export const totalOutstanding = (loans: Array<Pick<Loan, 'status' | 'outstanding'>>) => round2(loans.filter((l) => l.status === 'ACTIVE').reduce((n, l) => n + (l.outstanding ?? 0), 0));

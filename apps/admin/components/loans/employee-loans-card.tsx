@@ -23,9 +23,11 @@ export function EmployeeLoansCard({ employeeId }: { employeeId: string }) {
         <p className="px-4 py-3 text-sm text-gray-500">No advances or loans.</p>
       ) : (
         <>
-          <p className="px-4 pt-3 text-sm text-gray-700">
-            Outstanding <strong className="tabular">{rupees(outstanding)}</strong>
-          </p>
+          {!items.some((l) => l.payHidden) && (
+            <p className="px-4 pt-3 text-sm text-gray-700">
+              Outstanding <strong className="tabular">{rupees(outstanding)}</strong>
+            </p>
+          )}
           <ul className="mt-2 divide-y divide-gray-100 border-t border-gray-100">
             {items.map((l) => (
               <li key={l.id}>
@@ -34,7 +36,7 @@ export function EmployeeLoansCard({ employeeId }: { employeeId: string }) {
                     <span className="block font-medium text-gray-900">{TYPE_LABEL[l.type]} {rupees(l.amount)}</span>
                     <span className="block text-xs text-gray-500">
                       {fmtDate(l.createdAt)}
-                      {l.status === 'ACTIVE' ? ` · ${rupees(l.outstanding)} outstanding` : ''}
+                      {l.status === 'ACTIVE' && l.outstanding !== undefined ? ` · ${rupees(l.outstanding)} outstanding` : ''}
                       {l.nextInstalment ? ` · next ${rupees(l.nextInstalment.amount)} (${l.nextInstalment.instalmentNo}/${l.nextInstalment.instalments})` : ''}
                     </span>
                   </span>

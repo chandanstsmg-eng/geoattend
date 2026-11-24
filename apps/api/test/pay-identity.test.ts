@@ -214,3 +214,40 @@ describe('company isolation of the new table', () => {
     expect(bList.items.map((r: any) => r.employeeId)).toEqual([bEmp.id]);
   });
 });
+
+describe('owners are told when someone else changes where pay goes', () => {
+  const notes = (employeeId: string) => q(`SELECT recipient_id, severity, body, data FROM notifications WHERE type = 'PAY_BANK_CHANGED' AND data->>'employeeId' = $1 ORDER BY created_at`, [employeeId]);
+  it("an accountant's change of account, IFSC or payment mode notifies every owner, masked; an owner's own change and other fields do not", async () => {
+    const e = await createEmployee({ workplaceId: base.workplaceId });
+    await send(owner, 'put', url(e.id), { bankAccountNumber: '111122223333', bankIfsc: 'HDFC0001234' }).expect(200);
+    expect(await notes(e.id)).toEqual([]); // the owner's own change
+    await send(accountant, 'put', url(e.id), { pan: 'ABCDE1234F', bankName: 'HDFC Bank' }).expect(200);
+    expect(await notes(e.id)).toEqual([]); // not where pay goes
+    await send(accountant, 'put', url(e.id), { bankAccountNumber: '999988887777', bankIfsc: 'ICIC0004321' }).expect(200);
+    const [n, ...rest] = await notes(e.id);
+    expect(rest).toEqual([]);
+    expect(n).toMatchObject({ recipient_id: base.adminId, severity: 'WARNING', data: { employeeId: e.id, before: { bankAccountLast4: '3333', bankIfsc: 'HDFC0001234', paymentMode: 'BANK' }, after: { bankAccountLast4: '7777', bankIfsc: 'ICIC0004321', paymentMode: 'BANK' } } });
+    expect(n.body).toContain('account XXXXXX3333 → XXXXXX7777');
+    expect(n.body).toContain('IFSC HDFC0001234 → ICIC0004321');
+    expect(JSON.stringify(n)).not.toMatch(/111122223333|999988887777/);
+    // Addressed to the owner: in their inbox, not the accountant's.
+    expect((await owner.agent.get('/api/v1/notifications?type=PAY_BANK_CHANGED').expect(200)).body.items.some((x: any) => x.data.employeeId === e.id)).toBe(true);
+    expect((await accountant.agent.get('/api/v1/notifications?type=PAY_BANK_CHANGED').expect(200)).body.items).toEqual([]);
+    await send(accountant, 'put', url(e.id), { paymentMode: 'CASH' }).expect(200);
+    expect((await notes(e.id)).at(-1).body).toContain('payment mode BANK → CASH');
+  });
+});
+
+describe('revealing an account number that does not decrypt', () => {
+  it('is refused (DECRYPT_FAILED) and the attempt is audited', async () => {
+    const e = await createEmployee({ workplaceId: base.workplaceId });
+    await send(owner, 'put', url(e.id), { bankAccountNumber: '123456789012' }).expect(200);
+    // Another row's value copied over: bound to the other employee, so it does not decrypt here.
+    await q(`UPDATE employee_pay_identity SET bank_account_enc = (SELECT bank_account_enc FROM employee_pay_identity WHERE employee_id = $2) WHERE employee_id = $1`, [e.id, emp.id]);
+    const r = await send(accountant, 'post', `${url(e.id)}/reveal`, { reason: 'Bank asked' }).expect(500);
+    expect(r.body.error.code).toBe('DECRYPT_FAILED');
+    expect(JSON.stringify(r.body)).not.toContain('123456789012');
+    const logged = await q(`SELECT after_data, reason FROM audit_logs WHERE action = 'pay_identity.reveal' AND resource_id = $1`, [e.id]);
+    expect(logged).toEqual([expect.objectContaining({ reason: 'Bank asked', after_data: expect.objectContaining({ field: 'bankAccountNumber', found: true, failed: true }) })]);
+  });
+});

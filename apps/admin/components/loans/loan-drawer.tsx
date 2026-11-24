@@ -68,7 +68,8 @@ function LoanDetailView({ id }: { id: string }) {
           </Card>
           {l.status === 'PENDING' && l.canAct && <Decide l={l} />}
           {l.status === 'PENDING' && !l.canAct && l.stage && <Callout tone="neutral">Waiting for the {STAGE_LABEL[l.stage].toLowerCase()}’s decision. You can follow it here.</Callout>}
-          {l.schedule.length > 0 && (
+          {/* Absent for supervisors and managers (payHidden): what payroll collected would show net pay. */}
+          {l.schedule && l.schedule.length > 0 && (
             <Card title="Repayment schedule" description={l.status === 'ACTIVE' ? 'Paid instalments come from approved payroll months; upcoming ones assume full payment.' : undefined}>
               <EmiTable rows={l.schedule} status caption={`Repayment schedule for ${l.employee.fullName}`} />
               {l.skippedMonths.length > 0 && (
@@ -101,9 +102,9 @@ function Summary({ l }: { l: LoanDetail }) {
   if (l.type === 'LOAN' && l.approvedAt) items.push(['Interest', `${l.annualRate}% a year (reducing balance)`]);
   if (l.disbursedOn) items.push(['Paid out on', fmtDate(l.disbursedOn)]);
   if (l.firstDeductionMonth) items.push(['First deduction', monthLabel(l.firstDeductionMonth)]);
-  if (l.status === 'ACTIVE' || l.status === 'CLOSED') {
+  if ((l.status === 'ACTIVE' || l.status === 'CLOSED') && l.outstanding !== undefined) {
     items.push(['Outstanding', <span key="o" className="tabular font-semibold">{rupees(l.outstanding)}</span>]);
-    if (l.repaid.total > 0) items.push(['Repaid', <span key="r" className="tabular">{rupees(l.repaid.total)} ({rupees(l.repaid.principal)} principal + {rupees(l.repaid.interest)} interest)</span>]);
+    if (l.repaid && l.repaid.total > 0) items.push(['Repaid', <span key="r" className="tabular">{rupees(l.repaid.total)} ({rupees(l.repaid.principal)} principal + {rupees(l.repaid.interest)} interest)</span>]);
   }
   if (l.nextInstalment) items.push(['Next deduction', <span key="ni" className="tabular">{rupees(l.nextInstalment.amount)} in {monthLabel(l.nextInstalment.month)} ({l.nextInstalment.instalmentNo}/{l.nextInstalment.instalments})</span>]);
   items.push(['Requested by', `${l.requestedBy.fullName}${l.requestedBy.role === 'EMPLOYEE' ? '' : ` (${l.requestedBy.role.toLowerCase()}, on the employee’s behalf)`} · ${fmtDateTime(l.createdAt)}`]);
@@ -111,7 +112,7 @@ function Summary({ l }: { l: LoanDetail }) {
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <Badge dot tone={STATUS_TONE[l.status]}>{statusText(l)}</Badge>
-        {l.closeReason && <span className="text-xs text-gray-500">{l.closeReason === 'REPAID' ? 'Repaid in full' : l.closeReason}{l.writtenOff > 0 ? ` · ${rupees(l.writtenOff)} written off` : ''}</span>}
+        {l.closeReason && <span className="text-xs text-gray-500">{l.closeReason === 'REPAID' ? 'Repaid in full' : l.closeReason}{(l.writtenOff ?? 0) > 0 ? ` · ${rupees(l.writtenOff)} written off` : ''}</span>}
       </div>
       <KeyValue items={items} />
       <div>
@@ -281,7 +282,9 @@ function ReasonModal({ open, title, description, confirm, busy, error, onClose, 
 type Dialog = null | 'skip' | 'repay' | 'close' | 'cancel';
 
 /** Owner and accountant controls on an approved loan (and cancelling a pending one). */
-function Controls({ l }: { l: LoanDetail }) {
+/** Owners and accountants only (canSeePay), who always get the collection figures. */
+function Controls({ l: detail }: { l: LoanDetail }) {
+  const l = { ...detail, schedule: detail.schedule ?? [], outstanding: detail.outstanding ?? 0 };
   const today = todayISO();
   const [open, setOpen] = useState<Dialog>(null);
   const close = () => setOpen(null);

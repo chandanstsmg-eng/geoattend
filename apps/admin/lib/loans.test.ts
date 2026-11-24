@@ -22,6 +22,11 @@ test('the chain shows skipped levels, the current step and the levels ahead', ()
   assert.deepEqual(early.slice(-2).map((i) => i.tone), ['upcoming', 'upcoming']);
 });
 
+test("an accountant's own request: their level is skipped as raised by them, the owner's step is next", () => {
+  const t = timeline({ status: 'PENDING', stage: 'OWNER', steps: [step({ actor: { id: 'a', fullName: 'Anil', role: 'ACCOUNTANT' } }), step({ action: 'SKIPPED', stage: 'ACCOUNTANT', comment: 'Raised by the accountant: the owner gives the final approval' })] });
+  assert.deepEqual(t.map((i) => i.title), ['Requested on the employee’s behalf', 'Accountant — skipped, raised by them', 'Owner — waiting for a decision']);
+});
+
 test('an owner acting at another level is named as owner; requests by an admin say so', () => {
   const t = timeline({ status: 'REJECTED', stage: null, steps: [step({ actor: { id: 'm', fullName: 'Meena', role: 'MANAGER' } }), step({ action: 'REJECTED', stage: 'ACCOUNTANT', actor: { id: 'o', fullName: 'Asha', role: 'OWNER' }, comment: 'Too soon' })] });
   assert.equal(t[0]!.title, 'Requested on the employee’s behalf');
@@ -75,5 +80,7 @@ test('labels, months, cancel rule and outstanding', () => {
   assert.doesNotMatch(rupees(40000), /\./);
   assert.ok(canCancel({ status: 'ACTIVE', repayments: [] }));
   assert.ok(!canCancel({ status: 'ACTIVE', repayments: [{} as any] }));
+  // Supervisors and managers get no repayments (payHidden); the controls are not theirs anyway.
+  assert.ok(canCancel({ status: 'ACTIVE' }));
   assert.equal(totalOutstanding([{ status: 'ACTIVE', outstanding: 100.1 }, { status: 'CLOSED', outstanding: 0 }, { status: 'ACTIVE', outstanding: 0.2 }]), 100.3);
 });
