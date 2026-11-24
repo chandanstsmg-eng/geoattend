@@ -31,7 +31,8 @@ export default function EmployeesPage() {
   const [selected, setSelected] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [importing, setImporting] = useState(false);
-  const { isOwner } = useMe();
+  // The accountant sees the list read-only, for pay details; shifts and live state are not theirs.
+  const { isOwner, isAccountant } = useMe();
   const term = useDebounced(search);
   const employment = employmentQs(employmentType, agency);
   const list = useQuery({ queryKey: ['employees', term, workplaceId, status, supervisorId, employment], queryFn: () => get<any[]>(`/employees${qs({ search: term, workplaceId, status, supervisorId, ...employment })}`), placeholderData: (p) => p });
@@ -64,7 +65,7 @@ export default function EmployeesPage() {
     <>
       <PageHeader
         title="Employees"
-        description="Accounts, workplaces, supervisors and rosters."
+        description={isAccountant ? 'Read-only list. Open an employee for their pay and statutory details.' : 'Accounts, workplaces, supervisors and rosters.'}
         actions={
           isOwner && <>
             <Button onClick={() => setImporting(true)}>
@@ -76,7 +77,7 @@ export default function EmployeesPage() {
           </>
         }
       />
-      {everyone.error ? null : everyone.isLoading ? (
+      {isAccountant || everyone.error ? null : everyone.isLoading ? (
         <StatStripSkeleton label="Directory figures" count={5} className="mb-4" />
       ) : (
         <StatStrip label="Directory figures" count={5} className="mb-4">
@@ -95,7 +96,7 @@ export default function EmployeesPage() {
             </Button>
           )}
           <SearchInput aria-label="Search employees" placeholder="Name, email or employee ID" value={search} onChange={(e) => setSearch(e.target.value)} className="sm:w-72" />
-          <WorkplaceSelect value={workplaceId} onChange={setWorkplaceId} />
+          {!isAccountant && <WorkplaceSelect value={workplaceId} onChange={setWorkplaceId} />}
           {isOwner && <SupervisorSelect value={supervisorId === 'none' ? '' : supervisorId} onChange={setSupervisorId} />}
           {isOwner && (
             <label className="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" checked={supervisorId === 'none'} onChange={(e) => setSupervisorId(e.target.checked ? 'none' : '')} /> No supervisor</label>
@@ -117,10 +118,10 @@ export default function EmployeesPage() {
                   <SortTh k="name" sort={sort} onSort={setSort}>Employee</SortTh>
                   <SortTh k="code" sort={sort} onSort={setSort}>Employee ID</SortTh>
                   <Th>Type</Th>
-                  <SortTh k="workplace" sort={sort} onSort={setSort}>Workplace &amp; shifts</SortTh>
-                  <Th>Supervisor</Th>
+                  <SortTh k="workplace" sort={sort} onSort={setSort}>{isAccountant ? 'Workplace' : 'Workplace & shifts'}</SortTh>
+                  {isAccountant ? <Th>Department</Th> : <><Th>Supervisor</Th>
                   <Th>Right now</Th>
-                  <SortTh k="signin" sort={sort} onSort={setSort}>Last sign-in</SortTh>
+                  <SortTh k="signin" sort={sort} onSort={setSort}>Last sign-in</SortTh></>}
                 </tr>
               </thead>
               <tbody>
@@ -140,13 +141,19 @@ export default function EmployeesPage() {
                     </Td>
                     <Td>
                       {e.workplace_name ?? <span className="text-gray-500">No workplace</span>}
-                      <div className="text-xs text-gray-500">{(e.shifts ?? []).map((s: any) => s.name).join(', ') || 'No shift assigned'}</div>
+                      {!isAccountant && <div className="text-xs text-gray-500">{(e.shifts ?? []).map((s: any) => s.name).join(', ') || 'No shift assigned'}</div>}
                     </Td>
-                    <Td className="text-body-sm">{e.supervisor_name ?? <span className="text-gray-500">—</span>}</Td>
-                    <Td>
-                      {!e.is_active ? <Badge dot tone="gray">Deactivated</Badge> : e.open_session ? <StateBadge state={e.open_session.state} /> : <span className="text-body-sm text-gray-500">Off shift</span>}
-                    </Td>
-                    <Td className="text-xs text-gray-500">{e.last_login_at ? ago(e.last_login_at) : 'never'}</Td>
+                    {isAccountant ? (
+                      <Td className="text-body-sm">{e.department ?? <span className="text-gray-500">—</span>}{!e.is_active && <div><Badge dot tone="gray">Deactivated</Badge></div>}</Td>
+                    ) : (
+                      <>
+                        <Td className="text-body-sm">{e.supervisor_name ?? <span className="text-gray-500">—</span>}</Td>
+                        <Td>
+                          {!e.is_active ? <Badge dot tone="gray">Deactivated</Badge> : e.open_session ? <StateBadge state={e.open_session.state} /> : <span className="text-body-sm text-gray-500">Off shift</span>}
+                        </Td>
+                        <Td className="text-xs text-gray-500">{e.last_login_at ? ago(e.last_login_at) : 'never'}</Td>
+                      </>
+                    )}
                   </tr>
                 ))}
               </tbody>

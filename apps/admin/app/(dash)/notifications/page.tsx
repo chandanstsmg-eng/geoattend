@@ -8,6 +8,7 @@ import { fmtDateTime } from '@/lib/format';
 import { Badge, Button, Card, cx, EmptyState, Input, PageHeader, Pagination, QueryState, Select, SimBadge, Toolbar } from '@/components/ui';
 import { SeverityBadge } from '@/components/state-badge';
 import { EmployeeSelect, WorkplaceSelect } from '@/components/filters';
+import { useMe } from '@/lib/me';
 
 function b64ToBytes(b64: string) {
   const pad = '='.repeat((4 - (b64.length % 4)) % 4);
@@ -74,6 +75,7 @@ function PushOptIn() {
 
 export default function NotificationsPage() {
   const qc = useQueryClient();
+  const { isAccountant } = useMe();
   const [f, setF] = useState({ type: '', severity: '', employeeId: '', workplaceId: '', from: '', to: '', unread: '' });
   const [offset, setOffset] = useState(0);
   const limit = 50;
@@ -107,7 +109,7 @@ export default function NotificationsPage() {
             <option value="INFO">Info</option>
           </Select>
           <EmployeeSelect value={f.employeeId} onChange={set('employeeId')} />
-          <WorkplaceSelect value={f.workplaceId} onChange={set('workplaceId')} />
+          {!isAccountant && <WorkplaceSelect value={f.workplaceId} onChange={set('workplaceId')} />}
           <Input type="date" aria-label="From" value={f.from} onChange={(e) => set('from')(e.target.value)} className="w-auto" />
           <Input type="date" aria-label="To" value={f.to} onChange={(e) => set('to')(e.target.value)} className="w-auto" />
           <label className="flex items-center gap-1.5 text-sm">

@@ -26,7 +26,7 @@ export function EmployeeDrawer({ employeeId, onClose }: { employeeId: string | n
 function EmployeeDetail({ id }: { id: string }) {
   const qc = useQueryClient();
   const [tab, setTab] = useState<'profile' | 'attendance' | 'sessions' | 'locations'>('profile');
-  const { isOwner } = useMe();
+  const { isOwner, isAccountant } = useMe();
   const emp = useQuery({ queryKey: ['employees', id], queryFn: () => get(`/employees/${id}`) });
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ['employees'] });
@@ -44,10 +44,12 @@ function EmployeeDetail({ id }: { id: string }) {
             {!e.is_active && <Badge tone="red">Deactivated</Badge>}
             {e.is_demo && <Badge tone="purple">Demo employee</Badge>}
             {e.open_session && <StateBadge state={e.open_session.state} />}
-            <LinkButton size="sm" className="ml-auto" href={`/reports/employee-month${qs({ employeeId: id })}`} title="Day-by-day attendance for one month, with PDF and Excel export">
+            {!isAccountant && <LinkButton size="sm" className="ml-auto" href={`/reports/employee-month${qs({ employeeId: id })}`} title="Day-by-day attendance for one month, with PDF and Excel export">
               <CalendarDays className="h-4 w-4" aria-hidden /> Monthly report
-            </LinkButton>
+            </LinkButton>}
           </div>
+          {/* The accountant has pay matters only: no attendance, sessions or locations. */}
+          {isAccountant ? <AccountantProfile e={e} /> : <>
           <Tabs
             value={tab}
             onChange={setTab}
@@ -62,6 +64,7 @@ function EmployeeDetail({ id }: { id: string }) {
           {tab === 'attendance' && <AttendanceTab id={id} />}
           {tab === 'sessions' && <SessionsTab id={id} />}
           {tab === 'locations' && <LocationsTab id={id} />}
+          </>}
         </div>
       )}
     </QueryState>
@@ -235,6 +238,36 @@ function ProfileTab({ e, onChanged }: { e: any; onChanged: () => void }) {
       <Modal open={!!invitation} onOpenChange={(o) => !o && setInvitation(null)} title="New invitation link" description="The earlier link no longer works. The employee chooses their password from this one.">
         {invitation && <InvitationResult invitation={invitation} />}
       </Modal>
+    </div>
+  );
+}
+
+/** The accountant: the profile read-only, and the employee's pay (the API refuses the rest). */
+function AccountantProfile({ e }: { e: any }) {
+  const { me } = useMe();
+  return (
+    <div className="space-y-5">
+      <Card title="Profile">
+        <KeyValue
+          items={[
+            ['Email', e.email],
+            ['Phone', e.phone ?? '—'],
+            ['Department', e.department ?? '—'],
+            ['Designation', e.designation ?? '—'],
+            ['Employment type', employmentLabel(e.employment_type)],
+            ...(e.employment_type === 'CONTRACT' ? [['Contractor / agency', e.contractor_agency ?? '—'] as [string, string]] : []),
+            ['Workplace', e.workplace_name ?? '—'],
+            ['Joining date', e.joined_on ? fmtDate(e.joined_on) : '—'],
+            ['Last working day', e.left_on ? fmtDate(e.left_on) : '—'],
+          ]}
+        />
+        <p className="mt-2 text-xs text-gray-500">The profile is changed by the owner.</p>
+      </Card>
+      {me?.features?.payroll && (
+        <Card title="Salary">
+          <PayForm employeeId={e.id} />
+        </Card>
+      )}
     </div>
   );
 }
