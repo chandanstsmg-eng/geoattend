@@ -92,13 +92,14 @@ const en = {
   payroll: {
     kicker: 'Payroll',
     title: 'Salaries calculated from verified attendance.',
-    lead: 'At month end TimeSync turns attendance, leave and approved overtime into pay, with statutory deductions, advances and payslips. Nothing is final until the owner approves.',
+    lead: 'At month end TimeSync turns attendance, leave and approved overtime into pay, with statutory deductions, advances and loans, and payslips. Nothing is final until the owner approves.',
     points: [
       { t: 'PF, ESI, PT and TDS', d: 'Turn each one on for your company, with opt-outs per employee. Each is its own line on payslips and the salary register.' },
-      { t: 'Advances, bonuses and allowances', d: 'Record them for the month. An advance that cannot be recovered in full carries forward to the next month by itself.' },
+      { t: 'Bonuses, allowances and one-off advances', d: 'Record them for the month. A one-off advance that cannot be recovered in full carries forward to the next month by itself.' },
+      { t: 'Salary advances and loans', d: 'Staff ask for an advance or a loan in the app. The request goes from their supervisor to the manager to the accountant, whose approval is final and sets the terms: equal monthly instalments (EMI), with interest only if you choose. Each instalment is deducted on the payslip.' },
       { t: 'Overtime pay', d: 'Approved overtime is paid at the overtime rate you set.' },
       { t: 'Payslips and register', d: 'A PDF payslip for every employee, and the salary register in Excel or PDF.' },
-      { t: 'Approval locks the month', d: 'Once approved, later attendance or leave edits cannot quietly change that month’s pay.' },
+      { t: 'Accountant prepares, owner approves', d: 'Your accountant runs payroll and sends the month to you; you approve it. Staff see their payslips once the month is processed, and later attendance or leave edits cannot quietly change an approved month’s pay.' },
     ],
     slip: {
       title: 'Payslip',
@@ -178,6 +179,8 @@ const en = {
       { q: 'What if there is no internet at the site?', a: 'If your company allows offline check-in, the app saves it with its location evidence and sends it when the connection returns. A supervisor then approves it.' },
       { q: 'Does it track staff outside working hours?', a: 'No. Tracking runs only during a shift and stops when the shift ends.' },
       { q: 'Does payroll handle PF, ESI, PT and TDS?', a: 'Yes: PF at 12% of PF wages (the ₹15,000 ceiling is optional), ESI at 0.75% when gross pay is up to ₹21,000, Professional Tax as a fixed monthly amount, and TDS as a monthly amount per employee. Each is off until you turn it on. TimeSync does not file statutory returns.' },
+      { q: 'Can staff take a salary advance or a loan?', a: 'Yes. Staff request it in the app. It goes from their supervisor to the manager to the accountant; any of them can reject it, and the accountant’s approval is final. A loan is repaid in equal monthly instalments (EMI), with interest only if the accountant sets a rate; an advance carries no interest. Instalments are deducted on the payslip, and if a month’s pay falls short, the rest moves to a later month.' },
+      { q: 'Can my accountant run payroll without full access?', a: 'Yes. Give them the accountant role. They handle pay, payslips, payroll reports, and advances and loans, and see attendance without changing it. They send each month to you for approval; only an owner approves it.' },
       { q: 'Can I keep contract staff separate from my own employees?', a: 'Yes. Mark each employee in-house or contract, record the contractor or agency, and filter or group reports by either.' },
       { q: 'What if a staff member doesn’t have a smartphone?', a: 'An administrator can add their attendance from the dashboard. The entry and its reason are saved in the audit log.' },
     ],
@@ -287,13 +290,14 @@ const hi: Copy = {
   payroll: {
     kicker: 'पेरोल',
     title: 'पक्की हाज़िरी से बना वेतन।',
-    lead: 'महीने के अंत में TimeSync हाज़िरी, छुट्टी और मंज़ूर ओवरटाइम से वेतन बनाता है, वैधानिक कटौतियों, एडवांस और पेस्लिप के साथ। मालिक की मंज़ूरी तक कुछ भी अंतिम नहीं होता।',
+    lead: 'महीने के अंत में TimeSync हाज़िरी, छुट्टी और मंज़ूर ओवरटाइम से वेतन बनाता है, वैधानिक कटौतियों, एडवांस, लोन और पेस्लिप के साथ। मालिक की मंज़ूरी तक कुछ भी अंतिम नहीं होता।',
     points: [
       { t: 'PF, ESI, PT और TDS', d: 'अपनी कंपनी के लिए हर एक चालू करें, हर कर्मचारी के लिए छूट के साथ। पेस्लिप और सैलरी रजिस्टर में हर एक अलग लाइन में।' },
-      { t: 'एडवांस, बोनस और भत्ते', d: 'महीने के लिए दर्ज करें। जो एडवांस पूरा न कट पाए, वह अपने-आप अगले महीने में चला जाता है।' },
+      { t: 'बोनस, भत्ते और एकमुश्त एडवांस', d: 'महीने के लिए दर्ज करें। जो एकमुश्त एडवांस पूरा न कट पाए, वह अपने-आप अगले महीने में चला जाता है।' },
+      { t: 'सैलरी एडवांस और लोन', d: 'स्टाफ़ ऐप से एडवांस या लोन माँगता है। अनुरोध सुपरवाइज़र से मैनेजर और फिर अकाउंटेंट तक जाता है; अकाउंटेंट की मंज़ूरी अंतिम होती है और वही शर्तें तय करता है: बराबर मासिक किस्तें (EMI), ब्याज सिर्फ़ तब जब आप चाहें। हर किस्त पेस्लिप में कटती है।' },
       { t: 'ओवरटाइम का भुगतान', d: 'मंज़ूर ओवरटाइम आपकी तय ओवरटाइम दर से जुड़ता है।' },
       { t: 'पेस्लिप और रजिस्टर', d: 'हर कर्मचारी की PDF पेस्लिप, और सैलरी रजिस्टर Excel या PDF में।' },
-      { t: 'मंज़ूरी से महीना लॉक', d: 'मंज़ूरी के बाद हाज़िरी या छुट्टी में बदलाव उस महीने का वेतन चुपचाप नहीं बदल सकते।' },
+      { t: 'अकाउंटेंट तैयार करे, मालिक मंज़ूर करे', d: 'आपका अकाउंटेंट पेरोल चलाकर महीना आपको भेजता है; आप उसे मंज़ूर करते हैं। महीना प्रोसेस होने पर स्टाफ़ को अपनी पेस्लिप दिखती है, और मंज़ूरी के बाद हाज़िरी या छुट्टी में बदलाव उस महीने का वेतन चुपचाप नहीं बदल सकते।' },
     ],
     slip: {
       title: 'पेस्लिप',
@@ -373,6 +377,8 @@ const hi: Copy = {
       { q: 'साइट पर इंटरनेट न हो तो?', a: 'अगर आपकी कंपनी ऑफ़लाइन चेक-इन की अनुमति देती है, तो ऐप उसे लोकेशन के सबूत के साथ सेव करता है और कनेक्शन लौटने पर भेज देता है। फिर सुपरवाइज़र उसे मंज़ूर करता है।' },
       { q: 'क्या काम के समय के बाहर भी ट्रैकिंग होती है?', a: 'नहीं। ट्रैकिंग सिर्फ़ शिफ़्ट के दौरान चलती है और शिफ़्ट खत्म होते ही रुक जाती है।' },
       { q: 'क्या पेरोल में PF, ESI, PT और TDS हैं?', a: 'हाँ: PF, PF वेतन का 12% (₹15,000 की सीमा वैकल्पिक), कुल वेतन ₹21,000 तक होने पर 0.75% ESI, प्रोफ़ेशनल टैक्स एक तय मासिक राशि, और TDS हर कर्मचारी के लिए मासिक राशि। हर एक तब तक बंद रहता है जब तक आप उसे चालू न करें। TimeSync वैधानिक रिटर्न दाखिल नहीं करता।' },
+      { q: 'क्या स्टाफ़ सैलरी एडवांस या लोन ले सकता है?', a: 'हाँ। स्टाफ़ ऐप से अनुरोध करता है। अनुरोध सुपरवाइज़र से मैनेजर और फिर अकाउंटेंट तक जाता है; इनमें से कोई भी उसे अस्वीकार कर सकता है, और अकाउंटेंट की मंज़ूरी अंतिम होती है। लोन बराबर मासिक किस्तों (EMI) में चुकता होता है, ब्याज सिर्फ़ तब जब अकाउंटेंट दर तय करे; एडवांस पर कोई ब्याज नहीं। किस्तें पेस्लिप में कटती हैं, और किसी महीने वेतन कम पड़े तो बाकी हिस्सा आगे के महीने में चला जाता है।' },
+      { q: 'क्या मेरा अकाउंटेंट पूरी पहुँच के बिना पेरोल चला सकता है?', a: 'हाँ। उन्हें अकाउंटेंट की भूमिका दें। वे वेतन, पेस्लिप, पेरोल रिपोर्ट और एडवांस व लोन संभालते हैं, और हाज़िरी सिर्फ़ देख सकते हैं, बदल नहीं सकते। हर महीना वे आपकी मंज़ूरी के लिए भेजते हैं; मंज़ूरी सिर्फ़ मालिक देता है।' },
       { q: 'क्या कॉन्ट्रैक्ट स्टाफ़ को अपने कर्मचारियों से अलग रख सकते हैं?', a: 'हाँ। हर कर्मचारी को इन-हाउस या कॉन्ट्रैक्ट चिह्नित करें, ठेकेदार या एजेंसी लिखें, और रिपोर्ट को इनके हिसाब से फ़िल्टर या समूह करें।' },
       { q: 'अगर किसी के पास स्मार्टफ़ोन नहीं है?', a: 'एडमिन डैशबोर्ड से उनकी हाज़िरी जोड़ सकता है। एंट्री और उसका कारण ऑडिट लॉग में सेव होता है।' },
     ],

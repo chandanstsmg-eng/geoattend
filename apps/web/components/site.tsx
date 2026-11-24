@@ -21,6 +21,7 @@ import {
   Hotel,
   Languages,
   ListChecks,
+  Landmark,
   Lock,
   Mail,
   MapPinned,
@@ -60,7 +61,7 @@ import { Logo, LogoSymbol } from './logo';
 const STEP_ICONS = [MapPinned, Users, Wallet];
 const ATTENDANCE_ICONS = [MapPinned, Camera, WifiOff, ShieldAlert, Signal, ServerCog];
 const LIVE_ICONS = [MapPinned, BellRing, CalendarRange, ListChecks, UserCog];
-const PAYROLL_ICONS = [Percent, HandCoins, Timer, Receipt, Lock];
+const PAYROLL_ICONS = [Percent, HandCoins, Landmark, Timer, Receipt, Lock];
 const REPORT_ICONS = [Users, CalendarDays, Clock];
 const MORE_ICONS = [Clock, CalendarDays, History, Building2, Megaphone, Smartphone];
 const WHO_ICONS = [ShieldCheck, HardHat, Factory, Sparkles, Store, Stethoscope, Warehouse, Hotel, GraduationCap];
