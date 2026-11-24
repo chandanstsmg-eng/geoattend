@@ -5,6 +5,7 @@
  *  - The employee's own loans (/me/loans) need payroll in the company's plan, as /me/payslips and /me/reports.
  *  - Separation of duties: nobody approves a request they raised or two steps of one request (owners excepted).
  *  - Pay privacy: supervisors and managers see a loan's terms and timeline, not what payroll collected (net pay).
+ *  - The employee's own loans reflect processed months only, as their payslips.
  */
 import crypto from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -279,5 +280,37 @@ describe("supervisors and managers do not see what a loan collected (a worker's 
     } finally {
       await q(`UPDATE users SET is_active = false WHERE id = $1`, [mgr.id]);
     }
+  });
+});
+
+describe("the employee's loans show processed months only, as their payslips", () => {
+  it('an approved but unprocessed month is still upcoming (not paid, the loan not closed) until it is processed', async () => {
+    const M = m(5);
+    const w = await worker({ supervisor: sup1.id });
+    const auth = { Authorization: `Bearer ${w.token}` };
+    await send(acct, 'put', `/payroll/pay/${w.id}`, { payType: 'MONTHLY', amount: 30000 }).expect(200);
+    const advance = await approvedLoan(w, { type: 'ADVANCE', amount: 3000, instalments: 1, reason: 'Fees' }, M);
+    const loan = await approvedLoan(w, { type: 'ADVANCE', amount: 4000, instalments: 2, reason: 'Rent' }, M);
+    await closeDays(M);
+    await approveMonth(M, false); // approved, payslips not published
+    expect((await request(app).get('/api/v1/me/earnings').set(auth).expect(200)).body.payslips).toEqual([]);
+    // The company sees it collected (and the advance closed).
+    expect((await send(acct, 'get', `/loans/${advance}`).expect(200)).body).toMatchObject({ status: 'CLOSED', outstanding: 0 });
+
+    const mine = (await request(app).get(`/api/v1/me/loans/${advance}`).set(auth).expect(200)).body;
+    expect(mine).toMatchObject({ status: 'ACTIVE', closedAt: null, closeReason: null, outstanding: 3000, repaid: { total: 0 }, repayments: [], nextInstalment: { month: M, instalmentNo: 1, amount: 3000 } });
+    expect(mine.schedule).toEqual([expect.objectContaining({ month: M, status: 'DUE', paid: null })]);
+    expect(mine.steps.map((s: any) => s.action)).not.toContain('CLOSED');
+    const other = (await request(app).get(`/api/v1/me/loans/${loan}`).set(auth).expect(200)).body;
+    expect(other).toMatchObject({ status: 'ACTIVE', outstanding: 4000, repayments: [], nextInstalment: { month: M, instalmentNo: 1 } });
+    const list = (await request(app).get('/api/v1/me/loans').set(auth).expect(200)).body.items;
+    expect(list.map((l: any) => [l.id, l.status, l.outstanding]).sort()).toEqual([[advance, 'ACTIVE', 3000], [loan, 'ACTIVE', 4000]].sort());
+
+    // Published: now it shows as paid.
+    await send(acct, 'post', `/payroll/${M}/process`).expect(200);
+    const after = (await request(app).get(`/api/v1/me/loans/${advance}`).set(auth).expect(200)).body;
+    expect(after).toMatchObject({ status: 'CLOSED', outstanding: 0, repayments: [expect.objectContaining({ month: M, amount: 3000 })] });
+    expect(after.steps.map((s: any) => s.action)).toContain('CLOSED');
+    expect((await request(app).get(`/api/v1/me/loans/${loan}`).set(auth).expect(200)).body).toMatchObject({ outstanding: 2000, nextInstalment: { instalmentNo: 2 } });
   });
 });

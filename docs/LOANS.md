@@ -53,6 +53,12 @@ the amounts asked and approved, the number of instalments, the EMI and the timel
 `schedule`, `repayments`, `outstanding`, `repaid`, `nextInstalment` and `writtenOff`; repayment and close steps carry
 no amount. Owners, accountants and the employee (their own) get everything. Notifications carry only the terms.
 
+**The employee's view follows their payslips.** `/me/loans` shows only processed months (payslips published,
+`POST /payroll/:month/process`), as `/me/earnings` and `/me/payslips`: an approved month that is not yet processed has
+collected nothing as far as the employee can see. Its repayments are left out (the instalment shows as upcoming, `DUE`),
+a loan it paid off is still `ACTIVE` without its `CLOSED` step, and outstanding and next instalment are worked out
+without it. Administrators see the approved month at once.
+
 Every `/me/loans` route needs payroll switched on and in the company's plan, as `/me/payslips` and
 `/me/reports` (404 otherwise); administrators' `/loans` routes answer `FEATURE_NOT_IN_PLAN`.
 

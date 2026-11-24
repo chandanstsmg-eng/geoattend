@@ -150,13 +150,15 @@ interface RepaymentRow {
   created_at: string;
 }
 
-const repaymentsOf = (loanIds: string[], db?: Queryable, exceptMonth: string | null = null) =>
+/** Live repayments. `processedOnly`: payroll ones only from processed months (the employee's view, as their payslips). */
+const repaymentsOf = (loanIds: string[], db?: Queryable, exceptMonth: string | null = null, processedOnly = false) =>
   q<RepaymentRow & { loan_id: string }>(
     `SELECT id, loan_id, source, month, to_char(paid_on, 'YYYY-MM-DD') AS paid_on, instalment_no, due::float AS due, amount::float AS amount, principal::float AS principal,
             interest::float AS interest, interest_capitalized::float AS interest_capitalized, deferred::float AS deferred, note, created_at
-     FROM loan_repayments WHERE loan_id = ANY($1::uuid[]) AND voided_at IS NULL AND NOT (source = 'PAYROLL' AND month IS NOT DISTINCT FROM $2::text)
+     FROM loan_repayments lr WHERE loan_id = ANY($1::uuid[]) AND voided_at IS NULL AND NOT (source = 'PAYROLL' AND month IS NOT DISTINCT FROM $2::text)
+       AND (NOT $3::boolean OR source <> 'PAYROLL' OR EXISTS (SELECT 1 FROM payroll_runs r WHERE r.id = lr.run_id AND r.processed_at IS NOT NULL))
      ORDER BY created_at, id`,
-    [loanIds, exceptMonth],
+    [loanIds, exceptMonth, processedOnly],
     db,
   );
 
@@ -170,9 +172,22 @@ export function stateFrom(l: LoanRow, repayments: RepaymentRow[]): LoanState {
   };
 }
 
-/** The latest month the company has approved (current runs), or null. */
-const lastApprovedMonth = async (orgId: string, db?: Queryable) =>
-  ((await one(`SELECT max(month) AS m FROM payroll_runs WHERE org_id = $1 AND superseded_at IS NULL`, [orgId], db))?.m as string | null) ?? null;
+/** The latest month the company has approved (current runs), or null; `processedOnly`: the latest processed one. */
+const lastApprovedMonth = async (orgId: string, db?: Queryable, processedOnly = false) =>
+  ((await one(`SELECT max(month) AS m FROM payroll_runs WHERE org_id = $1 AND superseded_at IS NULL AND ($2::boolean IS FALSE OR processed_at IS NOT NULL)`, [orgId, processedOnly], db))?.m as string | null) ??
+  null;
+
+/**
+ * The employee's view (viewer null) shows only processed months, as their payslips (/me/earnings): a month approved
+ * but not yet processed collected nothing yet as far as they can see, so its repayments are left out (they show as
+ * upcoming instalments) and a loan it paid off is still ACTIVE, without its CLOSED step.
+ */
+async function unpublishedRuns(orgId: string, db?: Queryable) {
+  const runs = await q(`SELECT id, month FROM payroll_runs WHERE org_id = $1 AND superseded_at IS NULL AND processed_at IS NULL`, [orgId], db);
+  return { ids: new Set(runs.map((r) => r.id as string)), months: new Set(runs.map((r) => r.month as string)) };
+}
+const asEmployeeSees = (l: LoanRow, unpublished: { ids: Set<string> }): LoanRow =>
+  l.status === 'CLOSED' && l.closed_by_run && unpublished.ids.has(l.closed_by_run) ? { ...l, status: 'ACTIVE', closed_at: null, close_reason: null, closed_by_run: null } : l;
 
 /**
  * The first month that can still collect: the first deduction month, after the last month that collected, and after
@@ -347,9 +362,14 @@ export const seesPay = (viewer: Pick<AuthUser, 'access'> | null) => !viewer || v
 /** Loan summaries (list items), with the figures worked out from their repayments. */
 export async function summaries(rows: LoanRow[], viewer: Pick<AuthUser, 'id' | 'access' | 'sites'> | null, orgId: string, db?: Queryable) {
   if (!rows.length) return [];
-  const reps = await repaymentsOf(rows.map((l) => l.id), db);
+  const own = !viewer; // the employee's view: processed months only
+  if (own) {
+    const unpublished = await unpublishedRuns(orgId, db);
+    rows = rows.map((l) => asEmployeeSees(l, unpublished));
+  }
+  const reps = await repaymentsOf(rows.map((l) => l.id), db, null, own);
   const skips = await q(`SELECT loan_id, month FROM loan_skips WHERE loan_id = ANY($1::uuid[])`, [rows.map((l) => l.id)], db);
-  const lastApproved = await lastApprovedMonth(orgId, db);
+  const lastApproved = await lastApprovedMonth(orgId, db, own);
   return rows.map((l) => summary(l, reps.filter((r) => r.loan_id === l.id), new Set(skips.filter((s) => s.loan_id === l.id).map((s) => s.month)), lastApproved, viewer));
 }
 
@@ -429,21 +449,26 @@ function scheduleOf(l: LoanRow, reps: RepaymentRow[], skips: Array<{ month: stri
 
 /** A loan with its timeline, schedule, repayments and skipped months. */
 export async function loanDetail(id: string, viewer: Pick<AuthUser, 'id' | 'access' | 'sites'> | null, orgId: string, db?: Queryable) {
-  const [l] = await loadLoans('l.id = $1', [id], '', db);
-  if (!l) return null;
-  const reps = await repaymentsOf([id], db);
+  const [found] = await loadLoans('l.id = $1', [id], '', db);
+  if (!found) return null;
+  const own = !viewer; // the employee's view: processed months only
+  const unpublished = own ? await unpublishedRuns(orgId, db) : null;
+  const l = unpublished ? asEmployeeSees(found, unpublished) : found;
+  const reps = await repaymentsOf([id], db, null, own);
   const skips = await q(
     `SELECT s.month, s.reason, s.created_at, s.created_by, u.full_name FROM loan_skips s LEFT JOIN users u ON u.id = s.created_by WHERE s.loan_id = $1 ORDER BY s.month`,
     [id],
     db,
   );
-  const steps = await q(
-    `SELECT st.id, st.stage, st.action, st.actor_id, st.actor_role, st.amount::float AS amount, st.instalments, st.annual_rate::float AS annual_rate, st.month, st.comment, st.created_at, u.full_name
-     FROM loan_steps st LEFT JOIN users u ON u.id = st.actor_id WHERE st.loan_id = $1 ORDER BY st.created_at, st.id`,
-    [id],
-    db,
-  );
-  const lastApproved = await lastApprovedMonth(orgId, db);
+  const steps = (
+    await q(
+      `SELECT st.id, st.stage, st.action, st.actor_id, st.actor_role, st.amount::float AS amount, st.instalments, st.annual_rate::float AS annual_rate, st.month, st.comment, st.created_at, u.full_name
+       FROM loan_steps st LEFT JOIN users u ON u.id = st.actor_id WHERE st.loan_id = $1 ORDER BY st.created_at, st.id`,
+      [id],
+      db,
+    )
+  ).filter((s) => !(unpublished && s.action === 'CLOSED' && !s.actor_id && unpublished.months.has(s.month))); // closed by a month not yet published
+  const lastApproved = await lastApprovedMonth(orgId, db, own);
   const pay = seesPay(viewer);
   return {
     ...summary(l, reps, new Set(skips.map((s) => s.month)), lastApproved, viewer),
