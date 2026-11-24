@@ -476,7 +476,7 @@ function Shell({ children, me }: { children: ReactNode; me: Me }) {
         )}
         <div className="ml-auto flex items-center gap-2 sm:gap-3">
           <FindEmployee />
-          <span className="hidden sm:inline-flex"><LiveIndicator /></span>
+          {ops && <span className="hidden sm:inline-flex"><LiveIndicator /></span>}
           <BellButton />
           <span className="hidden h-6 w-px bg-gray-200 sm:block" aria-hidden />
           <UserMenu me={me} role={role} onAway={() => setAwayOpen(true)} onSessions={() => setSessionsOpen(true)} onSignOut={signOut} />
@@ -559,7 +559,8 @@ export default function DashLayout({ children }: { children: ReactNode }) {
   if (me.isLoading || !me.data) return <Spinner label="Loading dashboard…" />;
   if (me.data.user.mustChangePassword) return <ChangePassword />;
   return (
-    <LiveProvider>
+    // The accountant has no live stream (the API refuses it): pages refresh on their own timers.
+    <LiveProvider enabled={meRole(me.data) !== 'ACCOUNTANT'}>
       <Shell me={me.data}>{children}</Shell>
     </LiveProvider>
   );

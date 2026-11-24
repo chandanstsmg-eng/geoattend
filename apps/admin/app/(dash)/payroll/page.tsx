@@ -32,8 +32,10 @@ export default function PayrollPage() {
 
 function Payroll() {
   const qc = useQueryClient();
-  // Only the owner approves, reopens or marks a month paid; the accountant prepares it (pay, adjustments, settings).
-  const { isOwner } = useMe();
+  // Only the owner approves or reopens a month; the accountant prepares it (pay, adjustments, settings) and may mark it paid.
+  const { me, isOwner } = useMe();
+  const canApprove = me?.permissions?.approvePayroll ?? isOwner;
+  const canMarkPaid = me?.permissions?.markPayrollPaid ?? isOwner;
   const [month, setMonth] = useState(todayISO().slice(0, 7));
   const [payFor, setPayFor] = useState<any | null>(null);
   const [adjustFor, setAdjustFor] = useState<any | null>(null);
@@ -88,8 +90,8 @@ function Payroll() {
             {run ? (run.status === 'PAID' ? `paid ${fmtDateTime(run.paid_at)}` : `approved ${fmtDateTime(run.approved_at)}${run.approved_by_name ? ` by ${run.approved_by_name}` : ''}`) : 'draft — numbers update as attendance changes'}
           </p>
         </div>
-        {!run && !isOwner && <p className="text-xs text-gray-600">The owner approves this month when it is ready.</p>}
-        {!run && isOwner && (
+        {!run && !canApprove && <p className="text-xs text-gray-600">The owner approves this month when it is ready.</p>}
+        {!run && canApprove && (
           <div className="flex flex-col items-end gap-1">
             <Button variant="primary" disabled={!payable || openDays.length > 0 || unconfirmed.isLoading || !totals || !!notYet} aria-describedby={notYet ? 'approve-not-yet' : undefined} onClick={() => setApproving(true)}>
               <Lock className="h-4 w-4" aria-hidden /> Approve month
@@ -97,12 +99,12 @@ function Payroll() {
             {notYet && <p id="approve-not-yet" className="text-xs text-gray-600">{notYet}</p>}
           </div>
         )}
-        {isOwner && run?.status === 'APPROVED' && (
+        {canMarkPaid && run?.status === 'APPROVED' && (
           <ConfirmButton variant="primary" loading={paid.isPending} title={`Mark ${period} as paid?`} description={`${run.employees} payslips · total ${inr(Number(run.total_net))}. Record this only after the salaries have left your bank.`} confirmLabel="Mark as paid" onConfirm={() => paid.mutate()}>
             <CheckCircle2 className="h-4 w-4" aria-hidden /> Mark as paid
           </ConfirmButton>
         )}
-        {isOwner && run && (
+        {canApprove && run && (
           <Button onClick={() => setReopening(true)}>
             <Unlock className="h-4 w-4" aria-hidden /> Reopen
           </Button>

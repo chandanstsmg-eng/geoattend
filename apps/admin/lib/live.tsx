@@ -10,7 +10,8 @@ import { useQueryClient } from '@tanstack/react-query';
 type LiveState = 'connecting' | 'live' | 'reconnecting';
 const LiveContext = createContext<{ state: LiveState; lastEventAt: number | null }>({ state: 'connecting', lastEventAt: null });
 
-export function LiveProvider({ children }: { children: ReactNode }) {
+/** `enabled: false` (an accountant: the API has no stream for them) opens no connection at all. */
+export function LiveProvider({ children, enabled = true }: { children: ReactNode; enabled?: boolean }) {
   const qc = useQueryClient();
   const [state, setState] = useState<LiveState>('connecting');
   const [lastEventAt, setLast] = useState<number | null>(null);
@@ -18,6 +19,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
+    if (!enabled) return;
     let es: EventSource | null = null;
     let closed = false;
     let retry: ReturnType<typeof setTimeout> | null = null;
@@ -87,7 +89,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
       es?.close();
       if (retry) clearTimeout(retry);
     };
-  }, [qc]);
+  }, [qc, enabled]);
 
   return <LiveContext.Provider value={{ state, lastEventAt }}>{children}</LiveContext.Provider>;
 }

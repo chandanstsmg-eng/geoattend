@@ -7,7 +7,18 @@ export interface Me {
   user: { id: string; fullName: string; email: string; isDemo: boolean; mustChangePassword?: boolean };
   organization: { id: string; name: string } | null;
   access: { role: AdminRole; sites: string[] | null; awayUntil: string | null } | null;
-  permissions: { publishAnnouncements: boolean } | null;
+  /** What the signer may do (API-CONTRACT-CORE.md § 1); older servers send publishAnnouncements only. */
+  permissions: {
+    publishAnnouncements: boolean;
+    viewPayroll?: boolean;
+    approvePayroll?: boolean;
+    markPayrollPaid?: boolean;
+    editPayIdentity?: boolean;
+    revealBankAccount?: boolean;
+    attendance?: boolean;
+    manageTeam?: boolean;
+    employeesReadOnly?: boolean;
+  } | null;
   demoMode: boolean;
   /** The generated sample company (a *_demo database): show the sample-data banner and chip. */
   sampleData?: boolean;
