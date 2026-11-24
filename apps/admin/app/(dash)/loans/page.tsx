@@ -7,13 +7,15 @@
 import { useEffect, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
+import { Plus } from 'lucide-react';
 import { get, qs } from '@/lib/api';
 import { fmtDate } from '@/lib/format';
 import { useMe } from '@/lib/me';
 import { rupees, STATUS_LABEL, STATUS_TONE, statusText, TYPE_LABEL, type Loan, type LoanStatus } from '@/lib/loans';
 import { useEmployees } from '@/components/filters';
-import { Badge, Card, EmptyState, PageHeader, Pagination, QueryState, rowKeys, rowLink, Select, Table, Tabs, Td, Th, Toolbar } from '@/components/ui';
+import { Badge, Button, Card, EmptyState, PageHeader, Pagination, QueryState, rowKeys, rowLink, Select, Table, Tabs, Td, Th, Toolbar } from '@/components/ui';
 import { LoanDrawer } from '@/components/loans/loan-drawer';
+import { NewLoanModal } from '@/components/loans/new-loan';
 
 type View = 'mine' | 'all';
 const LIMIT = 50;
@@ -29,6 +31,7 @@ export default function LoansPage() {
   const [type, setType] = useState('');
   const [employeeId, setEmployeeId] = useState('');
   const [offset, setOffset] = useState(0);
+  const [creating, setCreating] = useState(false);
   const openId = params.get('id');
   const open = (id: string | null) => router.replace(id ? `${path}?id=${id}` : path, { scroll: false });
   const enabled = !!me?.features?.payroll;
@@ -57,6 +60,11 @@ export default function LoansPage() {
           role === 'ACCOUNTANT' || role === 'OWNER'
             ? 'Requests pass the employee’s supervisor and the site manager before your final approval, where you set the interest and the first deduction month. Instalments are deducted on payslips.'
             : 'Employees request advances and loans in the app. Approve or reject the ones at your step; the accountant gives the final approval.'
+        }
+        actions={
+          <Button variant="primary" onClick={() => setCreating(true)}>
+            <Plus className="h-4 w-4" aria-hidden /> New request
+          </Button>
         }
       />
       <Card padded={false}>
@@ -139,6 +147,7 @@ export default function LoansPage() {
         </QueryState>
       </Card>
       <LoanDrawer loanId={openId} onClose={() => open(null)} />
+      <NewLoanModal open={creating} onClose={() => setCreating(false)} onCreated={(id) => open(id)} />
     </>
   );
 }
