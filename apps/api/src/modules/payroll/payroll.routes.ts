@@ -24,6 +24,7 @@ import { unconfirmedDays } from '../reports/insights.routes.js';
 import { assertPayrollEnabled, assertPayrollMonthOpen, lockPayrollMonth } from './guard.js';
 import { exportFormat, exportLimiter, sendReportFile } from '../reports/report-files.js';
 import { salarySheet, sendPayslipPdf, sendRegisterFile } from './payroll-files.js';
+import { postPayrollRepayments, voidPayrollRepayments } from '../loans/loans.service.js';
 import { buildRegister, carryNote, computeMonth, currentRun, getPayrollSettings, getPayslipDetails, nextMonth, payslipDetailsFor, payslipLines, savePayrollSettings, savePayslipDetails } from './payroll.service.js';
 
 
@@ -345,6 +346,8 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
         // On the transaction's own connection: no other connection is taken while the lock is held.
         const open = await onClient(db, () => unconfirmedDays(user.orgId, params.month));
         if (open.length) throw conflict('DAYS_UNCONFIRMED', `${open.length} day${open.length > 1 ? 's' : ''} of ${params.month} still need confirming in Daily close before payroll can be approved.`, { days: open });
+        // Loans being repaid are locked too, so a lump sum or a skip cannot change an instalment between computing it and posting it.
+        await q(`SELECT id FROM loans WHERE org_id = $1 AND status = 'ACTIVE' ORDER BY id FOR UPDATE`, [user.orgId], db);
         const rows = (await computeMonth(user.orgId, params.month, undefined, db)).filter((r) => r.result);
         if (!rows.length) throw badRequest('NOTHING_TO_PAY', 'Set the salary of at least one employee first.');
         const total = rows.reduce((n, r) => n + r.result!.net, 0);
@@ -379,8 +382,10 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
             db,
           );
         }
+        // Loan and advance instalments collected this month become repayments (voided again if the month is reopened).
+        const loans = await postPayrollRepayments(run.id, params.month, user.orgId, user.id, rows, db);
         const carried = carries.reduce((n, r) => n + r.result!.carryForward, 0);
-        await audit({ actor: user, action: 'payroll.approve', resourceType: 'payroll_run', resourceId: run.id, after: { month: params.month, employees: rows.length, totalNet: total, carriedForward: carried, carriedTo: carries.length ? next : null }, req }, db);
+        await audit({ actor: user, action: 'payroll.approve', resourceType: 'payroll_run', resourceId: run.id, after: { month: params.month, employees: rows.length, totalNet: total, carriedForward: carried, carriedTo: carries.length ? next : null, ...(loans.posted ? { loanRepayments: loans.posted, loansClosed: loans.closed } : {}) }, req }, db);
         return run;
       });
     },
@@ -437,7 +442,9 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
           }
           await q(`UPDATE pay_adjustments SET voided_at = now(), voided_by = $2, void_reason = $3 WHERE carried_from_run = $1 AND voided_at IS NULL`, [run.id, user.id, `${params.month} reopened: ${body.reason}`], db);
         }
-        await audit({ actor: user, action: 'payroll.reopen', resourceType: 'payroll_run', resourceId: run.id, before: { status: run.status, totalNet: run.total_net, revision: run.revision, carriesVoided: carries.length }, reason: body.reason, req }, db);
+        // The loan instalments it collected are voided too: the loans stand as before the approval.
+        const loans = await voidPayrollRepayments(run.id, params.month, user.orgId, user.id, body.reason, db);
+        await audit({ actor: user, action: 'payroll.reopen', resourceType: 'payroll_run', resourceId: run.id, before: { status: run.status, totalNet: run.total_net, revision: run.revision, carriesVoided: carries.length, ...(loans.voided ? { loanRepaymentsVoided: loans.voided, loansReopened: loans.reopened } : {}) }, reason: body.reason, req }, db);
       });
       return { ok: true };
     },

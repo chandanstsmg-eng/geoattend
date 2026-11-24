@@ -25,6 +25,7 @@ export const FEATURE_BY_BASE: Record<string, Feature> = {
   '/api/v1/tasks': 'tasks',
   '/api/v1/overtime': 'overtime',
   '/api/v1/payroll': 'payroll',
+  '/api/v1/loans': 'payroll', // advances and loans are part of payroll
 };
 
 export type SubscriptionState = 'ACTIVE' | 'TRIAL' | 'EXPIRING' | 'GRACE' | 'EXPIRED';

@@ -89,7 +89,8 @@ CREATE TABLE loan_steps (
   annual_rate  NUMERIC(5,2),
   month        TEXT CHECK (month ~ '^\d{4}-(0[1-9]|1[0-2])$'),
   comment      TEXT CHECK (length(comment) <= 500),
-  created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+  -- clock time, not the transaction's: several steps written together keep their order
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
 );
 CREATE INDEX loan_steps_loan_idx ON loan_steps (loan_id, created_at);
 CREATE INDEX loan_steps_actor_idx ON loan_steps (actor_id) WHERE actor_id IS NOT NULL;
@@ -125,7 +126,7 @@ CREATE TABLE loan_repayments (
   deferred             NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (deferred >= 0),
   note                 TEXT CHECK (length(note) <= 300),
   created_by           UUID REFERENCES users(id),
-  created_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
+  created_at           TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
   voided_at            TIMESTAMPTZ,
   voided_by            UUID REFERENCES users(id),
   void_reason          TEXT CHECK (length(void_reason) <= 600),

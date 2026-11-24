@@ -31,16 +31,20 @@ export function salarySheet(month: string, register: Register) {
   // A month with reimbursements gets one more column at the end (Net pay = Gross − "Advances + deductions" + Reimbursement);
   // other months keep exactly the columns of earlier releases.
   const reimbursed = register.rows.some((r) => (r.reimbursement ?? 0) > 0);
+  // Likewise loan and advance instalments (already inside "Advances + deductions" and "Total deductions"): a column at the end.
+  const loans = register.rows.some((r) => (r.loans ?? 0) > 0);
   const head = [
     ...SALARY_SHEET_LEGACY_HEAD,
     'Department', 'Gross earnings', 'Carried forward from last month', 'PF (employee)', 'ESI (employee)', 'Professional tax', 'TDS', 'Total deductions', 'Carried forward to next month',
     ...(reimbursed ? ['Reimbursement'] : []),
+    ...(loans ? ['Loan EMI'] : []),
   ];
   const table = register.rows.map((r) => [
     month, register.status, r.employeeCode, r.fullName, r.payType, r.rate, r.daysPayable ?? '', r.lossOfPayDays,
     r.hoursWorked.toFixed(2), r.overtimeHours, r.earnings.basic, r.earnings.lossOfPay, r.earnings.overtime, r2(r.earnings.bonus + r.earnings.allowance), r.deductions.total, r.netPay,
     r.department ?? '', r.earnings.gross, r.deductions.carriedForward, r.deductions.pf, r.deductions.esi, r.deductions.professionalTax, r.deductions.tds, r.deductions.total, r.carryForwardToNextMonth,
     ...(reimbursed ? [r.reimbursement ?? 0] : []),
+    ...(loans ? [r.loans ?? 0] : []),
   ]);
   return { head, table };
 }
@@ -82,19 +86,25 @@ const registerCells = (e: RegisterRow['earnings'], d: RegisterRow['deductions'])
   pf: d.pf, esi: d.esi, pt: d.professionalTax, tds: d.tds, advance: d.advance, other: d.other, carriedIn: d.carriedForward, deductions: d.total,
 });
 
-/** The register as rows keyed by REGISTER_COLUMNS, and its totals row (the register's own totals). A month with reimbursements adds that column before Net pay. */
+/**
+ * The register as rows keyed by REGISTER_COLUMNS, and its totals row (the register's own totals). A month with
+ * reimbursements adds that column before Net pay; a month with loan instalments adds "Loan EMI" before Advance recovery.
+ */
 export function registerTable(register: Register) {
   const reimbursed = register.rows.some((r) => (r.reimbursement ?? 0) > 0);
-  const columns = reimbursed ? REGISTER_COLUMNS.flatMap((c) => (c.key === 'net' ? [money('reimbursement', 'Reimbursement'), c] : [c])) : REGISTER_COLUMNS;
+  const loaned = register.rows.some((r) => (r.loans ?? 0) > 0);
+  const columns = REGISTER_COLUMNS.flatMap((c) =>
+    c.key === 'net' && reimbursed ? [money('reimbursement', 'Reimbursement'), c] : c.key === 'advance' && loaned ? [money('loans', 'Loan EMI'), c] : [c],
+  );
   const rows = register.rows.map((r) => ({
     code: r.employeeCode ?? '', name: r.fullName, department: r.department ?? '', payType: r.payType, rate: r.rate, daysPayable: r.daysPayable ?? '', lop: r.lossOfPayDays,
-    hours: r.hoursWorked, otHours: r.overtimeHours, ...registerCells(r.earnings, r.deductions), ...(reimbursed ? { reimbursement: r.reimbursement ?? 0 } : {}), net: r.netPay, carryOut: r.carryForwardToNextMonth,
+    hours: r.hoursWorked, otHours: r.overtimeHours, ...registerCells(r.earnings, r.deductions), ...(loaned ? { loans: r.loans ?? 0 } : {}), ...(reimbursed ? { reimbursement: r.reimbursement ?? 0 } : {}), net: r.netPay, carryOut: r.carryForwardToNextMonth,
   }));
   const t = register.totals;
   const totals = {
     code: 'Total', name: `${t.employees} employee${t.employees === 1 ? '' : 's'}`, department: '', payType: '', rate: '', daysPayable: '', lop: r2(register.rows.reduce((n, r) => n + r.lossOfPayDays, 0)),
     hours: r2(register.rows.reduce((n, r) => n + r.hoursWorked, 0)), otHours: r2(register.rows.reduce((n, r) => n + r.overtimeHours, 0)),
-    ...registerCells(t.earnings, t.deductions), ...(reimbursed ? { reimbursement: t.reimbursement ?? 0 } : {}), net: t.netPay, carryOut: t.carryForwardToNextMonth,
+    ...registerCells(t.earnings, t.deductions), ...(loaned ? { loans: t.loans ?? 0 } : {}), ...(reimbursed ? { reimbursement: t.reimbursement ?? 0 } : {}), net: t.netPay, carryOut: t.carryForwardToNextMonth,
   };
   return { columns, rows, totals };
 }
@@ -265,7 +275,16 @@ export async function renderPayslipPdf(p: PayslipDoc, timezone?: string): Promis
     return ty + 20;
   };
   const endA = table(L, 'Earnings', lines?.earnings ?? [], 'Gross earnings', lines?.gross ?? row.earnings.gross);
-  const endB = table(L + tableW + 16, 'Deductions', lines?.deductions ?? [], 'Total deductions', lines?.totalDeductions ?? row.deductions.total);
+  // Loan and advance instalments after the statutory lines, before the other deductions (the order they are taken in).
+  const STATUTORY = ['PF', 'ESI', 'PROFESSIONAL_TAX', 'TDS'];
+  const ded = lines?.deductions ?? [];
+  const loanItems = (lines?.loans ?? []).map((l) => ({
+    label: l.label,
+    amount: l.amount,
+    note: [l.interest ? `Principal ${rupee(l.principal)} + interest ${rupee(l.interest)}` : '', l.deferred ? `${rupee(l.deferred)} deferred to a later month` : ''].filter(Boolean).join('; ') || undefined,
+  }));
+  const deductionItems = [...ded.filter((d) => STATUTORY.includes(d.code)), ...loanItems, ...ded.filter((d) => !STATUTORY.includes(d.code))];
+  const endB = table(L + tableW + 16, 'Deductions', deductionItems, 'Total deductions', lines?.totalDeductions ?? row.deductions.total);
   y = Math.max(endA, endB) + 14;
   // Reimbursements are paid on top of earnings less deductions (not earnings: no PF / ESI / PT / TDS on them).
   for (const it of lines?.reimbursements ?? []) {

@@ -50,6 +50,7 @@ const OWNERSHIP = {
   sos: ['SOS', `SELECT COALESCE(s.workplace_id, ${employeeSite('s.employee_id')}) AS wp, ${t('s.employee_id')} AS in_team FROM sos_alerts s WHERE s.id = $1 AND s.org_id = $2`],
   broadcast: ['Announcement', `SELECT b.workplace_id AS wp, true AS in_team FROM broadcasts b WHERE b.id = $1 AND b.org_id = $2`],
   overtime: ['Overtime', `SELECT o.workplace_id AS wp, ${t('o.employee_id')} AS in_team FROM overtime_entries o JOIN users u ON u.id = o.employee_id WHERE o.id = $1 AND u.org_id = $2`],
+  loan: ['Advance or loan', `SELECT ${employeeSite('l.employee_id')} AS wp, ${t('l.employee_id')} AS in_team FROM loans l WHERE l.id = $1 AND l.org_id = $2`],
   admin: ['Administrator', `SELECT NULL::uuid AS wp, true AS in_team FROM users WHERE id = $1 AND org_id = $2 AND role = 'ADMIN'`],
 } as const;
 

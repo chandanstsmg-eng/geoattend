@@ -68,10 +68,15 @@ beforeAll(async () => {
      VALUES ($1,$2,$3,$4,$5,$6, now() - interval '1 hour', now(), 'EMPLOYEE', 12.97, 77.59, 10, 0) RETURNING id`,
     [s.id, att.id, emp.id, a.workplaceId, today, `ORG-A-OT-${tag}`],
   );
+  const loan = await one(
+    `INSERT INTO loans (org_id, employee_id, type, status, stage, requested_amount, requested_instalments, amount, instalments, reason, requested_by)
+     VALUES ($1, $2, 'LOAN', 'PENDING', 'ACCOUNTANT', 5000, 5, 5000, 5, $3, $2) RETURNING id`,
+    [a.orgId, emp.id, `ORG-A-LOAN-${tag}`],
+  );
   Object.assign(ids, {
     employee: emp.id, workplace: a.workplaceId, shift: a.shiftId, session: s.id, attendance: att.id, review: review.id,
     leave: leave.id, device: device.id, holiday: holiday.id, notification: notification.id, payslip: payslip.id, adjustment: adjustment.id, admin: a.adminId, task: task.id, sos: sos.id, broadcast: broadcast.id,
-    overtime: overtime.id,
+    overtime: overtime.id, loan: loan.id,
   } satisfies Record<Scope, string>);
   secretMarkers = [tag, emp.id, emp.email, a.workplaceId, a.shiftId, s.id, att.id];
 
