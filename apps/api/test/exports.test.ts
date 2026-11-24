@@ -252,6 +252,10 @@ describe('report exports in Excel and PDF', () => {
     const dcsv = await owner.agent.get(`/api/v1/analytics/dashboard?${range}&format=csv`).expect(200);
     expect(dcsv.text).toContain('Attendance rate');
 
+    // The salary list is released by approval (migration 037): a draft month answers 409; approved, the files follow.
+    expect((await owner.agent.get(`/api/v1/payroll/${month}/salary.csv?format=xlsx`).expect(409)).body.error.code).toBe('NOT_APPROVED');
+    await q(`INSERT INTO day_closes (org_id, close_date, closed_by, summary) SELECT $1, d::date, $2, '{"test":true}' FROM generate_series($3::date, $4::date, interval '1 day') d ON CONFLICT DO NOTHING`, [base.orgId, base.adminId, monthStart, monthEnd]);
+    await owner.agent.post(`/api/v1/payroll/${month}/approve`).set('X-CSRF-Token', owner.csrf).send({}).expect(200);
     const s = await workbook((await bytes(owner.agent.get(`/api/v1/payroll/${month}/salary.csv?format=xlsx`)).expect(200)).body);
     const st = table(s.worksheets[0]!, 'Month');
     expect(st.header).toHaveLength(25); // the 16 earlier columns, then the statutory breakdown
@@ -261,8 +265,9 @@ describe('report exports in Excel and PDF', () => {
     expect(typeof row.getCell(net + 1).value).toBe('number');
     expect(st.body.at(-1)![0]).toBe('Total');
     const pdf = await bytes(owner.agent.get(`/api/v1/payroll/${month}/salary.csv?format=pdf`)).expect(200);
-    expect(pdf.headers['content-disposition']).toBe(`attachment; filename="salary_${month}_draft.pdf"`);
+    expect(pdf.headers['content-disposition']).toBe(`attachment; filename="salary_${month}.pdf"`);
     expect(pdf.body.subarray(0, 5).toString()).toBe('%PDF-');
+    await owner.agent.post(`/api/v1/payroll/${month}/reopen`).set('X-CSRF-Token', owner.csrf).send({ reason: 'Export test done' }).expect(200);
   });
 
   it('records the format in the audit entry', async () => {

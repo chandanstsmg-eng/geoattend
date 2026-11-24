@@ -131,7 +131,10 @@ async function probeLists(who: Agent, skipOwnerOnly: boolean) {
       if (res.status !== 403) leaks.push(`GET ${r.fullPath} answered ${res.status} to a supervisor (owner only)`);
       continue;
     }
-    if (res.status !== 200) leaks.push(`GET ${r.fullPath} answered ${res.status}, so it was not checked`);
+    // The salary list of a month not yet approved is refused with no data at all (migration 037; an approved month's
+    // list is checked against the other company in test/payroll-approval.test.ts).
+    const unapproved = res.status === 409 && res.body?.error?.code === 'NOT_APPROVED';
+    if (res.status !== 200 && !unapproved) leaks.push(`GET ${r.fullPath} answered ${res.status}, so it was not checked`);
     const found = secretMarkers.filter((m) => (res.text ?? '').includes(m));
     if (found.length) leaks.push(`GET ${r.fullPath} contains ${found.join(', ')}`);
   }

@@ -311,6 +311,9 @@ describe('payroll revisions', () => {
     await put(`/payroll/pay/${emp.id}`, { payType: 'MONTHLY', amount: 20000 }).expect(200);
     await closeDays(month);
     const first = (await post(`/payroll/${ym(month)}/approve`).expect(200)).body;
+    // Paid comes after processing (migration 037).
+    expect((await post(`/payroll/${ym(month)}/paid`).expect(409)).body.error.code).toBe('NOT_PROCESSED');
+    await post(`/payroll/${ym(month)}/process`).expect(200);
     await post(`/payroll/${ym(month)}/paid`).expect(200);
     expect((await post(`/payroll/${ym(month)}/paid`).expect(409)).body.error.code).toBe('ALREADY_PAID');
     const slips = await q(`SELECT id, net_amount FROM payslips WHERE run_id = $1`, [first.id]);
@@ -322,6 +325,7 @@ describe('payroll revisions', () => {
 
     const second = (await post(`/payroll/${ym(month)}/approve`).expect(200)).body;
     expect(second.revision).toBe(2);
+    await post(`/payroll/${ym(month)}/process`).expect(200); // published to employees
     const history = (await get(`/payroll/${ym(month)}/history`).expect(200)).body;
     expect(history.map((h: any) => [h.revision, h.status, h.supersede_reason])).toEqual([[2, 'APPROVED', null], [1, 'PAID', 'Salary entered wrongly']]);
     expect(await q(`SELECT 1 FROM audit_logs WHERE action = 'payroll.reopen' AND resource_id = $1`, [first.id])).toHaveLength(1);

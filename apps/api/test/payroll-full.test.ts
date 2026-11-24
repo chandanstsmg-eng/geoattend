@@ -245,6 +245,7 @@ describe('payroll register', () => {
       expect(reg.run).toMatchObject({ id: run.id, revision: 1, status: 'APPROVED' });
       expect(reg.totals).toEqual(draft.totals);
       expect(reg.rows.every((r: any) => r.payslipId && r.status === 'APPROVED')).toBe(true);
+      await post(`/payroll/${month}/process`).expect(200); // paid comes after processing (migration 037)
       await post(`/payroll/${month}/paid`).expect(200);
       expect((await registerOf(month)).rows[0].status).toBe('PAID');
     } finally {
@@ -401,6 +402,7 @@ describe('carry-forward', () => {
 
   it('shows the employee the carried-forward line on their payslip', async () => {
     await post(`/payroll/${B}/approve`).expect(200);
+    await post(`/payroll/${B}/process`).expect(200); // employees see processed months only (migration 037)
     const email = (await one(`SELECT email FROM users WHERE id = $1`, [emp.id])).email;
     const token = await mobileLogin(app, email);
     const mine = (await request(app).get('/api/v1/me/earnings').set({ Authorization: `Bearer ${token}` }).expect(200)).body;
@@ -529,6 +531,7 @@ describe('approval under the month lock', () => {
     expect((await post(`/payroll/${ym(m5)}/paid`).expect(409)).body.error.code).toBe('NOT_APPROVED');
     expect(await one(`SELECT status, paid_at FROM payroll_runs WHERE id = $1`, [run.id])).toEqual({ status: 'APPROVED', paid_at: null }); // superseded run untouched
     const again = (await post(`/payroll/${ym(m5)}/approve`).expect(200)).body;
+    await post(`/payroll/${ym(m5)}/process`).expect(200);
     expect((await post(`/payroll/${ym(m5)}/paid`).expect(200)).body).toMatchObject({ id: again.id, status: 'PAID' });
     expect((await post(`/payroll/${ym(m5)}/paid`).expect(409)).body.error.code).toBe('ALREADY_PAID');
   });
@@ -567,6 +570,7 @@ describe('payslips with statutory lines', () => {
 
     const email = (await one(`SELECT email FROM users WHERE id = $1`, [emp.id])).email;
     const token = await mobileLogin(app, email);
+    await post(`/payroll/${month}/process`).expect(200); // published to the employee (migration 037)
     const mine = (await request(app).get(`/api/v1/me/payslips/${slipId}`).set({ Authorization: `Bearer ${token}` }).expect(200)).body;
     expect(mine.lines.deductions).toEqual(expected);
     expect(mine.data.result).toMatchObject({ pf: 1200, esi: 150, professionalTax: 200, tds: 500, net: 15950 });

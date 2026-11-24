@@ -99,8 +99,11 @@ async function adminPermissions(user: AuthUser) {
     /** Payroll pages, pay setup, adjustments, payslips, register, salary sheet, payroll settings. */
     viewPayroll: pay,
     editPayroll: pay,
-    /** Approving and reopening a month stay with the owner. */
+    /** Approving, rejecting and reopening a month stay with the owner. */
     approvePayroll: owner,
+    /** Sending a month for approval, and processing (publishing payslips) once approved: owners and accountants. */
+    requestPayrollApproval: pay,
+    processPayroll: pay,
     markPayrollPaid: pay,
     /** Employees' statutory numbers and bank details (and the audited reveal of a full account number). */
     viewPayIdentity: pay,

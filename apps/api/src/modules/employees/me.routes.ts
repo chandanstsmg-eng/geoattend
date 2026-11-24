@@ -147,7 +147,7 @@ mount(meRouter, '/api/v1/me', 'me', [
   route({
     method: 'get',
     path: '/earnings',
-    summary: 'This month so far (estimate) and approved payslips',
+    summary: 'This month so far (estimate) and published payslips (a month appears once it is processed)',
     access: 'employee',
     handler: async ({ user }) => {
       const month = (await orgToday(user.orgId)).slice(0, 7);
@@ -156,7 +156,7 @@ mount(meRouter, '/api/v1/me', 'me', [
       const [current] = await computeMonth(user.orgId, month, user.id);
       const payslips = await q(
         `SELECT p.id, p.month, p.net_amount::float AS net_amount, r.status, r.paid_at FROM payslips p JOIN payroll_runs r ON r.id = p.run_id
-         WHERE p.employee_id = $1 AND r.superseded_at IS NULL ORDER BY p.month DESC LIMIT 24`,
+         WHERE p.employee_id = $1 AND r.superseded_at IS NULL AND r.processed_at IS NOT NULL ORDER BY p.month DESC LIMIT 24`,
         [user.id],
       );
       const locked = await one(`SELECT 1 FROM payroll_runs WHERE org_id = $1 AND month = $2 AND superseded_at IS NULL`, [user.orgId, month]);
@@ -176,7 +176,7 @@ mount(meRouter, '/api/v1/me', 'me', [
   route({
     method: 'get',
     path: '/payslips/:id',
-    summary: 'One of my payslips; format=pdf: as an A4 PDF',
+    summary: 'One of my payslips (published: its month processed); format=pdf: as an A4 PDF',
     access: 'employee',
     params: z.object({ id: z.guid() }),
     query: z.object({ format: z.enum(['json', 'pdf']).default('json') }),
@@ -185,7 +185,7 @@ mount(meRouter, '/api/v1/me', 'me', [
       if (!user.company?.features.payroll) throw notFound('Payslip'); // not in the company's plan, as /me/earnings
       const p = await one(
         `SELECT p.id, p.month, p.net_amount::float AS net_amount, p.data, r.status, r.paid_at, o.name AS company_name FROM payslips p
-         JOIN payroll_runs r ON r.id = p.run_id JOIN organizations o ON o.id = r.org_id WHERE p.id = $1 AND p.employee_id = $2 AND r.superseded_at IS NULL`,
+         JOIN payroll_runs r ON r.id = p.run_id JOIN organizations o ON o.id = r.org_id WHERE p.id = $1 AND p.employee_id = $2 AND r.superseded_at IS NULL AND r.processed_at IS NOT NULL`,
         [params.id, user.id],
       );
       if (!p) throw notFound('Payslip');

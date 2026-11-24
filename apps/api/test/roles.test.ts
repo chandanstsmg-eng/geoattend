@@ -200,6 +200,9 @@ describe('accountants', () => {
     // Not approved yet: refused for that reason, not for the role.
     expect((await send(accountant, 'post', `/api/v1/payroll/${month}/paid`).expect(409)).body.error.code).toBe('NOT_APPROVED');
     const run = await one(`INSERT INTO payroll_runs (org_id, month, status, total_net, employees, approved_by, revision) VALUES ($1, $2, 'APPROVED', 0, 0, $3, 1) RETURNING id`, [base.orgId, month, base.adminId]);
+    // Approved months are processed (payslips published) before they are paid (migration 037); accountants may do both.
+    expect((await send(accountant, 'post', `/api/v1/payroll/${month}/paid`).expect(409)).body.error.code).toBe('NOT_PROCESSED');
+    await send(accountant, 'post', `/api/v1/payroll/${month}/process`).expect(200);
     expect((await send(accountant, 'post', `/api/v1/payroll/${month}/paid`).expect(200)).body).toMatchObject({ id: run.id, status: 'PAID' });
     // Supervisors and managers stay out of payroll.
     expect((await send(manager, 'post', '/api/v1/payroll/adjustments', { employeeId: ids.otherWorker, month: '2026-02', kind: 'BONUS', amount: 1 }).expect(403)).body.error.code).toBe('OWNER_ONLY');
