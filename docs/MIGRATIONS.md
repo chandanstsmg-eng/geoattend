@@ -4,6 +4,18 @@ Migrations are the numbered files in `apps/api/src/db/migrations`. Each runs onc
 
 Before applying one to a database that matters, follow "Before any risky migration" in [RUNBOOK.md](RUNBOOK.md).
 
+## 036_roles_statutory_bank
+
+Foundation of the payroll release: manager and accountant roles ([ROLES.md](ROLES.md)), employees' statutory and bank details, the company details printed on payslips, and reimbursements. Additive: no existing row or figure changes.
+
+- `administrator_profiles.access` also allows `MANAGER` and `ACCOUNTANT`; an accountant never has sites (check).
+- `pay_adjustments.kind` also allows `REIMBURSEMENT` (added to net pay only; not gross, so not PF / ESI / PT / TDS wages).
+- `payroll_settings`: `legal_name`, `registered_address`, `pf_establishment_code`, `esi_employer_code`, `tan`, `company_pan`, `show_bank_on_payslip` (true), `payslip_updated_by`, `payslip_updated_at`; the write policy also checks the new reference.
+- New table `employee_pay_identity` (one row per employee, `org_id`, row-level security): PF number, UAN, ESI number, PAN, Aadhaar **last 4 only**, payment mode, bank holder / name / branch / IFSC, the account number **encrypted by the API** (`bank_account_enc`, FIELD_ENCRYPTION_KEY) and its last 4. Format checks in the database as well as the API.
+- Needs `FIELD_ENCRYPTION_KEY` in production (DEPLOYMENT.md) before anyone saves a bank account.
+- Rollback: [migrations/036_rollback.sql](migrations/036_rollback.sql). Loses the pay identity table and payslip details; managers become supervisors (keeping their sites), accountants become deactivated supervisors; reimbursement adjustments are removed (approved payslips keep them in their frozen data). Deploy the earlier code with it.
+- **Rehearsed** by `apps/api/test/migration-036.test.ts` on a throw-away database: apply, roll back, apply again. Not applied to `geoattend` or `geoattend_demo`.
+
 ## 035_platform_sessions_and_two_factor
 
 Platform console sign-in: two tabs refreshing at once no longer end the sign-in, and platform administrators get a second factor ([PLATFORM-ADMIN.md](PLATFORM-ADMIN.md#two-step-sign-in-for-platform-administrators)). Needs 032. Numbers 033 and 034 are reserved for other work in this release; the runner applies files in name order and none of the three depends on another.

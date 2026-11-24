@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { approvalNotYet, describeSettings, formToSettings, nextMonth, parseAmount, payslipLines, settingsToForm, STATUTORY_DEFAULTS } from './payroll.ts';
+import { approvalNotYet, describeSettings, formToSettings, monthsBefore, nextMonth, parseAmount, prevMonth, payslipLines, settingsToForm, STATUTORY_DEFAULTS } from './payroll.ts';
 
 test('settings round-trip through the form unchanged', () => {
   const s = { ...STATUTORY_DEFAULTS, pfEnabled: true, esiEnabled: true, ptEnabled: true, ptMonthlyAmount: 150 };
@@ -103,3 +103,20 @@ test('Approve month waits until the month has ended, saying when', () => {
   assert.equal(approvalNotYet('2026-10', { ended: true, today: '2026-11-01', approvableFrom: '2026-11-01' }), null);
   assert.equal(approvalNotYet('2026-10', undefined), null);
 });
+
+test('months before a month, across a year end', () => {
+  assert.equal(prevMonth('2026-01'), '2025-12');
+  assert.equal(prevMonth('2026-11'), '2026-10');
+  assert.deepEqual(monthsBefore('2026-02', 3), ['2026-01', '2025-12', '2025-11']);
+});
+
+test('reimbursements are their own lines: not earnings, not deductions', () => {
+  const l = payslipLines({ basic: 20000 }, [{ kind: 'REIMBURSEMENT', amount: 1500, note: 'Travel' }, { kind: 'BONUS', amount: 500 }]);
+  assert.deepEqual(l.reimbursements.map((x) => [x.label, x.amount]), [['Reimbursement (Travel)', 1500]]);
+  assert.equal(l.totalEarnings, 20500);
+  assert.equal(l.totalReimbursements, 1500);
+  const server = payslipLines(null, [], undefined, { earnings: [], deductions: [], reimbursements: [{ code: 'REIMBURSEMENT', label: 'Reimbursement', amount: 300 }] });
+  assert.equal(server.totalReimbursements, 300);
+  assert.deepEqual(payslipLines(null, [], undefined, { earnings: [], deductions: [] }).reimbursements, []);
+});
+

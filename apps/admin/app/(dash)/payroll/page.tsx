@@ -1,18 +1,18 @@
 'use client';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Lock, Plus, Settings2, Trash2, Unlock, Wallet } from 'lucide-react';
+import { CheckCircle2, FileText, Lock, Plus, Settings2, Trash2, Unlock, Wallet } from 'lucide-react';
 import { ApiError, del, get, post, put } from '@/lib/api';
 import { fmtDateTime, todayISO } from '@/lib/format';
 import { useMe } from '@/lib/me';
-import { ADJUSTMENT_LABEL, approvalNotYet, describeSettings, formToSettings, isCarry, monthLabel, nextMonth, settingsToForm, STATUS, type SettingsForm, type StatutorySettings } from '@/lib/payroll';
+import { ADJUSTMENT_KIND_OPTIONS as KINDS, ADJUSTMENT_LABEL, approvalNotYet, describeSettings, formToSettings, isCarry, monthLabel, nextMonth, settingsToForm, STATUS, type SettingsForm, type StatutorySettings } from '@/lib/payroll';
 import { LinkButton, Badge, Button, Callout, Card, ConfirmButton, EmptyState, Field, InlineError, Input, KeyValue, Modal, PageHeader, QueryState, Select, Table, Td, Textarea, Th } from '@/components/ui';
 import { ExportMenu } from '@/components/export-menu';
-import { exportUrl } from '@/lib/download';
+import { payrollFiles } from '@/components/payroll-reports';
 import { PayForm, PAY_TYPE_LABEL, inr } from '@/components/pay-form';
 import { UnconfirmedDays } from '@/components/day-close';
+import { PayslipDetailsForm } from '@/components/payslip-details-form';
 
-const KINDS = { ADVANCE: 'Advance (deducted)', BONUS: 'Bonus', ALLOWANCE: 'Allowance', DEDUCTION: 'Deduction' } as const;
 /** A money cell: a dash for nothing, so the columns that matter stand out. */
 const m = (n: number | null | undefined) => (n ? inr(n) : '—');
 
@@ -32,12 +32,17 @@ export default function PayrollPage() {
 
 function Payroll() {
   const qc = useQueryClient();
+  // Only the owner approves or reopens a month; the accountant prepares it (pay, adjustments, settings) and may mark it paid.
+  const { me, isOwner } = useMe();
+  const canApprove = me?.permissions?.approvePayroll ?? isOwner;
+  const canMarkPaid = me?.permissions?.markPayrollPaid ?? isOwner;
   const [month, setMonth] = useState(todayISO().slice(0, 7));
   const [payFor, setPayFor] = useState<any | null>(null);
   const [adjustFor, setAdjustFor] = useState<any | null>(null);
   const [reopening, setReopening] = useState(false);
   const [approving, setApproving] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   // The month view (attendance, adjustments, pay setup) and the register (earnings, deductions, totals).
   const data = useQuery({ queryKey: ['payroll', month], queryFn: () => get(`/payroll/${month}`) });
   const register = useQuery({ queryKey: ['payroll', month, 'register'], queryFn: () => get(`/payroll/${month}/register`) });
@@ -68,13 +73,11 @@ function Payroll() {
           <>
             <Input type="month" aria-label="Month" value={month} onChange={(e) => setMonth(e.target.value)} className="w-auto" />
             <Button onClick={() => setSettingsOpen(true)}><Settings2 className="h-4 w-4" aria-hidden /> Deduction settings</Button>
+            <Button onClick={() => setDetailsOpen(true)}><FileText className="h-4 w-4" aria-hidden /> Payslip details</Button>
             <ExportMenu
               label="Export"
               heading={`${period}${run ? '' : ' · draft, not approved'}`}
-              reports={[
-                { label: 'Salary sheet', name: `salary_${month}${run ? '' : '_draft'}`, url: (fmt) => exportUrl(`/payroll/${month}/salary.csv`, {}, fmt), disabled: !month },
-                { label: 'Payroll register', name: `payroll_register_${month}${run ? '' : '_draft'}`, url: (fmt) => exportUrl(`/payroll/${month}/register`, {}, fmt), formats: ['xlsx', 'pdf'], disabled: !month },
-              ]}
+              reports={payrollFiles(month, !!run)}
             />
           </>
         }
@@ -89,7 +92,8 @@ function Payroll() {
             {run ? (run.status === 'PAID' ? `paid ${fmtDateTime(run.paid_at)}` : `approved ${fmtDateTime(run.approved_at)}${run.approved_by_name ? ` by ${run.approved_by_name}` : ''}`) : 'draft — numbers update as attendance changes'}
           </p>
         </div>
-        {!run && (
+        {!run && !canApprove && <p className="text-xs text-gray-600">The owner approves this month when it is ready.</p>}
+        {!run && canApprove && (
           <div className="flex flex-col items-end gap-1">
             <Button variant="primary" disabled={!payable || openDays.length > 0 || unconfirmed.isLoading || !totals || !!notYet} aria-describedby={notYet ? 'approve-not-yet' : undefined} onClick={() => setApproving(true)}>
               <Lock className="h-4 w-4" aria-hidden /> Approve month
@@ -97,12 +101,12 @@ function Payroll() {
             {notYet && <p id="approve-not-yet" className="text-xs text-gray-600">{notYet}</p>}
           </div>
         )}
-        {run?.status === 'APPROVED' && (
+        {canMarkPaid && run?.status === 'APPROVED' && (
           <ConfirmButton variant="primary" loading={paid.isPending} title={`Mark ${period} as paid?`} description={`${run.employees} payslips · total ${inr(Number(run.total_net))}. Record this only after the salaries have left your bank.`} confirmLabel="Mark as paid" onConfirm={() => paid.mutate()}>
             <CheckCircle2 className="h-4 w-4" aria-hidden /> Mark as paid
           </ConfirmButton>
         )}
-        {run && (
+        {canApprove && run && (
           <Button onClick={() => setReopening(true)}>
             <Unlock className="h-4 w-4" aria-hidden /> Reopen
           </Button>
@@ -125,7 +129,7 @@ function Payroll() {
       <Card padded={false}>
         <QueryState query={register} isEmpty={(d: any) => d.rows.length === 0 && d.withoutPaySetup.length === 0} empty={<EmptyState title="Nobody to pay this month">Add employees and assign them to shifts, or set their pay.</EmptyState>}>
           {(d: any) => (
-            <Table stack={false} minWidth={1680}>
+            <Table stack={false} minWidth={1780}>
               <thead>
                 <tr>
                   <Th className="sticky left-0 z-[1]">Employee</Th>
@@ -144,6 +148,7 @@ function Payroll() {
                   <Th className="text-right">Prof. tax</Th>
                   <Th className="text-right">TDS</Th>
                   <Th className="text-right">Deductions</Th>
+                  <Th className="text-right">Reimburse­ment</Th>
                   <Th className="text-right">Net pay</Th>
                   <Th>Status</Th>
                   <Th label="Actions" />
@@ -181,6 +186,7 @@ function Payroll() {
                       <Td className="text-right tabular">{m(r.deductions.professionalTax)}</Td>
                       <Td className="text-right tabular">{m(r.deductions.tds)}</Td>
                       <Td className="text-right tabular font-medium">{m(r.deductions.total)}</Td>
+                      <Td className="text-right tabular">{m(r.reimbursement)}</Td>
                       <Td className="text-right tabular font-semibold text-gray-900">
                         {inr(r.netPay)}
                         {r.carryForwardToNextMonth > 0 && <div className="whitespace-nowrap text-caption font-normal text-amber-700">{inr(r.carryForwardToNextMonth)} to next month</div>}
@@ -209,7 +215,7 @@ function Payroll() {
                         <span className="font-medium">{p.fullName}</span> <span className="text-xs text-gray-500">{p.employeeCode}</span>
                       </Td>
                       <Td><Badge tone="amber">not set</Badge></Td>
-                      <Td colSpan={16} className="text-xs text-gray-500">Not paid until a salary is set.</Td>
+                      <Td colSpan={17} className="text-xs text-gray-500">Not paid until a salary is set.</Td>
                       <Td>
                         <div className="flex justify-end">{row && <Button size="sm" variant="ghost" onClick={() => setPayFor(row)}>Set pay</Button>}</div>
                       </Td>
@@ -236,6 +242,7 @@ function Payroll() {
                     <Td className="text-right tabular">{m(d.totals.deductions.professionalTax)}</Td>
                     <Td className="text-right tabular">{m(d.totals.deductions.tds)}</Td>
                     <Td className="text-right tabular">{m(d.totals.deductions.total)}</Td>
+                    <Td className="text-right tabular">{m(d.totals.reimbursement)}</Td>
                     <Td className="text-right tabular">
                       {inr(d.totals.netPay)}
                       {d.totals.carryForwardToNextMonth > 0 && <div className="whitespace-nowrap text-caption font-normal text-amber-700">{inr(d.totals.carryForwardToNextMonth)} to next month</div>}
@@ -261,6 +268,9 @@ function Payroll() {
       <ReopenModal open={reopening} month={month} onClose={() => setReopening(false)} />
       <ApproveModal open={approving} month={month} totals={totals} openDays={openDays} onClose={() => setApproving(false)} />
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <Modal open={detailsOpen} onOpenChange={setDetailsOpen} wide title="Payslip details" description="Company details printed on every payslip: legal name, address and statutory registration numbers.">
+        {detailsOpen && <PayslipDetailsForm onDone={() => setDetailsOpen(false)} />}
+      </Modal>
     </>
   );
 }
@@ -295,6 +305,7 @@ function ApproveModal({ open, month, totals, openDays, onClose }: { open: boolea
             ['Gross earnings', inr(t.earnings.gross)],
             ['Deductions', <>{inr(t.deductions.total)}{statutory.length > 0 && <span className="block text-xs text-gray-500">{statutory.map(([l, v]) => `${l} ${inr(v)}`).join(' · ')}</span>}</>],
             ['Net pay', <strong key="net" className="tabular">{inr(t.netPay)}</strong>],
+            ...(t.reimbursement ? ([['Reimbursements (added to net pay)', inr(t.reimbursement)]] as Array<[string, string]>) : []),
             ...(t.deductions.carriedForward ? ([['Carried forward from last month', inr(t.deductions.carriedForward)]] as Array<[string, string]>) : []),
             ...(t.carryForwardToNextMonth ? ([[`Carried into ${monthLabel(nextMonth(month))}`, inr(t.carryForwardToNextMonth)]] as Array<[string, string]>) : []),
           ]}
@@ -310,7 +321,7 @@ function ApproveModal({ open, month, totals, openDays, onClose }: { open: boolea
   );
 }
 
-/** The company's statutory deductions (owner only, like the whole payroll page). */
+/** The company's statutory deductions (owner and accountant, like the whole payroll page). */
 function SettingsModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
     <Modal open={open} onOpenChange={(o) => !o && onClose()} wide title="Deduction settings" description="PF, ESI and professional tax deducted from pay. These are configurable deductions worked into payslips, not filed returns: GeoAttend does not file PF, ESI or professional tax returns or produce challans.">
@@ -431,7 +442,7 @@ function AdjustModal({ row, month, onClose }: { row: any | null; month: string; 
   });
   const remove = useMutation({ meta: { success: 'Adjustment removed', toastError: true }, mutationFn: (id: string) => del(`/payroll/adjustments/${id}`), onSuccess: () => { refresh(); onClose(); } });
   return (
-    <Modal open={!!row} onOpenChange={(o) => !o && onClose()} title={`Adjust ${month} — ${row?.employee.fullName ?? ''}`} description="Advances given during the month are taken back from this month’s pay.">
+    <Modal open={!!row} onOpenChange={(o) => !o && onClose()} title={`Adjust ${month} — ${row?.employee.fullName ?? ''}`} description="Advances given during the month are taken back from this month’s pay. Reimbursements are paid with the salary: added to net pay, not taxed and not counted for PF, ESI or professional tax.">
       {row?.adjustments?.length > 0 && (
         <ul className="mb-4 divide-y divide-gray-100 rounded-md border border-gray-200 text-sm">
           {row.adjustments.map((a: any) =>

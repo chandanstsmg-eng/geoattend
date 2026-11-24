@@ -402,6 +402,7 @@ describe('production configuration', () => {
     NODE_ENV: 'production',
     JWT_SECRET: 'k3Vq9xPz1LmT7wRb2YcN8dFh4JsG6aUe0QoZ',
     STORAGE_SIGNING_KEY: 'Yt5Rn2Kd8WqB3vLx7PzH1cMf9SgJ4aEu6ToI',
+    FIELD_ENCRYPTION_KEY: 'I4k/RIBn7YjzoAXt2LHhyoIKLCQPz1kjPW0rUz+0AUU=', // required since migration 036 (bank account numbers)
     DATABASE_URL: 'postgresql://geoattend:Str0ngPass@db.internal:5432/geoattend?sslmode=require',
     APP_DATABASE_URL: 'postgresql://geoattend_tenant:An0therPass@db.internal:5432/geoattend?sslmode=require',
     PUBLIC_API_URL: 'https://api.geoattend.in',

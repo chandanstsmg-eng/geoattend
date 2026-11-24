@@ -6,9 +6,9 @@ import { get, post } from '@/lib/api';
 import { Badge, Button, Field, InlineError, Modal, Select, Textarea } from '@/components/ui';
 import { useWorkplaces } from '@/components/filters';
 // Reading the rows (columns, aliases, In-house / Contract) lives in lib/employee-import.ts, tested there.
-import { IMPORT_TEMPLATE as TEMPLATE, toImportRows } from '@/lib/employee-import';
+import { IMPORT_TEMPLATE as TEMPLATE, PAY_COLUMNS, toImportRows } from '@/lib/employee-import';
 
-type Result = { row: number; ok: boolean; id?: string; fullName?: string; email: string; employeeCode?: string; temporaryPassword?: string; error?: string };
+type Result = { row: number; ok: boolean; id?: string; fullName?: string; email: string; employeeCode?: string; temporaryPassword?: string; error?: string; notices?: Array<{ code: string; message: string }> };
 
 function download(name: string, csv: string) {
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
@@ -81,7 +81,10 @@ export function ImportEmployees({ open, onClose }: { open: boolean; onClose: () 
                   <tr key={r.row} className="border-b border-gray-100 last:border-0">
                     <td className="w-12 px-3 py-1.5 text-xs text-gray-500">#{r.row}</td>
                     <td className="px-3 py-1.5">{r.fullName ?? r.email}</td>
-                    <td className="px-3 py-1.5">{r.ok ? <Badge tone="green">created</Badge> : <span className="text-xs text-red-700">{r.error}</span>}</td>
+                    <td className="px-3 py-1.5">
+                      {r.ok ? <Badge tone="green">created</Badge> : <span className="text-xs text-red-700">{r.error}</span>}
+                      {r.notices?.map((n) => <span key={n.code} className="block text-xs text-gray-600">{n.message}</span>)}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -100,9 +103,19 @@ export function ImportEmployees({ open, onClose }: { open: boolean; onClose: () 
             </label>
             <button type="button" className="text-primary-700 underline" onClick={() => download('employees-template.csv', TEMPLATE)}>Download template</button>
           </div>
-          <Field label="Rows" hint="First line must be the column names: Full name, Email, Employee ID (required), Phone, Department, Designation, Employment type (In-house or Contract; blank = In-house), Agency (contract staff only).">
+          <Field label="Rows" hint="First line must be the column names: Full name, Email, Employee ID (required), Phone, Department, Designation, Employment type (In-house or Contract; blank = In-house), Agency (contract staff only). Optional pay columns are listed below.">
             <Textarea rows={7} value={text} onChange={(e) => setText(e.target.value)} placeholder={TEMPLATE} className="font-mono text-xs" />
           </Field>
+          <details className="rounded-md border border-gray-200 bg-gray-50/60 px-3 py-2 text-xs text-gray-700">
+            <summary className="cursor-pointer font-medium text-gray-800">Optional pay and statutory columns</summary>
+            <p className="mt-1.5">{PAY_COLUMNS.join(', ')}. Leave any of them out or blank.</p>
+            <ul className="mt-1.5 list-disc space-y-0.5 pl-4">
+              <li>UAN: 12 digits. ESI number: 10 or 17 digits. PAN: e.g. ABCDE1234F. IFSC: e.g. SBIN0001234. Account number: 6 to 18 digits.</li>
+              <li>Aadhaar: only the last 4 digits are kept. A full number is cut to its last 4 here, before it is sent.</li>
+              <li>Payment mode: Bank, Cash or Cheque (blank = Bank).</li>
+              <li>A row with a number in the wrong format is not created; the others are. Account numbers are stored encrypted.</li>
+            </ul>
+          </details>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Assign everyone to workplace">
               <Select value={workplaceId} onChange={(e) => { setWorkplaceId(e.target.value); setShiftId(''); }}>

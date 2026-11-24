@@ -338,7 +338,7 @@ const COMPANY_SELECT = `
   SELECT o.id, o.name, o.phone, o.created_at, o.updated_at, o.status_reason, o.status_changed_at, o.registration, o.registration_source,
          e.name AS edition_name, ${STANDING_COLUMNS},
          (SELECT count(*)::int FROM users u WHERE u.org_id = o.id AND u.role = 'EMPLOYEE' AND u.is_active) AS employees,
-         (SELECT count(*)::int FROM users u JOIN administrator_profiles ap ON ap.user_id = u.id WHERE u.org_id = o.id AND u.role = 'ADMIN' AND u.is_active AND ap.access = 'SUPERVISOR') AS supervisors,
+         (SELECT count(*)::int FROM users u JOIN administrator_profiles ap ON ap.user_id = u.id WHERE u.org_id = o.id AND u.role = 'ADMIN' AND u.is_active AND ap.access IN ('SUPERVISOR', 'MANAGER')) AS supervisors,
          (SELECT count(*)::int FROM users u JOIN administrator_profiles ap ON ap.user_id = u.id WHERE u.org_id = o.id AND u.role = 'ADMIN' AND u.is_active AND ap.access = 'OWNER') AS owners,
          (SELECT max(u.last_login_at) FROM users u WHERE u.org_id = o.id) AS last_sign_in_at
   FROM organizations o JOIN editions e ON e.code = o.edition_code`;

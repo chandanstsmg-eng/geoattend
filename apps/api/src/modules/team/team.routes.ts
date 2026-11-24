@@ -1,5 +1,6 @@
 /**
- * The company's administrators: owners (everything) and supervisors (their sites only).
+ * The company's administrators: owners (everything), supervisors (their team at their sites), managers (everyone at
+ * their sites) and accountants (pay matters, company-wide). docs/ROLES.md.
  * Owners add, change and deactivate administrators; anyone can mark themselves away.
  */
 import crypto from 'node:crypto';
@@ -8,9 +9,9 @@ import { z } from 'zod';
 import { getPool, one, q, tx } from '../../db/pool.js';
 import { unlinkStaleSupervisors } from '../employees/employees.routes.js';
 import { badRequest, conflict } from '../../lib/errors.js';
-import { idParams, isoDate, mount, route } from '../../lib/http.js';
+import { ALL_ADMINS, idParams, isoDate, mount, route } from '../../lib/http.js';
 import { hashPassword } from '../../lib/password.js';
-import { revokeAllForUser } from '../../lib/auth.js';
+import { ADMIN_ACCESS, SITE_ROLES, revokeAllForUser, type AdminAccess } from '../../lib/auth.js';
 import { audit } from '../../lib/audit.js';
 import { emailTaken } from '../../lib/tenancy.js';
 import { assertWithinLimit } from '../../lib/company.js';
@@ -31,6 +32,12 @@ async function checkSites(orgId: string, siteIds: string[]) {
   const n = await one(`SELECT count(*)::int AS n FROM workplaces WHERE org_id = $1 AND id = ANY($2::uuid[])`, [orgId, siteIds]);
   if (n.n !== new Set(siteIds).size) throw badRequest('BAD_SITES', 'Choose workplaces of your company.');
 }
+
+/** Supervisors and managers work at their sites and need at least one; owners and accountants have none. */
+const needsSites = (access: AdminAccess) => SITE_ROLES.includes(access);
+/** Managers take a supervisor place in the plan (they run sites as supervisors do); accountants take none. */
+const takesSupervisorPlace = (access: AdminAccess) => access === 'SUPERVISOR' || access === 'MANAGER';
+const sitesRequired = (access: AdminAccess) => badRequest('SITES_REQUIRED', `Choose at least one workplace for a ${access === 'MANAGER' ? 'manager' : 'supervisor'}.`);
 
 /** The company must always keep at least one active owner. */
 async function assertAnotherOwner(orgId: string, exceptUserId: string, db?: any) {
@@ -55,29 +62,31 @@ mount(teamRouter, '/api/v1/team', 'team', [
   route({
     method: 'post',
     path: '/',
-    summary: 'Add an owner or a supervisor: a one-time temporary password (default), or an invitation link to choose their own',
+    summary: 'Add an owner, supervisor, manager or accountant: a one-time temporary password (default), or an invitation link to choose their own',
     access: 'admin',
     ownerOnly: true,
     body: z.object({
       fullName: z.string().trim().min(1).max(200),
       email: z.email().max(200),
       phone: z.string().trim().max(40).optional(),
-      access: z.enum(['OWNER', 'SUPERVISOR']),
+      access: z.enum(ADMIN_ACCESS),
+      /** Supervisors and managers: at least one. Owners and accountants: ignored (none kept). */
       siteIds: z.array(z.guid()).max(200).default([]),
       delivery: z.enum(['temporary-password', 'invitation']).default('temporary-password'),
     }),
     handler: async ({ body, user, req, res }) => {
-      if (body.access === 'SUPERVISOR' && !body.siteIds.length) throw badRequest('SITES_REQUIRED', 'Choose at least one workplace for a supervisor.');
-      await checkSites(user.orgId, body.siteIds);
+      const siteIds = needsSites(body.access) ? body.siteIds : [];
+      if (needsSites(body.access) && !siteIds.length) throw sitesRequired(body.access);
+      await checkSites(user.orgId, siteIds);
       const invite = body.delivery === 'invitation';
       const password = invite ? unusablePassword() : tempPassword();
       const hash = await hashPassword(password);
       const created = await tx(async (db) => {
-        if (body.access === 'SUPERVISOR') await assertWithinLimit('supervisor', user.orgId, db);
+        if (takesSupervisorPlace(body.access)) await assertWithinLimit('supervisor', user.orgId, db);
         if (await emailTaken(body.email)) throw conflict('EMAIL_TAKEN', 'An account with this email already exists.');
         const u = await one(`INSERT INTO users (email, password_hash, role, full_name, must_change_password, org_id) VALUES ($1,$2,'ADMIN',$3,$4,$5) RETURNING id`, [body.email, hash, body.fullName, !invite, user.orgId], db);
-        await q(`INSERT INTO administrator_profiles (user_id, phone, access, site_ids) VALUES ($1,$2,$3,$4)`, [u.id, body.phone || null, body.access, body.access === 'OWNER' ? [] : body.siteIds], db);
-        await audit({ actor: user, action: 'team.add', resourceType: 'user', resourceId: u.id, after: { ...body }, req }, db);
+        await q(`INSERT INTO administrator_profiles (user_id, phone, access, site_ids) VALUES ($1,$2,$3,$4)`, [u.id, body.phone || null, body.access, siteIds], db);
+        await audit({ actor: user, action: 'team.add', resourceType: 'user', resourceId: u.id, after: { ...body, siteIds }, req }, db);
         return { id: u.id as string, link: invite ? await issueAccountToken(u.id, 'INVITE', user.id, db) : null };
       });
       res.status(201);
@@ -115,23 +124,23 @@ mount(teamRouter, '/api/v1/team', 'team', [
     ownerOnly: true,
     params: idParams,
     scope: 'admin',
-    body: z.object({ access: z.enum(['OWNER', 'SUPERVISOR']).optional(), siteIds: z.array(z.guid()).max(200).optional(), awayUntil: isoDate.nullable().optional() }),
+    body: z.object({ access: z.enum(ADMIN_ACCESS).optional(), siteIds: z.array(z.guid()).max(200).optional(), awayUntil: isoDate.nullable().optional() }),
     handler: async ({ params, body, user, req }) => {
       const before = await one(`${SELECT} WHERE u.id = $1`, [params.id]);
-      const access = body.access ?? before.access;
-      const sites = access === 'OWNER' ? [] : (body.siteIds ?? before.site_ids);
-      if (access === 'SUPERVISOR' && !sites.length) throw badRequest('SITES_REQUIRED', 'Choose at least one workplace for a supervisor.');
-      if (before.access === 'OWNER' && access === 'SUPERVISOR') await assertAnotherOwner(user.orgId, params.id);
+      const access: AdminAccess = body.access ?? before.access;
+      const sites = needsSites(access) ? (body.siteIds ?? before.site_ids) : [];
+      if (needsSites(access) && !sites.length) throw sitesRequired(access);
+      if (before.access === 'OWNER' && access !== 'OWNER') await assertAnotherOwner(user.orgId, params.id);
       await checkSites(user.orgId, sites);
       await tx(async (db) => {
-        // An active owner becoming a supervisor takes up a supervisor place.
-        if (before.access !== 'SUPERVISOR' && access === 'SUPERVISOR' && before.is_active) await assertWithinLimit('supervisor', user.orgId, db);
+        // An active owner or accountant becoming a supervisor or manager takes up a supervisor place.
+        if (!takesSupervisorPlace(before.access) && takesSupervisorPlace(access) && before.is_active) await assertWithinLimit('supervisor', user.orgId, db);
         await q(
           `UPDATE administrator_profiles SET access = $2, site_ids = $3, away_until = CASE WHEN $4::boolean THEN $5::date ELSE away_until END WHERE user_id = $1`,
           [params.id, access, sites, 'awayUntil' in body, body.awayUntil ?? null],
           db,
         );
-        // Workers outside the new sites (or of a supervisor who became an owner) are no longer theirs.
+        // Workers outside the new sites (or of a supervisor who changed role) are no longer theirs.
         await unlinkStaleSupervisors(db, user.orgId);
       });
       const after = await one(`${SELECT} WHERE u.id = $1`, [params.id]);
@@ -176,7 +185,7 @@ mount(teamRouter, '/api/v1/team', 'team', [
       }
       await tx(async (db) => {
         const was = await one('SELECT u.is_active, ap.access FROM users u JOIN administrator_profiles ap ON ap.user_id = u.id WHERE u.id = $1', [params.id], db);
-        if (body.isActive && !was.is_active && was.access === 'SUPERVISOR') await assertWithinLimit('supervisor', user.orgId, db);
+        if (body.isActive && !was.is_active && takesSupervisorPlace(was.access)) await assertWithinLimit('supervisor', user.orgId, db);
         await q('UPDATE users SET is_active = $2, updated_at = now() WHERE id = $1', [params.id, body.isActive], db);
       });
       if (!body.isActive) {
@@ -192,6 +201,7 @@ mount(teamRouter, '/api/v1/team', 'team', [
     path: '/me/away',
     summary: 'Mark yourself away until a date (no push / e-mail alerts meanwhile), or back (null)',
     access: 'admin',
+    allow: ALL_ADMINS,
     body: z.object({ awayUntil: isoDate.nullable() }),
     handler: async ({ body, user, req }) => {
       await q('UPDATE administrator_profiles SET away_until = $2 WHERE user_id = $1', [user.id, body.awayUntil]);

@@ -1,12 +1,24 @@
 'use client';
 import { useQuery } from '@tanstack/react-query';
 import { get } from './api';
+import { asRole, canSeePay, type AdminRole } from './roles';
 
 export interface Me {
   user: { id: string; fullName: string; email: string; isDemo: boolean; mustChangePassword?: boolean };
   organization: { id: string; name: string } | null;
-  access: { role: 'OWNER' | 'SUPERVISOR'; sites: string[] | null; awayUntil: string | null } | null;
-  permissions: { publishAnnouncements: boolean } | null;
+  access: { role: AdminRole; sites: string[] | null; awayUntil: string | null } | null;
+  /** What the signer may do (API-CONTRACT-CORE.md § 1); older servers send publishAnnouncements only. */
+  permissions: {
+    publishAnnouncements: boolean;
+    viewPayroll?: boolean;
+    approvePayroll?: boolean;
+    markPayrollPaid?: boolean;
+    editPayIdentity?: boolean;
+    revealBankAccount?: boolean;
+    attendance?: boolean;
+    manageTeam?: boolean;
+    employeesReadOnly?: boolean;
+  } | null;
   demoMode: boolean;
   /** The generated sample company (a *_demo database): show the sample-data banner and chip. */
   sampleData?: boolean;
@@ -24,8 +36,15 @@ export interface Plan {
   usage?: { employees: number; supervisors: number; owners: number };
 }
 
+/**
+ * The signer's role. No access block (older sessions) reads as owner, as before; an unknown role reads as
+ * the narrowest one. Managers and accountants are never "owner": isOwner used to mean "not a supervisor".
+ */
+export const meRole = (me: Me | undefined): AdminRole => (me && !me.access ? 'OWNER' : asRole(me?.access?.role));
+
 /** The signed-in administrator (shared cache with the dashboard layout). */
 export function useMe() {
   const me = useQuery({ queryKey: ['me'], queryFn: () => get<Me>('/auth/me'), retry: false, staleTime: 5 * 60_000 });
-  return { me: me.data, isOwner: me.data?.access?.role !== 'SUPERVISOR', query: me };
+  const role = meRole(me.data);
+  return { me: me.data, role, isOwner: !!me.data && role === 'OWNER', isAccountant: role === 'ACCOUNTANT', canSeePay: !!me.data && canSeePay(role), query: me };
 }

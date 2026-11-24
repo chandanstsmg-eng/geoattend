@@ -9,10 +9,10 @@ interface InvitationInfo {
   email: string;
   fullName: string;
   company: string;
-  role: 'OWNER' | 'SUPERVISOR' | 'EMPLOYEE';
+  role: 'OWNER' | 'MANAGER' | 'SUPERVISOR' | 'ACCOUNTANT' | 'EMPLOYEE';
   expiresAt: string;
 }
-const ROLE: Record<InvitationInfo['role'], string> = { OWNER: 'Owner', SUPERVISOR: 'Supervisor', EMPLOYEE: 'Employee' };
+const ROLE: Record<InvitationInfo['role'], string> = { OWNER: 'Owner', MANAGER: 'Manager', SUPERVISOR: 'Supervisor', ACCOUNTANT: 'Accountant', EMPLOYEE: 'Employee' };
 
 export default function AcceptInvitePage() {
   const [token, setToken] = useState<string | null>(null);

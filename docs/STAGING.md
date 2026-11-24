@@ -19,7 +19,7 @@ sudo bash deploy/staging-bootstrap.sh
 `deploy/staging-bootstrap.sh`:
 - installs Docker Engine with Compose v2 and Caddy, from their official repositories;
 - opens SSH, 80 and 443 only (ufw);
-- writes `/opt/geoattend/.env` from `deploy/staging.env.example`, with new random secrets, chmod 600;
+- writes `/opt/geoattend/.env` from `deploy/staging.env.example`, with new random secrets, chmod 600 (including `FIELD_ENCRYPTION_KEY`, which encrypts employees' bank account numbers: keep a copy with the backup secrets, or restored account numbers cannot be read);
 - writes `/etc/geoattend/backup.env` from `deploy/backup.env.example`;
 - installs the backup timer, but does not enable it.
 

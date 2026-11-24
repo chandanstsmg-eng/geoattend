@@ -8,12 +8,13 @@
  * Off unless PAYROLL_ENABLED=true (guard.ts). While off, every route answers PAYROLL_DISABLED, reads included:
  * frozen payslips and run history hold salaries, so they stay closed too (kept in the database, unchanged).
  * Bank transfer files are deliberately not produced.
+ * Owners and accountants (PAY_ADMINS) use every route except approving and reopening a month, which stay with the owner.
  */
 import { Router } from 'express';
 import { z } from 'zod';
 import { one, onClient, q, tx } from '../../db/pool.js';
 import { badRequest, conflict, notFound } from '../../lib/errors.js';
-import { idParams, mount, route } from '../../lib/http.js';
+import { idParams, mount, PAY_ADMINS, route } from '../../lib/http.js';
 import { toCsv } from '../../lib/csv.js';
 import { audit } from '../../lib/audit.js';
 import { assertInOrg } from '../../lib/tenancy.js';
@@ -23,17 +24,23 @@ import { unconfirmedDays } from '../reports/insights.routes.js';
 import { assertPayrollEnabled, assertPayrollMonthOpen, lockPayrollMonth } from './guard.js';
 import { exportFormat, exportLimiter, sendReportFile } from '../reports/report-files.js';
 import { salarySheet, sendPayslipPdf, sendRegisterFile } from './payroll-files.js';
-import { buildRegister, carryNote, computeMonth, currentRun, getPayrollSettings, nextMonth, payslipLines, savePayrollSettings } from './payroll.service.js';
+import { buildRegister, carryNote, computeMonth, currentRun, getPayrollSettings, getPayslipDetails, nextMonth, payslipDetailsFor, payslipLines, savePayrollSettings, savePayslipDetails } from './payroll.service.js';
 
 
 export { computeMonth } from './payroll.service.js';
 
 const monthParam = z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Expected YYYY-MM') });
-const ADJ_KINDS = ['ADVANCE', 'BONUS', 'ALLOWANCE', 'DEDUCTION'] as const;
+/** REIMBURSEMENT: expenses paid back with salary, added to net pay only (not gross, so not PF / ESI / PT / TDS wages). */
+const ADJ_KINDS = ['ADVANCE', 'BONUS', 'ALLOWANCE', 'DEDUCTION', 'REIMBURSEMENT'] as const;
 const money = z.number().min(0).max(10_000_000);
 const percent = z.number().min(0).max(100);
 
 const runFor = (orgId: string, month: string) => currentRun(orgId, month);
+/** Blank → null (clears); otherwise trimmed. */
+const optionalText = (max: number) => z.preprocess((v) => (typeof v === 'string' ? (v.trim() === '' ? null : v.trim()) : v), z.string().max(max).nullable()).optional();
+/** Upper-cased with `strip` removed, then checked; blank → null. */
+const optionalCode = (strip: RegExp, re: RegExp, message: string) =>
+  z.preprocess((v) => (typeof v === 'string' ? (v.replace(strip, '') === '' ? null : v.replace(strip, '').toUpperCase()) : v), z.string().regex(re, message).nullable()).optional();
 
 /**
  * Whether a month has ended in the company's time zone: the one rule for approval, also shown on the payroll page
@@ -61,6 +68,7 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
     summary: 'Statutory deduction settings (PF, ESI, Professional Tax); all off until the owner turns them on',
     access: 'admin',
     ownerOnly: true,
+    allow: PAY_ADMINS,
     handler: async ({ user }) => {
       assertPayrollEnabled();
       return getPayrollSettings(user.orgId);
@@ -72,6 +80,7 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
     summary: 'Change the statutory deduction settings (applies to months not yet approved; fields left out keep their value)',
     access: 'admin',
     ownerOnly: true,
+    allow: PAY_ADMINS,
     body: z.object({
       pfEnabled: z.boolean().optional(),
       pfEmployeeRate: percent.optional(),
@@ -98,6 +107,50 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
     },
   }),
 
+  // ── company details printed on payslips ──
+  route({
+    method: 'get',
+    path: '/payslip-details',
+    summary: 'Company details printed on payslips (legal name, address, PF / ESI codes, TAN, PAN, whether bank details show)',
+    access: 'admin',
+    ownerOnly: true,
+    allow: PAY_ADMINS,
+    handler: async ({ user }) => {
+      assertPayrollEnabled();
+      return getPayslipDetails(user.orgId);
+    },
+  }),
+  route({
+    method: 'put',
+    path: '/payslip-details',
+    summary: 'Change the company details printed on payslips (fields left out keep their value, null clears; audited)',
+    access: 'admin',
+    ownerOnly: true,
+    allow: PAY_ADMINS,
+    body: z.object({
+      legalName: optionalText(200),
+      registeredAddress: optionalText(500),
+      /** EPFO establishment code, e.g. MHBAN0012345 or MHBAN0012345000 (spaces and slashes ignored). */
+      pfEstablishmentCode: optionalCode(/[\s/-]+/g, /^[A-Z]{5}[0-9]{7}([0-9]{3})?$/, 'A PF establishment code looks like MHBAN0012345 (optionally with a 3-digit extension)'),
+      esiEmployerCode: optionalCode(/[\s-]+/g, /^[0-9]{17}$/, 'An ESI employer code has 17 digits'),
+      tan: optionalCode(/\s+/g, /^[A-Z]{4}[0-9]{5}[A-Z]$/, 'A TAN looks like BLRA12345B'),
+      companyPan: optionalCode(/\s+/g, /^[A-Z]{5}[0-9]{4}[A-Z]$/, 'A PAN looks like ABCDE1234F'),
+      showBankOnPayslip: z.boolean().optional(),
+    }),
+    handler: async ({ body, user, req }) => {
+      assertPayrollEnabled();
+      return tx(async (db) => {
+        await q(`SELECT pg_advisory_xact_lock(727035, hashtext($1))`, [user.orgId], db); // the same lock as the statutory settings
+        const { updatedAt: _u, ...before } = await getPayslipDetails(user.orgId, db);
+        const merged = { ...before, ...Object.fromEntries(Object.entries(body).filter(([, v]) => v !== undefined)) };
+        const after = await savePayslipDetails(user.orgId, merged, user.id, db);
+        const { updatedAt: _a, ...saved } = after;
+        await audit({ actor: user, action: 'payroll.payslip_details', resourceType: 'organization', resourceId: user.orgId, before, after: saved, req }, db);
+        return after;
+      });
+    },
+  }),
+
   // ── pay setup ──
   route({
     method: 'get',
@@ -105,6 +158,7 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
     summary: "An employee's pay setup (null if not set)",
     access: 'admin',
     ownerOnly: true,
+    allow: PAY_ADMINS,
     params: idParams,
     scope: 'employee',
     handler: async ({ params }) => {
@@ -118,6 +172,7 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
     summary: 'Set how an employee is paid, their statutory opt-outs and monthly TDS',
     access: 'admin',
     ownerOnly: true,
+    allow: PAY_ADMINS,
     params: idParams,
     scope: 'employee',
     body: z.object({
@@ -161,9 +216,10 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
   route({
     method: 'post',
     path: '/adjustments',
-    summary: 'Add an advance, bonus, allowance or deduction for a month',
+    summary: 'Add an advance, bonus, allowance, deduction or reimbursement for a month',
     access: 'admin',
     ownerOnly: true,
+    allow: PAY_ADMINS,
     body: z.object({ employeeId: z.guid(), month: monthParam.shape.month, kind: z.enum(ADJ_KINDS), amount: z.number().positive().max(10_000_000), note: z.string().trim().max(300).optional() }),
     handler: async ({ body, user, req, res }) => {
       assertPayrollEnabled();
@@ -188,6 +244,7 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
     summary: 'Remove an adjustment (only while the month is open; carried-forward amounts go when their source month is reopened)',
     access: 'admin',
     ownerOnly: true,
+    allow: PAY_ADMINS,
     params: idParams,
     scope: 'adjustment',
     handler: async ({ params, user, req }) => {
@@ -211,6 +268,7 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
     access: 'admin',
     afterAuth: [exportLimiter],
     ownerOnly: true,
+    allow: PAY_ADMINS,
     params: idParams,
     scope: 'payslip',
     query: z.object({ format: z.enum(['json', 'pdf']).default('json') }),
@@ -218,10 +276,11 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
       // Salary details stay closed while payroll is off, frozen payslips included (Phase I review).
       assertPayrollEnabled();
       const slip = await one(`${payslipSelect} WHERE p.id = $1`, [params.id]);
+      const payslipDetails = slip ? await payslipDetailsFor(user.orgId, slip.employee_id) : null;
       if (slip && query.format === 'pdf') {
-        return sendPayslipPdf({ user, req, res }, { id: slip.id, month: slip.month, status: slip.run_status, paidAt: slip.paid_at, superseded: !!slip.superseded_at, companyName: slip.company_name, data: slip.data });
+        return sendPayslipPdf({ user, req, res }, { id: slip.id, month: slip.month, status: slip.run_status, paidAt: slip.paid_at, superseded: !!slip.superseded_at, companyName: slip.company_name, data: slip.data, details: payslipDetails });
       }
-      return slip && { ...slip, lines: payslipLines(slip.data) };
+      return slip && { ...slip, lines: payslipLines(slip.data), payslipDetails };
     },
   }),
 
@@ -232,6 +291,7 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
     summary: 'Payroll for a month: frozen payslips if approved, otherwise live numbers',
     access: 'admin',
     ownerOnly: true,
+    allow: PAY_ADMINS,
     params: monthParam,
     handler: async ({ params, user }) => {
       // Checked before the frozen payslips too: they hold every employee's salary.
@@ -252,6 +312,7 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
     access: 'admin',
     afterAuth: [exportLimiter],
     ownerOnly: true,
+    allow: PAY_ADMINS,
     params: monthParam,
     query: z.object({ format: z.enum(['json', 'xlsx', 'pdf']).default('json') }),
     handler: async ({ params, query, user, req, res }) => {
@@ -330,6 +391,7 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
     summary: 'Mark an approved month as paid',
     access: 'admin',
     ownerOnly: true,
+    allow: PAY_ADMINS,
     params: monthParam,
     handler: async ({ params, user, req }) => {
       assertPayrollEnabled();
@@ -386,6 +448,7 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
     summary: 'Every revision of a month, newest first, including superseded runs',
     access: 'admin',
     ownerOnly: true,
+    allow: PAY_ADMINS,
     params: monthParam,
     handler: async ({ params, user }) => {
       assertPayrollEnabled(); // totals and who approved them are payroll information too
@@ -405,6 +468,7 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
     access: 'admin',
     afterAuth: [exportLimiter],
     ownerOnly: true,
+    allow: PAY_ADMINS,
     raw: true,
     params: monthParam,
     query: z.object({ format: exportFormat }),

@@ -7,7 +7,7 @@
  */
 export interface PayLineAdjustment {
   id?: string;
-  kind: 'ADVANCE' | 'BONUS' | 'ALLOWANCE' | 'DEDUCTION';
+  kind: 'ADVANCE' | 'BONUS' | 'ALLOWANCE' | 'DEDUCTION' | 'REIMBURSEMENT';
   amount: number;
   note?: string | null;
   source?: 'MANUAL' | 'CARRY_FORWARD';
@@ -17,6 +17,8 @@ export interface PayLineAdjustment {
 export interface ServerPayLines {
   earnings: Array<{ code: string; label: string; amount: number; note?: string | null }>;
   deductions: Array<{ code: string; label: string; amount: number; note?: string | null }>;
+  /** Only when there is one: paid with salary, added to net pay, not taxed. */
+  reimbursements?: Array<{ code: string; label: string; amount: number; note?: string | null }>;
 }
 
 export interface PayLine {
@@ -26,7 +28,7 @@ export interface PayLine {
   amount: number;
 }
 
-const LABEL = { ADVANCE: 'Advance recovered', BONUS: 'Bonus', ALLOWANCE: 'Allowance', DEDUCTION: 'Deduction' } as const;
+const LABEL = { ADVANCE: 'Advance recovered', BONUS: 'Bonus', ALLOWANCE: 'Allowance', DEDUCTION: 'Deduction', REIMBURSEMENT: 'Reimbursement (not taxed)' } as const;
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 
 export function payLines(result: object | null | undefined, adjustments: PayLineAdjustment[] | null | undefined, server?: ServerPayLines | null): PayLine[] {
@@ -35,6 +37,7 @@ export function payLines(result: object | null | undefined, adjustments: PayLine
     return [
       ...server.earnings.filter((l) => l.code !== 'BASIC').map((l, i) => ({ key: `${l.code}-${i}`, label: label(l), amount: num(l.amount) })),
       ...server.deductions.map((l, i) => ({ key: `${l.code}-d${i}`, label: label(l), amount: -num(l.amount) })),
+      ...(server.reimbursements ?? []).map((l, i) => ({ key: `${l.code}-r${i}`, label: `${LABEL.REIMBURSEMENT}${l.note ? ` (${l.note})` : ''}`, amount: num(l.amount) })),
     ].filter((l) => l.amount !== 0);
   }
   const r = (result ?? {}) as Record<string, unknown>;
@@ -62,6 +65,8 @@ export function payLines(result: object | null | undefined, adjustments: PayLine
     ...kinds('ADVANCE').map(adj(-1)),
     ...kinds('DEDUCTION').map(adj(-1)),
     { key: 'carried', label: carryLabel, amount: -carried },
+    // Added to net pay after deductions; not part of gross.
+    ...kinds('REIMBURSEMENT').map(adj(1)),
   ];
   return lines.filter((l) => l.amount !== 0);
 }

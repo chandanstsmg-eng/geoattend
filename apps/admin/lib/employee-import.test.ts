@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { IMPORT_TEMPLATE, importColumn, parseCsv, parseImportType, toImportRows } from './employee-import.ts';
+import { IMPORT_TEMPLATE, importColumn, parseCsv, parseImportMode, parseImportType, toImportRows } from './employee-import.ts';
 
 test('CSV: quotes, doubled quotes, tabs and CRLF', () => {
   assert.deepEqual(parseCsv('a,"b, c","say ""hi"""\r\nd\te,f\n\n'), [['a', 'b, c', 'say "hi"'], ['d', 'e', 'f']]);
@@ -48,3 +48,28 @@ test('an unknown type, or an agency for in-house staff, is reported by row', () 
 test('missing required columns are named', () => {
   assert.deepEqual(toImportRows('Name,Type\nA,Contract').missing, ['Email', 'Employee ID']);
 });
+
+test('optional pay columns are read and tidied; a full Aadhaar is cut to its last 4', () => {
+  const r = toImportRows('Name,Email,Code,PAN,UAN,ESI number,IFSC,Account number,Aadhaar,Payment mode,Bank name\nA,a@x.com,1, abcde1234f ,1001 2345 6789,12-3456-7890,sbin0001234,1234 5678 9012,1234 5678 9012,NEFT,  State   Bank ');
+  assert.deepEqual(r.problems, []);
+  const row = r.rows[0]!;
+  assert.equal(row.pan, 'ABCDE1234F');
+  assert.equal(row.uan, '100123456789');
+  assert.equal(row.esiNumber, '1234567890');
+  assert.equal(row.bankIfsc, 'SBIN0001234');
+  assert.equal(row.bankAccountNumber, '123456789012');
+  assert.equal(row.aadhaar, '9012');
+  assert.equal(row.paymentMode, 'BANK');
+  assert.equal(row.bankName, 'State Bank');
+});
+
+test('payment modes, and blank pay columns are not sent', () => {
+  assert.equal(parseImportMode('Cash'), 'CASH');
+  assert.equal(parseImportMode('cheque'), 'CHEQUE');
+  assert.equal(parseImportMode(''), null);
+  assert.equal(parseImportMode('crypto'), undefined);
+  const r = toImportRows(IMPORT_TEMPLATE);
+  assert.ok(!('pan' in r.rows[0]!) && !('paymentMode' in r.rows[0]!));
+  assert.equal(toImportRows('Name,Email,Code,Payment mode\nA,a@x.com,1,crypto').problems.length, 1);
+});
+

@@ -71,8 +71,8 @@ export async function notify(db: Queryable, outbox: Outbox, n: NotifyInput) {
   }
 
   const settings = await getSettings(row.org_id, db);
-  // Who gets push / e-mail: this company's administrators who are not away; supervisors only
-  // for their own sites; overdue-approval escalations go to owners only.
+  // Who gets push / e-mail: this company's administrators who are not away; supervisors and managers only
+  // for their own sites (accountants have none); overdue-approval escalations go to owners only.
   const site = row.workplace_id ?? (n.employeeId ? (await one(`SELECT ${employeeSite('$1')} AS wp`, [n.employeeId], db))?.wp : null);
   // The manager named on the roster entry for this session's shift and date is told as well.
   const manager = n.sessionId
@@ -88,8 +88,9 @@ export async function notify(db: Queryable, outbox: Outbox, n: NotifyInput) {
     : null;
   const recipients = `u.is_active AND u.role = 'ADMIN' AND u.org_id = $2 AND (${n.type === 'SOS' ? 'true OR ' : ''}ap.away_until IS NULL OR ap.away_until < ${localDaySql(orgTimezoneSql('$2'))})
     AND (ap.access = 'OWNER' OR ($4::boolean IS NOT TRUE AND (u.id = $5::uuid OR ($3::uuid = ANY(ap.site_ids)
-         -- approved policy (Phase I): about an employee, only that employee's own supervisor at the site is told
-         AND ($6::uuid IS NULL OR EXISTS (SELECT 1 FROM employee_profiles tp WHERE tp.user_id = $6::uuid AND tp.supervisor_id = u.id))))))`;
+         -- approved policy (Phase I): about an employee, only that employee's own supervisor at the site is told;
+         -- a manager (no team rule) is told about everyone at their sites
+         AND (ap.access = 'MANAGER' OR $6::uuid IS NULL OR EXISTS (SELECT 1 FROM employee_profiles tp WHERE tp.user_id = $6::uuid AND tp.supervisor_id = u.id))))))`;
   const ownersOnly = n.type === 'APPROVAL_OVERDUE';
   const always = n.type === 'SOS'; // a safety alert is never left to the inbox alone
   if ((always || settings.alerts.webPushTypes.includes(n.type)) && config.push.vapidPrivateKey) {

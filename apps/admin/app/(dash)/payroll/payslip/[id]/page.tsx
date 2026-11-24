@@ -45,7 +45,7 @@ export default function PayslipPage() {
         </Button>
       </div>
       {pdf.dialog}
-      <QueryState query={slip}>{(p: any) => <PayslipView slip={{ ...p.data, lines: p.lines, companyName: p.company_name, status: p.run_status, approvedAt: fmtDate(p.approved_at?.slice(0, 10)) }} />}</QueryState>
+      <QueryState query={slip}>{(p: any) => <PayslipView slip={{ ...p.data, lines: p.lines, payslipDetails: p.payslipDetails, companyName: p.company_name, status: p.run_status, approvedAt: fmtDate(p.approved_at?.slice(0, 10)) }} />}</QueryState>
     </>
   );
 }

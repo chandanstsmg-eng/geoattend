@@ -132,7 +132,7 @@ export async function assertWithinLimit(kind: 'employee' | 'supervisor', orgId: 
   const r = await one(
     kind === 'employee'
       ? `SELECT o.employee_limit AS lim, (SELECT count(*)::int FROM users u WHERE u.org_id = o.id AND u.role = 'EMPLOYEE' AND u.is_active) AS used FROM organizations o WHERE o.id = $1`
-      : `SELECT o.supervisor_limit AS lim, (SELECT count(*)::int FROM users u JOIN administrator_profiles ap ON ap.user_id = u.id WHERE u.org_id = o.id AND u.role = 'ADMIN' AND u.is_active AND ap.access = 'SUPERVISOR') AS used FROM organizations o WHERE o.id = $1`,
+      : `SELECT o.supervisor_limit AS lim, (SELECT count(*)::int FROM users u JOIN administrator_profiles ap ON ap.user_id = u.id WHERE u.org_id = o.id AND u.role = 'ADMIN' AND u.is_active AND ap.access IN ('SUPERVISOR', 'MANAGER')) AS used FROM organizations o WHERE o.id = $1`,
     [orgId],
     db,
   );
@@ -142,11 +142,11 @@ export async function assertWithinLimit(kind: 'employee' | 'supervisor', orgId: 
   }
 }
 
-/** Active employees and supervisors of a company (shown next to the limits). */
+/** Active employees and supervisors of a company (shown next to the limits). Managers count as supervisors (plan places). */
 export async function companyUsage(orgId: string, db?: Queryable) {
   return (await one(
     `SELECT (SELECT count(*)::int FROM users u WHERE u.org_id = $1 AND u.role = 'EMPLOYEE' AND u.is_active) AS employees,
-            (SELECT count(*)::int FROM users u JOIN administrator_profiles ap ON ap.user_id = u.id WHERE u.org_id = $1 AND u.role = 'ADMIN' AND u.is_active AND ap.access = 'SUPERVISOR') AS supervisors,
+            (SELECT count(*)::int FROM users u JOIN administrator_profiles ap ON ap.user_id = u.id WHERE u.org_id = $1 AND u.role = 'ADMIN' AND u.is_active AND ap.access IN ('SUPERVISOR', 'MANAGER')) AS supervisors,
             (SELECT count(*)::int FROM users u JOIN administrator_profiles ap ON ap.user_id = u.id WHERE u.org_id = $1 AND u.role = 'ADMIN' AND u.is_active AND ap.access = 'OWNER') AS owners`,
     [orgId],
     db,

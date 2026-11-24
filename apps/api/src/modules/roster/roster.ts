@@ -253,9 +253,9 @@ mount(rosterRouter, '/api/v1/roster', 'roster', [
     handler: async ({ query, user }) =>
       q(
         `SELECT u.id, u.full_name, ap.access FROM users u JOIN administrator_profiles ap ON ap.user_id = u.id
-         WHERE u.org_id = $1 AND u.role = 'ADMIN' AND u.is_active
+         WHERE u.org_id = $1 AND u.role = 'ADMIN' AND u.is_active AND ap.access <> 'ACCOUNTANT'
            AND (ap.access = 'OWNER' OR $2::uuid IS NULL OR $2::uuid = ANY(ap.site_ids))
-         ORDER BY (ap.access = 'SUPERVISOR') DESC, u.full_name`,
+         ORDER BY (ap.access IN ('SUPERVISOR', 'MANAGER')) DESC, u.full_name`,
         [user.orgId, query.workplaceId ?? null],
       ),
   }),

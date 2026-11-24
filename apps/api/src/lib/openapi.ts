@@ -1,6 +1,6 @@
 /** Builds an OpenAPI 3.1 document from the route registry (zod → JSON Schema). */
 import { z } from 'zod';
-import { registry } from './http.js';
+import { allowedRoles, registry } from './http.js';
 
 function schema(s: z.ZodType | undefined) {
   if (!s) return undefined;
@@ -27,6 +27,7 @@ export function buildOpenApi() {
       summary: def.summary,
       security: def.access === 'public' ? [] : [{ bearer: [] }, { cookie: [] }],
       'x-access': def.access,
+      ...(def.access === 'admin' || def.access === 'authenticated' ? { 'x-admin-roles': allowedRoles(def) } : {}),
       parameters: [...params(def.params, 'path'), ...params(def.query, 'query')],
       ...(def.body ? { requestBody: { required: true, content: { 'application/json': { schema: schema(def.body) } } } } : {}),
       responses: {

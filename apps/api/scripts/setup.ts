@@ -29,6 +29,7 @@ if (fs.existsSync(envPath)) {
   set('PG_PASSWORD', rand(18));
   set('JWT_SECRET', rand(48));
   set('STORAGE_SIGNING_KEY', rand(48));
+  set('FIELD_ENCRYPTION_KEY', crypto.randomBytes(32).toString('base64'));
   set('VAPID_PUBLIC_KEY', vapid.publicKey);
   set('VAPID_PRIVATE_KEY', vapid.privateKey);
   set('DEMO_PASSWORD', demoPassword);

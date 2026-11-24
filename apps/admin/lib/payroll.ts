@@ -87,7 +87,7 @@ export function describeSettings(s: StatutorySettings): string[] {
 
 export interface Adjustment {
   id?: string;
-  kind: 'ADVANCE' | 'BONUS' | 'ALLOWANCE' | 'DEDUCTION';
+  kind: 'ADVANCE' | 'BONUS' | 'ALLOWANCE' | 'DEDUCTION' | 'REIMBURSEMENT';
   amount: number;
   note?: string | null;
   /** Missing on payslips approved before carry-forward existed: treated as entered by hand. */
@@ -95,8 +95,21 @@ export interface Adjustment {
   carried_from_month?: string | null;
 }
 
-export const ADJUSTMENT_LABEL = { ADVANCE: 'Advance recovered', BONUS: 'Bonus', ALLOWANCE: 'Allowance', DEDUCTION: 'Deduction' } as const;
+export const ADJUSTMENT_LABEL = { ADVANCE: 'Advance recovered', BONUS: 'Bonus', ALLOWANCE: 'Allowance', DEDUCTION: 'Deduction', REIMBURSEMENT: 'Reimbursement' } as const;
+
+/** The kinds as offered when adding an adjustment (payroll page). */
+export const ADJUSTMENT_KIND_OPTIONS = {
+  ADVANCE: 'Advance (deducted)',
+  BONUS: 'Bonus',
+  ALLOWANCE: 'Allowance',
+  DEDUCTION: 'Deduction',
+  REIMBURSEMENT: 'Reimbursement (not taxed, added to net pay)',
+} as const;
 export const isCarry = (a: Pick<Adjustment, 'source'>) => a.source === 'CARRY_FORWARD';
+/** Whether an adjustment raises pay (bonus, allowance, reimbursement) or is taken from it (advance, deduction). */
+export const adjustmentAddsToPay = (kind: string) => kind !== 'ADVANCE' && kind !== 'DEDUCTION';
+/** An adjustment's label; unknown kinds (a newer server) show as sent. */
+export const adjustmentLabel = (kind: string) => (ADJUSTMENT_LABEL as Record<string, string>)[kind] ?? kind;
 
 export type Line = { key: string; label: string; amount: number };
 
@@ -106,6 +119,8 @@ const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0
 export interface ServerLines {
   earnings: Array<{ code: string; label: string; amount: number; note?: string | null }>;
   deductions: Array<{ code: string; label: string; amount: number; note?: string | null }>;
+  /** Only when there is one: paid with salary, added to net pay, not part of gross. */
+  reimbursements?: Array<{ code: string; label: string; amount: number; note?: string | null }>;
 }
 
 const sum = (l: Line[]) => Math.round(l.reduce((n, x) => n + x.amount, 0) * 100) / 100;
@@ -128,7 +143,8 @@ export function payslipLines(result: any, adjustments: Adjustment[] = [], payLab
     });
     const earnings = server.earnings.map(conv);
     const deductions = server.deductions.map(conv);
-    return { earnings, deductions, totalEarnings: sum(earnings), totalDeductions: sum(deductions) };
+    const reimbursements = (server.reimbursements ?? []).map(conv);
+    return { earnings, deductions, reimbursements, totalEarnings: sum(earnings), totalDeductions: sum(deductions), totalReimbursements: sum(reimbursements) };
   }
 
   const r = result ?? {};
@@ -156,8 +172,10 @@ export function payslipLines(result: any, adjustments: Adjustment[] = [], payLab
     ...manual.filter((a) => a.kind === 'DEDUCTION').map(adj),
     { key: 'carried', label: carryNote ?? 'Carried forward from last month', amount: carried },
   ].filter((l) => l.amount);
+  // Reimbursements are not earnings: they are added to net pay after deductions (not taxed).
+  const reimbursements = manual.filter((a) => a.kind === 'REIMBURSEMENT').map(adj);
 
-  return { earnings, deductions, totalEarnings: sum(earnings), totalDeductions: sum(deductions) };
+  return { earnings, deductions, reimbursements, totalEarnings: sum(earnings), totalDeductions: sum(deductions), totalReimbursements: sum(reimbursements) };
 }
 
 // ── months and statuses ──
@@ -167,6 +185,21 @@ export const nextMonth = (month: string) => {
   const y = Number(month.slice(0, 4));
   const m = Number(month.slice(5, 7));
   return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
+};
+
+/** The month before YYYY-MM. */
+export const prevMonth = (month: string) => {
+  const y = Number(month.slice(0, 4));
+  const m = Number(month.slice(5, 7));
+  return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
+};
+
+/** The `n` months before YYYY-MM, newest first. */
+export const monthsBefore = (month: string, n: number) => {
+  const out: string[] = [];
+  let m = month;
+  for (let i = 0; i < n; i++) out.push((m = prevMonth(m)));
+  return out;
 };
 
 /** What the server says about approving a month (GET /payroll/:month → approval), judged in the company's time zone. */

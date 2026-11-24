@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import {
   Bell,
   Building2,
+  Calculator,
   CalendarClock,
   CalendarDays,
   CalendarRange,
@@ -39,13 +40,15 @@ import {
 import { ApiError, get, post } from '@/lib/api';
 import { fmtDate } from '@/lib/format';
 import { LiveProvider, useLive } from '@/lib/live';
-import type { Me } from '@/lib/me';
+import { meRole, type Me } from '@/lib/me';
+import { canOpen, homeFor, roleLabel, type AdminRole } from '@/lib/roles';
 import { AwayDialog, isAway, useSetAway } from '@/components/away-control';
 import { SosBanner } from '@/components/sos-banner';
 import { cx, EmptyState, ErrorState, Menu, Spinner } from '@/components/ui';
 import { Lockup, Mark } from '@/components/brand';
 
-type NavItem = { href: string; label: string; icon: typeof Bell; owner?: boolean };
+// Who sees an item is decided by lib/roles.ts (the same table closes the page itself).
+type NavItem = { href: string; label: string; icon: typeof Bell };
 type NavGroup = { title: string; items: NavItem[] };
 
 // The two monitoring views sit above the groups: they are where every day starts.
@@ -61,11 +64,11 @@ const NAV: NavGroup[] = [
     title: 'Workforce',
     items: [
       { href: '/employees', label: 'Employees', icon: Users },
-      { href: '/team', label: 'Supervisors', icon: UserCog, owner: true },
-      { href: '/workplaces', label: 'Workplaces', icon: Building2, owner: true },
+      { href: '/team', label: 'Team & roles', icon: UserCog },
+      { href: '/workplaces', label: 'Workplaces', icon: Building2 },
       { href: '/roster', label: 'Rosters', icon: CalendarRange },
       // Creating and editing shifts is owner-only; supervisors pick existing shifts in the roster.
-      { href: '/shifts', label: 'Shifts', icon: CalendarClock, owner: true },
+      { href: '/shifts', label: 'Shifts', icon: CalendarClock },
     ],
   },
   {
@@ -83,7 +86,8 @@ const NAV: NavGroup[] = [
     items: [
       { href: '/reports', label: 'Reports', icon: FileBarChart },
       { href: '/reports/employee-month', label: 'Employee monthly report', icon: CalendarDays },
-      { href: '/payroll', label: 'Payroll', icon: Wallet, owner: true },
+      { href: '/accountant', label: 'Accountant dashboard', icon: Calculator },
+      { href: '/payroll', label: 'Payroll', icon: Wallet },
     ],
   },
   {
@@ -96,15 +100,15 @@ const NAV: NavGroup[] = [
   {
     title: 'Administration',
     items: [
-      { href: '/settings', label: 'Settings', icon: Settings, owner: true },
-      { href: '/audit', label: 'Audit log', icon: ShieldCheck, owner: true },
+      { href: '/settings', label: 'Settings', icon: Settings },
+      { href: '/audit', label: 'Audit log', icon: ShieldCheck },
       { href: '/privacy', label: 'Privacy policy', icon: Lock },
     ],
   },
 ];
 
 /** Pages of an optional module are shown only when the company's plan includes it (the API refuses them otherwise). */
-const MODULE_PAGES: Record<string, 'payroll' | 'announcements' | 'overtime'> = { '/payroll': 'payroll', '/announcements': 'announcements', '/overtime': 'overtime' };
+const MODULE_PAGES: Record<string, 'payroll' | 'announcements' | 'overtime'> = { '/payroll': 'payroll', '/accountant': 'payroll', '/announcements': 'announcements', '/overtime': 'overtime' };
 const moduleOn = (href: string, me: Me) => {
   const m = MODULE_PAGES[href];
   if (!m) return true;
@@ -193,7 +197,8 @@ const initials = (name: string) =>
     .map((p) => p[0]!.toUpperCase())
     .join('');
 
-function UserMenu({ me, isOwner, onAway, onSessions, onSignOut }: { me: Me; isOwner: boolean; onAway: () => void; onSessions: () => void; onSignOut: () => void }) {
+function UserMenu({ me, role, onAway, onSessions, onSignOut }: { me: Me; role: AdminRole; onAway: () => void; onSessions: () => void; onSignOut: () => void }) {
+  const isOwner = role === 'OWNER';
   const away = isAway(me.access?.awayUntil);
   const back = useSetAway();
   return (
@@ -208,7 +213,7 @@ function UserMenu({ me, isOwner, onAway, onSessions, onSignOut }: { me: Me; isOw
           </span>
           <span className="hidden min-w-0 leading-tight md:block">
             <span className="block max-w-40 truncate text-body-sm font-semibold text-gray-900">{me.user.fullName}</span>
-            <span className="block text-xs text-gray-500">{isOwner ? 'Owner' : 'Supervisor'}{away ? ' · away' : ''}</span>
+            <span className="block text-xs text-gray-500">{roleLabel(role)}{away ? ' · away' : ''}</span>
           </span>
           {/* Named by its content (visible name and role, then "account menu"); on phones the name is not shown, so it is read out instead. */}
           <span className="sr-only md:hidden">{me.user.fullName}</span>
@@ -223,7 +228,7 @@ function UserMenu({ me, isOwner, onAway, onSessions, onSignOut }: { me: Me; isOw
               <span className="block truncate font-medium text-gray-900">{me.user.fullName}</span>
               <span className="block truncate">{me.user.email}</span>
               <span className="mt-0.5 block truncate">
-                {isOwner ? 'Owner' : 'Supervisor'}
+                {roleLabel(role)}
                 {me.organization ? ` · ${me.organization.name}` : ''}
               </span>
             </span>
@@ -294,22 +299,30 @@ function Shell({ children, me }: { children: ReactNode; me: Me }) {
     savePrefs(p);
   };
 
-  const isOwner = me.access?.role !== 'SUPERVISOR';
-  // The API refuses these for supervisors; without this a typed address showed controls that fail on save.
-  const ownerPage = NAV.flatMap((g) => g.items).some((n) => n.owner && isActive(n.href, path));
-  // Supervisors see day-to-day pages only (the API refuses the rest anyway).
-  const groups = (me.demoMode ? [...NAV, { title: 'Demo', items: [{ href: '/demo', label: 'Demo simulator', icon: FlaskConical, owner: true }] }] : NAV)
-    .map((g) => ({ ...g, items: g.items.filter((n) => (isOwner || !n.owner) && moduleOn(n.href, me)) }))
+  const role = meRole(me);
+  const isOwner = role === 'OWNER';
+  // Operations roles (owner, manager, supervisor) watch attendance; the accountant works on pay only.
+  const ops = role !== 'ACCOUNTANT';
+  // The API refuses pages outside a role; without this a typed address showed controls that fail on save.
+  const closed = !canOpen(role, path);
+  // The accountant's home is their own dashboard, not the attendance overview.
+  useEffect(() => {
+    if (path === '/' && homeFor(role) !== '/') router.replace(homeFor(role));
+  }, [path, role, router]);
+  // Each role sees its own pages only (the API refuses the rest anyway).
+  const groups = (me.demoMode ? [...NAV, { title: 'Demo', items: [{ href: '/demo', label: 'Demo simulator', icon: FlaskConical }] }] : NAV)
+    .map((g) => ({ ...g, items: g.items.filter((n) => canOpen(role, n.href) && moduleOn(n.href, me)) }))
     .filter((g) => g.items.length > 0);
+  const top = TOP.filter((n) => canOpen(role, n.href));
   // Arriving on a page inside a collapsed group (a link, the back button) opens that group again.
   const currentGroup = groups.find((g) => g.items.some((n) => isActive(n.href, path)))?.title;
   // The most specific match wins: /reports/employee-month is its own item, not also "Reports".
-  const current = [...TOP, ...groups.flatMap((g) => g.items)].filter((n) => isActive(n.href, path)).sort((a, b) => b.href.length - a.href.length)[0];
+  const current = [...top, ...groups.flatMap((g) => g.items)].filter((n) => isActive(n.href, path)).sort((a, b) => b.href.length - a.href.length)[0];
   useEffect(() => {
     if (currentGroup && prefs.closed.includes(currentGroup)) update({ ...prefs, closed: prefs.closed.filter((t) => t !== currentGroup) });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path]);
-  const waiting = useQuery({ queryKey: ['approvals', 'count'], queryFn: () => get<{ total: number }>('/approvals/count'), refetchInterval: 60_000 }).data?.total ?? 0;
+  const waiting = useQuery({ queryKey: ['approvals', 'count'], queryFn: () => get<{ total: number }>('/approvals/count'), refetchInterval: 60_000, enabled: ops }).data?.total ?? 0;
   // The rail only applies on wide screens; the phone drawer always shows labels.
   const rail = prefs.rail && !open;
 
@@ -372,7 +385,7 @@ function Shell({ children, me }: { children: ReactNode; me: Me }) {
         {...(open ? { role: 'dialog', 'aria-modal': true } : {})}
       >
         <div className={cx('flex h-16 shrink-0 items-center gap-2.5 border-b border-gray-100', rail ? 'justify-center px-2' : 'px-4')}>
-          <Link href="/" className="flex min-w-0 items-center gap-2.5 rounded-md" aria-label="GeoAttend by DhishaAI — overview">
+          <Link href={homeFor(role)} className="flex min-w-0 items-center gap-2.5 rounded-md" aria-label={`GeoAttend by DhishaAI — ${ops ? 'overview' : 'accountant dashboard'}`}>
             {rail ? <Mark className="h-9 w-9 shrink-0" /> : <Lockup />}
           </Link>
           <button ref={closeButton} className="ml-auto rounded-md p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-900 lg:hidden" onClick={closeMenu} aria-label="Close menu">
@@ -380,7 +393,7 @@ function Shell({ children, me }: { children: ReactNode; me: Me }) {
           </button>
         </div>
         <nav className="flex-1 overflow-y-auto px-3 py-3" onScroll={() => setTip(null)}>
-          <ul className="space-y-0.5">{TOP.map(item)}</ul>
+          {top.length > 0 && <ul className="space-y-0.5">{top.map(item)}</ul>}
           {groups.map((g) => {
             const expanded = rail || !prefs.closed.includes(g.title);
             const id = `nav-${g.title.toLowerCase().replace(/\W+/g, '-')}`;
@@ -463,19 +476,32 @@ function Shell({ children, me }: { children: ReactNode; me: Me }) {
         )}
         <div className="ml-auto flex items-center gap-2 sm:gap-3">
           <FindEmployee />
-          <span className="hidden sm:inline-flex"><LiveIndicator /></span>
+          {ops && <span className="hidden sm:inline-flex"><LiveIndicator /></span>}
           <BellButton />
           <span className="hidden h-6 w-px bg-gray-200 sm:block" aria-hidden />
-          <UserMenu me={me} isOwner={isOwner} onAway={() => setAwayOpen(true)} onSessions={() => setSessionsOpen(true)} onSignOut={signOut} />
+          <UserMenu me={me} role={role} onAway={() => setAwayOpen(true)} onSessions={() => setSessionsOpen(true)} onSignOut={signOut} />
         </div>
       </header>
-      <SosBanner />
+      {ops && <SosBanner />}
       <SubscriptionBanner plan={me.plan} isOwner={isOwner} />
       {me.sampleData && <SampleBanner />}
-      <main id="main" tabIndex={-1} inert={open || undefined} className="mx-auto max-w-[1600px] outline-none px-4 pb-[max(2rem,env(safe-area-inset-bottom))] pt-5 sm:px-6 lg:px-8 lg:pt-6">{ownerPage && !isOwner ? <EmptyState title="Not available">This page is for company owners.</EmptyState> : children}</main>
+      <main id="main" tabIndex={-1} inert={open || undefined} className="mx-auto max-w-[1600px] outline-none px-4 pb-[max(2rem,env(safe-area-inset-bottom))] pt-5 sm:px-6 lg:px-8 lg:pt-6">{path === '/' && homeFor(role) !== '/' ? <Spinner label="Opening your dashboard…" /> : closed ? <NotForRole role={role} /> : children}</main>
       <AwayDialog open={awayOpen} onOpenChange={setAwayOpen} />
       <SessionsDialog open={sessionsOpen} onOpenChange={setSessionsOpen} />
     </div>
+  );
+}
+
+/** A page outside the signer's role: a plain explanation and the way home, instead of failing requests. */
+function NotForRole({ role }: { role: AdminRole }) {
+  return (
+    <EmptyState title="Not available for your role" action={<Link href={homeFor(role)} className="text-sm font-medium text-primary-700 underline">{role === 'ACCOUNTANT' ? 'Go to the accountant dashboard' : 'Go to the overview'}</Link>}>
+      {role === 'ACCOUNTANT'
+        ? 'As an accountant you see pay matters only: payroll, employees’ pay details, payroll reports and notifications.'
+        : role === 'OWNER'
+          ? 'This page is not part of the owner’s dashboard.'
+          : 'This page is for the company owner. Ask them if you need something changed here.'}
+    </EmptyState>
   );
 }
 
@@ -533,7 +559,8 @@ export default function DashLayout({ children }: { children: ReactNode }) {
   if (me.isLoading || !me.data) return <Spinner label="Loading dashboard…" />;
   if (me.data.user.mustChangePassword) return <ChangePassword />;
   return (
-    <LiveProvider>
+    // The accountant has no live stream (the API refuses it): pages refresh on their own timers.
+    <LiveProvider enabled={meRole(me.data) !== 'ACCOUNTANT'}>
       <Shell me={me.data}>{children}</Shell>
     </LiveProvider>
   );

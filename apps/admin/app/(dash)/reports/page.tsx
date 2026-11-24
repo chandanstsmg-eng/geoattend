@@ -8,6 +8,7 @@ import { hrsNum, shortDay, fmtDate, todayISO } from '@/lib/format';
 import { LinkButton, Button, Card, cx, EmptyState, ErrorState, Field, Input, PageHeader, QueryState, SectionHeading, SortTh, Table, Td, Th, type SortDir } from '@/components/ui';
 import { absDelta, BarChart, ChartCard, Composition, DataTable, HBarList, Kpi, StatStrip, StatStripSkeleton, LineChart, pctDelta, SERIES_COLORS } from '@/components/charts';
 import { useMe } from '@/lib/me';
+import { PayrollReports } from '@/components/payroll-reports';
 import { AgencySelect, DateRangeSelect, defaultRange, EmployeeSelect, EmploymentTypeSelect, SupervisorSelect, WorkplaceSelect, type DateRangeValue } from '@/components/filters';
 import { employmentFilterLabel, employmentQs, ratePct } from '@/lib/employment';
 import { HoursChart, LocationTable, SupervisorTable, WorkplaceModal } from '@/components/overview/shared';
@@ -376,6 +377,12 @@ function WorkforceSplit({ params, filterLabel }: { params: Filters; filterLabel:
 const defaults = (): { range: DateRangeValue; workplaceId: string; supervisorId: string; employeeId: string; employmentType: string; agency: string; includeSimulated: boolean } => ({ range: defaultRange('30d'), workplaceId: '', supervisorId: '', employeeId: '', employmentType: '', agency: '', includeSimulated: false });
 
 export default function ReportsPage() {
+  // The accountant's reports are the payroll files; attendance analytics are for operations roles.
+  const { isAccountant } = useMe();
+  return isAccountant ? <PayrollReports /> : <AttendanceReports />;
+}
+
+function AttendanceReports() {
   const { isOwner } = useMe();
   const sim = useIncludeSimulated();
   const [f, setF] = useState(defaults);

@@ -26,10 +26,10 @@ import { audit } from '../../lib/audit.js';
 import { toCsv } from '../../lib/csv.js';
 import { orgTimezone } from '../../lib/dates.js';
 import { sendReport, type Column, type Section } from '../../lib/export.js';
-import { SUPERVISOR_SITES, employeeSite } from '../../lib/tenancy.js';
+import { employeeSite } from '../../lib/tenancy.js';
 import type { AuthUser } from '../../lib/auth.js';
 import { getSettings } from '../settings/settings.service.js';
-import { attended, defaultDate, isPending, monthlySummary, roster, withLeaveAndNoShow } from './reports.routes.js';
+import { attended, defaultDate, isPending, monthlySummary, roster, scopeSites, withLeaveAndNoShow } from './reports.routes.js';
 import { loadWorkRecords, splitRecords } from './hours.js';
 import { companyName, filterLines } from './report-files.js';
 import { employmentQuery, employmentTypeLabel, type EmploymentFilter, type EmploymentType } from '../../lib/employment.js';
@@ -103,6 +103,8 @@ export interface StatementScope {
   workplaceId?: string | null;
   /** The supervisor whose sites and team limit the statement (a supervisor's own requests, or an owner's filter). */
   supervisorId?: string | null;
+  /** The caller's own workplaces (a supervisor's or manager's `user.sites`; null = company-wide). Only narrows. */
+  sites?: string[] | null;
   includeSimulated: boolean;
   /** In-house or contract staff only, and/or one agency (the bulk statements' filters). */
   employment?: EmploymentFilter;
@@ -125,14 +127,14 @@ export async function buildStatements(s: StatementScope): Promise<Statement[]> {
   const today = await defaultDate(s.orgId, s.workplaceId ?? null);
   const workplaceId = s.workplaceId ?? null;
   const employment = { employmentType: s.employment?.employmentType ?? null, agency: s.employment?.agency ?? null };
-  const scope = { supervisorId: s.supervisorId ?? null, employeeId: s.employeeId, ...employment };
+  const scope = { supervisorId: s.supervisorId ?? null, employeeId: s.employeeId, sites: s.sites ?? null, ...employment };
 
   // The monthly report's figures (its own function), so the totals cannot differ from GET /reports/monthly.
   const summary = await monthlySummary(s.orgId, s.month, workplaceId, s.includeSimulated, scope);
   const totalsOf = new Map(summary.rows.map((r) => [r.employee_id as string, r]));
 
   // Each day's roster, filtered and judged exactly as periodSummary does (also for the days after today, shown only).
-  const sites: string[] | null = scope.supervisorId ? (await one(`SELECT ${SUPERVISOR_SITES('$1')} AS s`, [scope.supervisorId])).s : null;
+  const sites = await scopeSites(scope);
   const asThem = <T,>(fn: () => Promise<T>) => (scope.supervisorId ? asSupervisor(scope.supervisorId, fn) : fn());
   const byDay = await mapLimit(dates, DAY_LOOKUPS_AT_ONCE, async (date) =>
     asThem(async () => {
@@ -145,7 +147,7 @@ export async function buildStatements(s: StatementScope): Promise<Statement[]> {
   const work = new Map<string, { regular: number; overtime: number; incomplete: boolean }>();
   if (summary.to) {
     const { workforce } = await getSettings(s.orgId);
-    const records = await loadWorkRecords({ orgId: s.orgId, sites: null }, { from: first.toISODate()!, to: summary.to, workplaceId, includeSimulated: s.includeSimulated, supervisorId: scope.supervisorId, employeeId: s.employeeId, ...employment });
+    const records = await loadWorkRecords({ orgId: s.orgId, sites: scope.sites }, { from: first.toISODate()!, to: summary.to, workplaceId, includeSimulated: s.includeSimulated, supervisorId: scope.supervisorId, employeeId: s.employeeId, ...employment });
     for (const r of splitRecords(records, workforce, first.toISODate()!, summary.to)) {
       const key = `${r.employee_id}|${r.shift_date}`;
       const w = work.get(key) ?? { regular: 0, overtime: 0, incomplete: false };
@@ -414,6 +416,7 @@ export async function sendAllStatements(w: Who, list: Statement[], format: 'xlsx
 // ───────────────────────────── routes ─────────────────────────────
 
 const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Expected YYYY-MM');
+/** A supervisor's statements are their own team's; owners and managers may filter by a supervisor (managers within their own sites, `sites` below). */
 const supervisorOf = (user: AuthUser, asked?: string) => (user.access === 'SUPERVISOR' ? user.id : asked ?? null);
 
 /**
@@ -443,7 +446,7 @@ mount(statementRouter, '/api/v1/reports', 'reports', [
     raw: true,
     query: z.object({ month, workplaceId: z.guid().optional(), supervisorId: z.guid().optional(), ...employmentQuery, includeSimulated: z.enum(['true', 'false']).default('true'), format: z.enum(['xlsx', 'pdf']).default('xlsx') }),
     handler: async ({ query, user, req, res }) => {
-      const list = await buildStatements({ orgId: user.orgId, month: query.month, employeeId: null, workplaceId: query.workplaceId ?? null, supervisorId: supervisorOf(user, query.supervisorId), includeSimulated: query.includeSimulated === 'true', employment: { employmentType: query.employmentType, agency: query.agency } });
+      const list = await buildStatements({ orgId: user.orgId, month: query.month, employeeId: null, workplaceId: query.workplaceId ?? null, supervisorId: supervisorOf(user, query.supervisorId), sites: user.sites, includeSimulated: query.includeSimulated === 'true', employment: { employmentType: query.employmentType, agency: query.agency } });
       await sendAllStatements({ user, req, res }, list, query.format, query);
     },
   }),
@@ -458,7 +461,7 @@ mount(statementRouter, '/api/v1/reports', 'reports', [
     params: z.object({ id: z.guid() }),
     query: z.object({ month, includeSimulated: z.enum(['true', 'false']).default('true'), format: z.enum(['json', 'csv', 'xlsx', 'pdf']).default('json') }),
     handler: async ({ params, query, user, req, res }) => {
-      const [s] = await buildStatements({ orgId: user.orgId, month: query.month, employeeId: params.id, supervisorId: supervisorOf(user), includeSimulated: query.includeSimulated === 'true' });
+      const [s] = await buildStatements({ orgId: user.orgId, month: query.month, employeeId: params.id, supervisorId: supervisorOf(user), sites: user.sites, includeSimulated: query.includeSimulated === 'true' });
       if (!s) throw notFound('Employee');
       if (query.format === 'json') return void res.json(s);
       await sendStatement({ user, req, res }, s, query.format);

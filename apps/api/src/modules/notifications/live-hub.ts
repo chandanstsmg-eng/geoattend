@@ -7,6 +7,7 @@
 import type { Response } from 'express';
 import { one } from '../../db/pool.js';
 import { logger } from '../../lib/logger.js';
+import { alertSitesFor } from '../../lib/auth.js';
 
 export type LiveEvent =
   | { type: 'session.updated'; sessionId: string; employeeId: string; state: string; simulated: boolean }
@@ -37,7 +38,7 @@ export async function recheckClients() {
       [c.userId],
     ).catch(() => undefined);
     if (u === undefined) continue; // database unavailable: keep the stream and look again
-    const sites = u?.access === 'SUPERVISOR' ? (u.site_ids ?? []) : null;
+    const sites = alertSitesFor(u?.access, u?.site_ids);
     if (!u || !u.is_active || u.org_id !== c.orgId || JSON.stringify(sites) !== JSON.stringify(c.sites)) res.end();
   }
 }
