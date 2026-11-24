@@ -1,5 +1,5 @@
 /**
- * Platform super administrators: the people who run GeoAttend itself (create and suspend companies, manage
+ * Platform super administrators: the people who run TimeSync itself (create and suspend companies, manage
  * editions and subscriptions). They are not members of any company and sign in separately:
  *  - their own table (platform_admins), so no company owner can be promoted into one and none can see them;
  *  - access tokens signed with a key derived for the platform alone, and a different audience, so a company

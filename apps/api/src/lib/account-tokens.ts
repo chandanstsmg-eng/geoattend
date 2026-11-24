@@ -110,14 +110,14 @@ export async function sendInvitation(userId: string, link: { url: string; expire
     one(`SELECT u.email, u.full_name, u.role, o.name AS org_name FROM users u JOIN organizations o ON o.id = u.org_id WHERE u.id = $1`, [userId]),
   );
   if (!u) return false;
-  return sendAccountMail(u.email, `You are invited to ${u.org_name} on GeoAttend`, invitationText({ fullName: u.full_name, company: u.org_name, role: u.role, url: link.url, expiresAt: link.expiresAt }));
+  return sendAccountMail(u.email, `You are invited to ${u.org_name} on TimeSync`, invitationText({ fullName: u.full_name, company: u.org_name, role: u.role, url: link.url, expiresAt: link.expiresAt }));
 }
 
 export function invitationText(o: { fullName: string; company: string; role: string; url: string; expiresAt: string }) {
-  const where = o.role === 'EMPLOYEE' ? 'Then sign in to the GeoAttend mobile app with this e-mail address and your new password.' : 'Then sign in to the GeoAttend dashboard.';
-  return `Hello ${o.fullName},\n\nYou have been invited to ${o.company} on GeoAttend. Choose your password here:\n\n${o.url}\n\n${where}\n\nThis link works once and expires on ${new Date(o.expiresAt).toUTCString()}. If you were not expecting it, ignore this e-mail.\n`;
+  const where = o.role === 'EMPLOYEE' ? 'Then sign in to the TimeSync mobile app with this e-mail address and your new password.' : 'Then sign in to the TimeSync dashboard.';
+  return `Hello ${o.fullName},\n\nYou have been invited to ${o.company} on TimeSync. Choose your password here:\n\n${o.url}\n\n${where}\n\nThis link works once and expires on ${new Date(o.expiresAt).toUTCString()}. If you were not expecting it, ignore this e-mail.\n`;
 }
 
 export function resetText(o: { fullName: string; url: string }) {
-  return `Hello ${o.fullName},\n\nSomeone asked to reset the password of your GeoAttend account. Choose a new password here:\n\n${o.url}\n\nThis link works once and expires in ${TOKEN_TTL_MINUTES.PASSWORD_RESET} minutes. If you did not ask for it, ignore this e-mail: your password stays as it is.\n`;
+  return `Hello ${o.fullName},\n\nSomeone asked to reset the password of your TimeSync account. Choose a new password here:\n\n${o.url}\n\nThis link works once and expires in ${TOKEN_TTL_MINUTES.PASSWORD_RESET} minutes. If you did not ask for it, ignore this e-mail: your password stays as it is.\n`;
 }

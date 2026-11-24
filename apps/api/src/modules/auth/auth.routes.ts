@@ -160,7 +160,7 @@ mount(authRouter, '/api/v1/auth', 'auth', [
         await audit({ actor: null, orgId: u.org_id, action: 'auth.login_company_suspended', resourceType: 'user', resourceId: u.id, req });
         throw suspendedError();
       }
-      if (body.client === 'web' && u.role !== 'ADMIN') throw new HttpError(403, 'WRONG_APP', 'Employees sign in with the GeoAttend mobile app.');
+      if (body.client === 'web' && u.role !== 'ADMIN') throw new HttpError(403, 'WRONG_APP', 'Employees sign in with the TimeSync mobile app.');
       if (body.client === 'mobile' && u.role !== 'EMPLOYEE') throw new HttpError(403, 'WRONG_APP', 'Administrators sign in to the web dashboard.');
       if (body.client === 'mobile') await checkDeviceAtLogin(u, body.deviceId, body.platform ?? 'unknown', body.model);
       await q('UPDATE users SET failed_login_count = 0, locked_until = NULL, last_login_at = now() WHERE id = $1', [u.id]);
@@ -254,7 +254,7 @@ mount(authRouter, '/api/v1/auth', 'auth', [
     }),
     handler: async ({ body, req, res }) => {
       const signup = (await getPlatformSettings()).signup;
-      if (!signup.enabled) throw new HttpError(403, 'SIGNUP_CLOSED', 'New companies are set up by GeoAttend. Contact us to get started.');
+      if (!signup.enabled) throw new HttpError(403, 'SIGNUP_CLOSED', 'New companies are set up by TimeSync. Contact us to get started.');
       const policy = passwordPolicyError(body.password);
       if (policy) throw badRequest('WEAK_PASSWORD', policy);
       const hash = await hashPassword(body.password);
@@ -326,7 +326,7 @@ mount(authRouter, '/api/v1/auth', 'auth', [
         const u = await one(`SELECT u.id, u.email, u.full_name, u.org_id, u.is_active, o.status AS org_status FROM users u JOIN organizations o ON o.id = u.org_id WHERE lower(u.email) = lower($1)`, [body.email]);
         if (!u || !u.is_active || u.org_status !== 'ACTIVE') return;
         const link = await tx((db) => issueAccountToken(u.id, 'PASSWORD_RESET', null, db));
-        const sent = await sendAccountMail(u.email, 'Reset your GeoAttend password', resetText({ fullName: u.full_name, url: link.url }));
+        const sent = await sendAccountMail(u.email, 'Reset your TimeSync password', resetText({ fullName: u.full_name, url: link.url }));
         await audit({ actor: null, orgId: u.org_id, action: sent ? 'auth.password_reset_requested' : 'auth.password_reset_not_delivered', resourceType: 'user', resourceId: u.id, req });
       })();
       // The answer does not wait for the e-mail, so its timing does not reveal whether the account exists.

@@ -1,7 +1,7 @@
 /**
  * Local development database.
  *
- * So that GeoAttend runs with one command on a machine without Docker or a
+ * So that TimeSync runs with one command on a machine without Docker or a
  * PostgreSQL install, the API ships PostgreSQL binaries (embedded-postgres)
  * and runs a private server from data/pg using pg_ctl. The server survives a
  * crash of the Node process and is adopted on the next start.
@@ -109,7 +109,7 @@ export async function ensureDatabase(dbName = config.dbName): Promise<string> {
     } finally {
       fs.rmSync(pwFile, { force: true });
     }
-    fs.appendFileSync(path.join(PG_DIR, 'postgresql.conf'), `\n# GeoAttend local\nshared_buffers = 64MB\nmax_connections = ${config.pgMaxConnections}\ntimezone = 'UTC'\nlog_timezone = 'UTC'\n`);
+    fs.appendFileSync(path.join(PG_DIR, 'postgresql.conf'), `\n# TimeSync local\nshared_buffers = 64MB\nmax_connections = ${config.pgMaxConnections}\ntimezone = 'UTC'\nlog_timezone = 'UTC'\n`);
   }
 
   if (!(await isRunning(pg_ctl))) await startServer(pg_ctl);

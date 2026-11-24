@@ -50,7 +50,7 @@ async function smtp() {
   }
   if (!to) return report('SMTP e-mail', 'BLOCKED', 'mail server login works; give --email <address> to send a test');
   try {
-    const info = await t.sendMail({ from: config.email.from, to, subject: '[GeoAttend] Integration test', text: `Test message sent at ${stamp} by integrations:check. Reply not needed.` });
+    const info = await t.sendMail({ from: config.email.from, to, subject: '[TimeSync] Integration test', text: `Test message sent at ${stamp} by integrations:check. Reply not needed.` });
     if (!info.accepted?.length) return report('SMTP e-mail', 'FAIL', `server rejected ${to}: ${JSON.stringify(info.rejected)}`);
     report('SMTP e-mail', 'ACCEPTED', `server accepted it for ${to} (id ${info.messageId}); confirm it is in the inbox, not spam`);
   } catch (err) {
@@ -64,7 +64,7 @@ async function expo() {
   if (!to) return report('Expo push', 'BLOCKED', "give --expo-token (from a test phone's device registration)");
   const headers = { 'Content-Type': 'application/json', Accept: 'application/json', ...(config.push.expoAccessToken ? { Authorization: `Bearer ${config.push.expoAccessToken}` } : {}) };
   try {
-    const res = await fetch('https://exp.host/--/api/v2/push/send', { method: 'POST', headers, signal: AbortSignal.timeout(15_000), body: JSON.stringify({ to, title: 'GeoAttend test', body: `Integration test ${stamp}`, priority: 'high', channelId: 'attendance' }) });
+    const res = await fetch('https://exp.host/--/api/v2/push/send', { method: 'POST', headers, signal: AbortSignal.timeout(15_000), body: JSON.stringify({ to, title: 'TimeSync test', body: `Integration test ${stamp}`, priority: 'high', channelId: 'attendance' }) });
     const ticket: any = ((await res.json().catch(() => ({}))) as any)?.data;
     if (!res.ok || ticket?.status !== 'ok') return report('Expo push', 'FAIL', `Expo refused: ${res.status} ${JSON.stringify(ticket ?? {}).slice(0, 200)}`);
     // The ticket only means Expo queued it. The receipt says whether FCM/APNs took it.
@@ -92,7 +92,7 @@ async function whatsapp() {
         messaging_product: 'whatsapp',
         to,
         type: 'template',
-        template: { name: config.whatsapp.template, language: { code: config.whatsapp.language }, components: [{ type: 'body', parameters: ['GeoAttend test', stamp, 'Integration test, no action needed'].map((text) => ({ type: 'text', text })) }] },
+        template: { name: config.whatsapp.template, language: { code: config.whatsapp.language }, components: [{ type: 'body', parameters: ['TimeSync test', stamp, 'Integration test, no action needed'].map((text) => ({ type: 'text', text })) }] },
       }),
     });
     const body: any = await res.json().catch(() => ({}));
@@ -120,7 +120,7 @@ async function bucket(name: string, b: { bucket: string; region: string; endpoin
   if (!b.bucket) return report(name, 'BLOCKED', 'bucket not set');
   const s3 = new S3Client({ region: b.region || 'us-east-1', endpoint: b.endpoint || undefined, forcePathStyle: b.pathStyle, credentials: b.key ? { accessKeyId: b.key, secretAccessKey: b.secret } : undefined });
   const Key = `${b.prefix}integration-check/${randomUUID()}.txt`;
-  const body = Buffer.from(`GeoAttend integration check ${stamp}`);
+  const body = Buffer.from(`TimeSync integration check ${stamp}`);
   const sum = createHash('sha256').update(body).digest('hex');
   try {
     await s3.send(new PutObjectCommand({ Bucket: b.bucket, Key, Body: body }));

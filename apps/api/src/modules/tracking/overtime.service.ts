@@ -234,7 +234,7 @@ async function overtimeForCompany(realNow: Date) {
       audience: 'EMPLOYEE',
       severity: 'INFO',
       title: 'Your shift has ended',
-      body: `${s.shift_name} is over. Still working? Open GeoAttend and tap “Start overtime” (selfie needed). Otherwise, end your shift.`,
+      body: `${s.shift_name} is over. Still working? Open TimeSync and tap “Start overtime” (selfie needed). Otherwise, end your shift.`,
       employeeId: s.employee_id,
       sessionId: s.id,
       dedupeKey: `ot-prompt:${s.id}`,

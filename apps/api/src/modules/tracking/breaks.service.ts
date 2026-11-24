@@ -235,7 +235,7 @@ async function overdueBreaksForCompany(realNow: Date) {
         audience: 'EMPLOYEE',
         severity: 'WARNING',
         title: 'Break time is over',
-        body: `Your ${String(b.type_label).toLowerCase()} break was ${b.max_minutes} min. Your manager has been told. Open GeoAttend and tap “End break” when you are back.`,
+        body: `Your ${String(b.type_label).toLowerCase()} break was ${b.max_minutes} min. Your manager has been told. Open TimeSync and tap “End break” when you are back.`,
         employeeId: s.employee_id,
         sessionId: s.id,
         dedupeKey: `break-overdue-emp:${b.id}`,

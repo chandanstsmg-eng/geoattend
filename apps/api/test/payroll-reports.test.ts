@@ -412,10 +412,19 @@ describe('employee: processed months only', () => {
       await bytes(request(app).get(`/api/v1/me/payslips/${sepSlip.id}?format=pdf`).set(ashaAuth)).expect(200);
       expect(pdfText).toContain(fmt(1500));
       expect(pdfText).not.toContain(fmt(2000));
-      // The administrator's copy of the same payslip counts August.
+      expect(pdfText.join(' ')).toMatch(/to date \(April to this month, processed months\)/);
+      // Their YTD statement names the months it counts as processed months.
+      pdfText = [];
+      await bytes(request(app).get(`/api/v1/me/reports/ytd?fy=${FY}&format=pdf`).set(ashaAuth)).expect(200);
+      expect(pdfText.join(' ')).toContain('Processed months included: Apr 2026, May 2026, Sep 2026');
+      // The administrator's copy of the same payslip counts August, and says approved months.
       pdfText = [];
       await get(owner, `/payroll/payslips/${sepSlip.id}?format=pdf`).expect(200);
       expect(pdfText).toContain(fmt(2000));
+      expect(pdfText.join(' ')).toMatch(/to date \(April to this month, approved months\)/);
+      pdfText = [];
+      await get(owner, `/payroll/reports/ytd?fy=${FY}&employeeId=${asha.id}&format=pdf`).expect(200);
+      expect(pdfText.join(' ')).toContain('Approved months included: Apr 2026, May 2026, Aug 2026, Sep 2026');
     } finally {
       // Back to the months the other tests expect (newest first: reopening needs the later month open).
       for (const m of [SEP, AUG]) await send(owner, 'post', `/payroll/${m}/reopen`, { reason: 'Test clean-up' }).expect(200);

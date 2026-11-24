@@ -109,7 +109,7 @@ export const config = {
 
   email: {
     smtpUrl: str('SMTP_URL'),
-    from: str('EMAIL_FROM', 'GeoAttend <no-reply@example.com>'),
+    from: str('EMAIL_FROM', 'TimeSync <no-reply@example.com>'),
     adminRecipients: str('ALERT_EMAIL_RECIPIENTS')
       .split(',')
       .map((s) => s.trim())

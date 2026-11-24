@@ -20,7 +20,7 @@ async function main() {
   assertRuntimeConfig();
   assertFieldKey(); // employees' bank account numbers: refuse to start without a usable key (warns in development)
   if (!(await portFree(config.port))) {
-    logger.error(`Port ${config.port} is already in use — is GeoAttend already running in another terminal? Stop it or set API_PORT.`);
+    logger.error(`Port ${config.port} is already in use — is TimeSync already running in another terminal? Stop it or set API_PORT.`);
     process.exit(1);
   }
   const url = await ensureDatabase();
@@ -33,7 +33,7 @@ async function main() {
 
   const app = createApp();
   const server = app.listen(config.port, '0.0.0.0', () => {
-    logger.info(`GeoAttend API on http://localhost:${config.port}  (docs: /api/docs)${config.demoMode ? '  — DEMO MODE: simulator enabled' : ''}`);
+    logger.info(`TimeSync API on http://localhost:${config.port}  (docs: /api/docs)${config.demoMode ? '  — DEMO MODE: simulator enabled' : ''}`);
   });
   const stopSweeper = config.jobs.enabled ? startSweeper() : async () => undefined;
   const stopSample = sampleData ? startSampleHeartbeat() : () => undefined;

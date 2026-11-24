@@ -122,7 +122,7 @@ export async function loadStanding(orgId: string, db?: Queryable): Promise<Compa
   return standingFromRow(r);
 }
 
-export const suspendedError = () => new HttpError(403, 'COMPANY_SUSPENDED', 'This company’s GeoAttend account is suspended. Contact GeoAttend support.');
+export const suspendedError = () => new HttpError(403, 'COMPANY_SUSPENDED', 'This company’s TimeSync account is suspended. Contact TimeSync support.');
 
 /**
  * Refuses to add one more active employee or supervisor beyond the company's limit. Called inside the transaction
@@ -139,7 +139,7 @@ export async function assertWithinLimit(kind: 'employee' | 'supervisor', orgId: 
   );
   if (r && r.lim !== null && r.used >= r.lim) {
     const noun = kind === 'employee' ? 'employees' : 'supervisors';
-    throw new HttpError(403, 'PLAN_LIMIT_REACHED', `Your plan allows ${r.lim} active ${noun}, and all are in use. Deactivate one, or ask GeoAttend to raise the limit.`, { kind, limit: r.lim, used: r.used });
+    throw new HttpError(403, 'PLAN_LIMIT_REACHED', `Your plan allows ${r.lim} active ${noun}, and all are in use. Deactivate one, or ask TimeSync to raise the limit.`, { kind, limit: r.lim, used: r.used });
   }
 }
 

@@ -267,7 +267,7 @@ export function requireAuth(role?: Role) {
       if (role && user.role !== role) throw forbidden();
       // Expired past the grace period: administrators keep reading and exporting; nothing is removed. Employees keep recording attendance.
       if (user.role === 'ADMIN' && user.company?.subscription.readOnly && !SAFE_METHODS.has(req.method) && !allowedWhenReadOnly(req.originalUrl)) {
-        throw new HttpError(403, 'SUBSCRIPTION_EXPIRED', 'Your GeoAttend subscription has ended. Your data is kept and you can still view and export it; renew to make changes again.');
+        throw new HttpError(403, 'SUBSCRIPTION_EXPIRED', 'Your TimeSync subscription has ended. Your data is kept and you can still view and export it; renew to make changes again.');
       }
       (req as any).user = user;
       next();

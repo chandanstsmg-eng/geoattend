@@ -348,7 +348,7 @@ describe('e-mail over a real connection', () => {
     await processDeliveries();
     expect(received).toHaveLength(1);
     expect(received[0]).toContain('owner@test.local');
-    expect(received[0]).toContain('[GeoAttend] Shift not started');
+    expect(received[0]).toContain('[TimeSync] Shift not started');
     expect(await one(`SELECT status FROM notification_deliveries WHERE id = $1`, [id])).toEqual({ status: 'SENT' });
   });
 

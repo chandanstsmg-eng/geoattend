@@ -30,7 +30,7 @@ export async function checkDeviceAtLogin(u: { id: string; full_name: string; is_
   if (workforce.deviceBinding === 'OFF' || u.is_demo) return;
   const enforce = workforce.deviceBinding === 'ENFORCE';
   if (!deviceId) {
-    if (enforce) throw new HttpError(403, 'DEVICE_REQUIRED', 'Please update the GeoAttend app to sign in.');
+    if (enforce) throw new HttpError(403, 'DEVICE_REQUIRED', 'Please update the TimeSync app to sign in.');
     return;
   }
   const outbox = new Outbox();

@@ -48,7 +48,7 @@ export function simulatedCapturePng(width = 240, height = 180): Buffer {
   return Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     chunk('IHDR', ihdr),
-    chunk('tEXt', Buffer.from('Comment\0GeoAttend demo simulator - SIMULATED CAPTURE, not a photograph', 'latin1')),
+    chunk('tEXt', Buffer.from('Comment\0TimeSync demo simulator - SIMULATED CAPTURE, not a photograph', 'latin1')),
     chunk('IDAT', zlib.deflateSync(raw)),
     chunk('IEND', Buffer.alloc(0)),
   ]);

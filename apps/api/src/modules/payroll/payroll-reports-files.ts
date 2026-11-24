@@ -91,9 +91,10 @@ async function sendStatement({ user, req, res }: Ctx, s: StatementSpec) {
 const fileMonth = (format: StatementFormat) => (m: string) => (format === 'pdf' ? monthLabel(m) : m);
 const who = (e: { employeeCode: string | null; fullName: string }) => `${e.fullName}${e.employeeCode ? ` (${e.employeeCode})` : ''}`;
 const slug = (e: { employeeCode: string | null; fullName: string } | undefined) => (e ? `_${String(e.employeeCode ?? e.fullName).replace(/[^A-Za-z0-9_-]+/g, '_')}` : '');
-const scopeLines = (fy: string, official: string[]) => [
+/** `own`: the employee's copy (/me), which counts processed months only (those whose payslips are published). */
+const scopeLines = (fy: string, official: string[], own = false) => [
   fyLabel(fy),
-  `Approved months included: ${official.length ? official.map(monthLabel).join(', ') : 'none yet'}`,
+  `${own ? 'Processed' : 'Approved'} months included: ${official.length ? official.map(monthLabel).join(', ') : 'none yet'}`,
 ];
 
 // ───────────────────────────── YTD pay statement ─────────────────────────────
@@ -133,7 +134,7 @@ export function sendYtdFile(ctx: Ctx, format: StatementFormat, st: YtdStatement,
   }));
   return sendStatement(ctx, {
     base: 'payroll_ytd', format, query, filename: `ytd_pay_${st.fy}${slug(one)}`, title: 'Year-to-date pay statement',
-    lines: [...scopeLines(st.fy, st.officialMonths), ...(one ? [`Employee: ${who(one)}${[one.designation, one.department].filter(Boolean).map((v) => ` · ${v}`).join('')}`, `PAN: ${one.pan ?? '—'}   UAN: ${one.uan ?? '—'}`] : [`Employees: ${st.employees.length}`]), 'Reimbursements are paid with salary and are not part of gross earnings.'],
+    lines: [...scopeLines(st.fy, st.officialMonths, query.own === true), ...(one ? [`Employee: ${who(one)}${[one.designation, one.department].filter(Boolean).map((v) => ` · ${v}`).join('')}`, `PAN: ${one.pan ?? '—'}   UAN: ${one.uan ?? '—'}`] : [`Employees: ${st.employees.length}`]), 'Reimbursements are paid with salary and are not part of gross earnings.'],
     columns: ytdColumns(st), employeeColumns: [text('code', 'Employee ID'), text('name', 'Employee')], blocks, flatEmployee: !one,
     grand: { month: 'FY total', paidDays: '', lopDays: st.totals.lopDays, ...ytdCells(st, st.totals) },
     summary: {
@@ -220,7 +221,7 @@ export function sendItFile(ctx: Ctx, format: StatementFormat, st: ItStatement, q
   }));
   return sendStatement(ctx, {
     base: 'payroll_it_statement', format, query, filename: `it_statement_${st.fy}${slug(one)}`, title: 'Income tax statement (salary and TDS)',
-    lines: [...scopeLines(st.fy, st.officialMonths), ...(one ? [`Employee: ${who(one)}`, `PAN: ${one.pan ?? '—'}`] : [`Employees: ${st.employees.length}`]), IT_NOTE],
+    lines: [...scopeLines(st.fy, st.officialMonths, query.own === true), ...(one ? [`Employee: ${who(one)}`, `PAN: ${one.pan ?? '—'}`] : [`Employees: ${st.employees.length}`]), IT_NOTE],
     columns, employeeColumns: [text('code', 'Employee ID'), text('name', 'Employee'), text('pan', 'PAN')], blocks, flatEmployee: !one,
     grand: { month: 'FY total', ...cells(st.totals) },
     summary: {

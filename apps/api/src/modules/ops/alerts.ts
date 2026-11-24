@@ -53,7 +53,7 @@ async function send(a: { key: string; severity: string; message: string; opened_
     return true;
   }
   if (emails.length && config.email.smtpUrl) {
-    await mailer().sendMail({ from: config.email.from, to: emails, subject: `[GeoAttend ${a.severity}] ${a.key}`, text: `${a.message}\n\nOpened: ${new Date(a.opened_at).toISOString()}` });
+    await mailer().sendMail({ from: config.email.from, to: emails, subject: `[TimeSync ${a.severity}] ${a.key}`, text: `${a.message}\n\nOpened: ${new Date(a.opened_at).toISOString()}` });
     return true;
   }
   return false;

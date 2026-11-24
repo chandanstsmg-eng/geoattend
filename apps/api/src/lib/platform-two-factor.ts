@@ -22,7 +22,7 @@ import { base32Encode, newTotpSecret, otpauthUrl, verifyTotp } from './totp.js';
 export const CHALLENGE_MINUTES = 5;
 export const CHALLENGE_MAX_ATTEMPTS = 5;
 export const RECOVERY_CODE_COUNT = 10;
-const ISSUER = 'GeoAttend Platform';
+const ISSUER = 'TimeSync Platform';
 
 const sha256 = (v: string) => crypto.createHash('sha256').update(v).digest('hex');
 const boxKey = () => crypto.createHmac('sha256', config.jwtSecret).update('geoattend:platform-totp-secret').digest();
