@@ -44,6 +44,7 @@ export function PayrollReports() {
             <Field label="Month"><Input type="month" value={month} onChange={(e) => setMonth(e.target.value)} /></Field>
             <p className="text-sm text-gray-700">{monthLabel(month || todayISO().slice(0, 7))}{approved ? '' : ' · draft, not approved'}</p>
             <ExportMenu variant="primary" className="w-full" label="Download" heading={`${month}${approved ? '' : ' · draft'}`} reports={payrollFiles(month, approved)} />
+            <LinkButton href="/payroll/reports" className="w-full">YTD, PF, IT and reimbursement reports</LinkButton>
             <LinkButton href="/payroll" className="w-full">Open payroll</LinkButton>
           </div>
         </Card>

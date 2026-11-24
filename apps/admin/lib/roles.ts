@@ -54,6 +54,7 @@ const PAGES: Record<string, readonly AdminRole[]> = {
   '/operations': OWNER,
   '/demo': OWNER,
   '/payroll': PAY,
+  '/payroll/reports': PAY,
   '/reports': ALL,
   '/reports/employee-month': OPS,
   '/notifications': ALL,

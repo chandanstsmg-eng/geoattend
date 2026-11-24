@@ -33,7 +33,7 @@ const triggerCls = {
 };
 const sizeCls = { md: 'h-10 px-3.5 text-sm sm:h-9.5', sm: 'h-9 px-3 text-body-sm sm:h-8 sm:px-2.5' };
 
-type Job = { url: string; name: string; what: string; format: ExportFormat; excel?: () => void };
+export type Job = { url: string; name: string; what: string; format: ExportFormat; excel?: () => void; /** A plainer reason for a refusal than the API's message (payroll reports: not approved, rate limit). */ explain?: (err: unknown) => string };
 
 /**
  * Runs one download at a time and reports it. A PDF refused for its size opens a dialog with the
@@ -50,7 +50,7 @@ export function useDownload() {
       toast(`Downloaded ${name}`);
     } catch (err) {
       if (err instanceof ApiError && (err.code === 'PDF_TOO_MANY_ROWS' || err.code === 'TOO_MANY_EMPLOYEES')) setTooBig({ message: err.message, excel: err.code === 'PDF_TOO_MANY_ROWS' ? job.excel : undefined });
-      else toast(`${job.what} could not be downloaded. ${errorMessage(err)}`, 'error');
+      else toast(`${job.what} could not be downloaded. ${job.explain ? job.explain(err) : errorMessage(err)}`, 'error');
     } finally {
       setBusy(null);
     }
