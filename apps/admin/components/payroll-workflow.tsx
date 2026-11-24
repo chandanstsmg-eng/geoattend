@@ -5,13 +5,13 @@
  * Which button shows is decided in lib/payroll-approval.ts; the API decides in the end.
  */
 import { useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Check, CheckCircle2, Circle, Lock, Send, Unlock, Upload, X } from 'lucide-react';
-import { ApiError, post } from '@/lib/api';
+import { ApiError, get, post } from '@/lib/api';
 import { fmtDateTime } from '@/lib/format';
 import { monthLabel, nextMonth } from '@/lib/payroll';
-import { snapshotChanges, totalsSnapshot, workflowSteps, type Actions, type Change, type Snapshot, type Step, type Workflow } from '@/lib/payroll-approval';
-import { Button, Callout, ConfirmButton, cx, Field, InlineError, KeyValue, Modal, Textarea } from './ui';
+import { historyTitle, historyTone, snapshotChanges, totalsSnapshot, workflowSteps, type Actions, type HistoryStep, type Change, type Snapshot, type Step, type Workflow } from '@/lib/payroll-approval';
+import { Badge, Button, Callout, Card, ConfirmButton, cx, EmptyState, ErrorState, Field, InlineError, KeyValue, LoadingRows, Modal, Textarea } from './ui';
 import { inr } from './pay-form';
 
 const refreshAll = (qc: ReturnType<typeof useQueryClient>) => {
@@ -364,5 +364,44 @@ function ReopenDialog({ open, month, onClose }: { open: boolean; month: string; 
         </div>
       </form>
     </Modal>
+  );
+}
+
+// ── history ──
+
+/** Every step of the month, oldest first: requests, decisions, processing, payment and reopenings. */
+export function WorkflowHistory({ month }: { month: string }) {
+  const history = useQuery({ queryKey: ['payroll', month, 'history', 'steps'], queryFn: () => get<{ steps: HistoryStep[] }>(`/payroll/${month}/history?view=steps`) });
+  const steps = history.data?.steps ?? [];
+  return (
+    <Card title={`History of ${monthLabel(month)}`} description="Every step of this month, oldest first. Reopened months keep their earlier approvals." padded={false}>
+      {history.error ? (
+        <ErrorState error={history.error} onRetry={() => history.refetch()} />
+      ) : history.isLoading ? (
+        <LoadingRows rows={3} label="Loading the month’s history…" />
+      ) : steps.length === 0 ? (
+        <EmptyState title="Nothing yet">The month has not been sent for approval.</EmptyState>
+      ) : (
+        <ol className="divide-y divide-gray-100">
+          {steps.map((s, i) => {
+            const totals = s.snapshot ? `${s.snapshot.employees} employees · net pay ${inr(s.snapshot.net)}` : s.totalNet != null ? `${s.employees ?? 0} payslips · net pay ${inr(s.totalNet)}` : null;
+            return (
+              <li key={`${s.action}-${s.at}-${i}`} className="flex flex-col gap-1 px-4 py-2.5 text-sm sm:flex-row sm:items-start sm:gap-3">
+                <span className="shrink-0"><Badge tone={historyTone(s.action)}>{historyTitle(s)}</Badge></span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-gray-700">
+                    {s.by?.fullName ?? 'Someone'} · <time dateTime={s.at}>{fmtDateTime(s.at)}</time>
+                    {s.revision ? <span className="text-xs text-gray-500"> · revision {s.revision}</span> : null}
+                  </span>
+                  {totals && <span className="block tabular text-xs text-gray-500">{totals}</span>}
+                  {s.note && <span className="block break-words text-xs text-gray-700">Note: “{s.note}”</span>}
+                  {s.reason && <span className="block break-words text-xs text-gray-700">Reason: “{s.reason}”</span>}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </Card>
   );
 }

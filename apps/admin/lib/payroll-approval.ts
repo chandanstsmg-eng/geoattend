@@ -198,3 +198,37 @@ export function snapshotChanges(snap: Snapshot | null | undefined, totals: any):
 /** The totals sent with a request, from the register totals (what the request will freeze for the owner). */
 export const totalsSnapshot = (totals: any): Snapshot | null =>
   totals ? { employees: Number(totals.employees ?? 0), gross: Number(totals.earnings?.gross ?? 0), deductions: Number(totals.deductions?.total ?? 0), net: Number(totals.netPay ?? 0), reimbursements: Number(totals.reimbursement ?? 0) } : null;
+
+// ── history (GET /payroll/:month/history?view=steps) ──
+
+export interface HistoryStep {
+  action: 'REQUESTED' | 'APPROVED' | 'REJECTED' | 'REQUEST_REPLACED' | 'PROCESSED' | 'PAID' | 'REOPENED' | string;
+  at: string;
+  by: Person;
+  revision?: number;
+  note?: string | null;
+  reason?: string | null;
+  snapshot?: Snapshot;
+  direct?: boolean;
+  totalNet?: number;
+  employees?: number;
+}
+
+const ACTION_TEXT: Record<string, string> = {
+  REQUESTED: 'Sent for approval',
+  APPROVED: 'Approved',
+  REJECTED: 'Sent back',
+  REQUEST_REPLACED: 'Request replaced',
+  PROCESSED: 'Processed: payslips published',
+  PAID: 'Marked as paid',
+  REOPENED: 'Reopened',
+};
+
+/** The title of a history step ("Approved directly", "Sent back"…); unknown actions show as sent. */
+export function historyTitle(s: HistoryStep): string {
+  if (s.action === 'APPROVED' && s.direct) return 'Approved directly (no accountant)';
+  return ACTION_TEXT[s.action] ?? s.action;
+}
+
+export const historyTone = (a: string): 'gray' | 'amber' | 'red' | 'navy' | 'blue' | 'green' =>
+  a === 'REJECTED' || a === 'REOPENED' ? 'red' : a === 'REQUESTED' ? 'amber' : a === 'APPROVED' ? 'navy' : a === 'PROCESSED' ? 'blue' : a === 'PAID' ? 'green' : 'gray';

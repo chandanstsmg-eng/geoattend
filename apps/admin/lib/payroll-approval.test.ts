@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { downloadsBlocked, payPermissions, snapshotChanges, workflowActions, workflowOf, workflowSteps, type Workflow } from './payroll-approval.ts';
+import { downloadsBlocked, historyTitle, payPermissions, snapshotChanges, workflowActions, workflowOf, workflowSteps, type Workflow } from './payroll-approval.ts';
 
 const owner = payPermissions({ editPayroll: true, approvePayroll: true, markPayrollPaid: true }, true);
 const accountant = payPermissions({ editPayroll: true, approvePayroll: false, markPayrollPaid: true }, false);
@@ -88,4 +88,10 @@ test('snapshot changes list only the lines that differ', () => {
 test('permissions from an older server read as owner-only', () => {
   assert.deepEqual(payPermissions(null, false), { editPayroll: false, approvePayroll: false, markPayrollPaid: false });
   assert.deepEqual(payPermissions({}, true), { editPayroll: true, approvePayroll: true, markPayrollPaid: true });
+});
+
+test('history steps have a readable title', () => {
+  assert.equal(historyTitle({ action: 'APPROVED', at: '', by: null, direct: true }), 'Approved directly (no accountant)');
+  assert.equal(historyTitle({ action: 'REJECTED', at: '', by: null }), 'Sent back');
+  assert.equal(historyTitle({ action: 'SOMETHING_NEW', at: '', by: null }), 'SOMETHING_NEW');
 });

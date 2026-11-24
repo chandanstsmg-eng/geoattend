@@ -8,7 +8,7 @@ import { useMe } from '@/lib/me';
 import { ADJUSTMENT_KIND_OPTIONS as KINDS, ADJUSTMENT_LABEL, approvalNotYet, describeSettings, formToSettings, isCarry, monthLabel, nextMonth, settingsToForm, STATUS, type SettingsForm, type StatutorySettings } from '@/lib/payroll';
 import { LinkButton, Badge, Button, Callout, Card, EmptyState, Field, InlineError, Input, Modal, PageHeader, QueryState, Select, Table, Td, Textarea, Th } from '@/components/ui';
 import { ExportMenu } from '@/components/export-menu';
-import { WorkflowActions, WorkflowStepper } from '@/components/payroll-workflow';
+import { WorkflowActions, WorkflowHistory, WorkflowStepper } from '@/components/payroll-workflow';
 import { downloadsBlocked, payPermissions, stateLabel, stateTone, workflowActions, workflowOf } from '@/lib/payroll-approval';
 import { payrollFiles } from '@/components/payroll-reports';
 import { PayForm, PAY_TYPE_LABEL, inr } from '@/components/pay-form';
@@ -272,6 +272,8 @@ function Payroll() {
         Monthly salary: one day’s pay (salary ÷ days in the month) is cut for each absent or unpaid-leave day; weekly offs, holidays and paid leave are paid. Daily wage: paid per day present plus paid leave. Overtime: hourly equivalent × overtime rate.
         PF, ESI and professional tax are deducted only when turned on in Deduction settings; TDS is the monthly amount set per employee. Deductions above a month’s pay are carried into the next month at approval.
       </p>
+
+      <div className="mt-6"><WorkflowHistory month={month} /></div>
 
       <Modal open={!!payFor} onOpenChange={(o) => !o && setPayFor(null)} title={`Pay for ${payFor?.employee.fullName ?? ''}`}>
         {payFor && <PayForm employeeId={payFor.employee.id} onSaved={() => setPayFor(null)} />}
