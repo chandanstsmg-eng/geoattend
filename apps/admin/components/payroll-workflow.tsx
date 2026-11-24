@@ -134,11 +134,11 @@ export function WorkflowActions({ month, workflow, actions, totals, blockedReaso
   const draftBlocked = !!blockedReason || unconfirmed || !totals;
 
   return (
-    <>
-      <div className="flex flex-wrap items-start justify-end gap-2">
+    <div className="flex w-full flex-col gap-1 sm:w-auto sm:items-end">
+      <div className="flex flex-wrap items-start gap-2 sm:justify-end">
         {actions.send && (
           <div className="flex flex-col items-end gap-1">
-            <Button variant={actions.approveDirect ? 'secondary' : 'primary'} disabled={draftBlocked} aria-describedby={blockedReason ? 'workflow-blocked' : undefined} onClick={() => setDialog('send')}>
+            <Button variant={actions.approve ? 'secondary' : 'primary'} disabled={draftBlocked} aria-describedby={blockedReason ? 'workflow-blocked' : undefined} onClick={() => setDialog('send')}>
               <Send className="h-4 w-4" aria-hidden /> {workflow.state === 'REJECTED' ? 'Send again for approval' : workflow.state === 'PENDING_APPROVAL' ? 'Send again with the new figures' : 'Send for approval'}
             </Button>
           </div>
@@ -169,14 +169,14 @@ export function WorkflowActions({ month, workflow, actions, totals, blockedReaso
           </Button>
         )}
       </div>
-      {blockedReason && (actions.send || actions.approveDirect) && <p id="workflow-blocked" className="mt-1 text-right text-xs text-gray-600">{blockedReason}</p>}
+      {blockedReason && (actions.send || actions.approveDirect) && <p id="workflow-blocked" className="text-xs text-gray-600 sm:text-right">{blockedReason}</p>}
       <InlineError error={process.error ?? paid.error} />
 
       <SendDialog open={dialog === 'send'} month={month} totals={totals} carried={carried} onClose={() => setDialog(null)} />
       <ApproveDialog open={dialog === 'approve'} month={month} workflow={workflow} totals={totals} direct={actions.approveDirect} carried={carried} onClose={() => setDialog(null)} onAskAgain={() => setDialog('reject')} />
       <RejectDialog open={dialog === 'reject'} month={month} workflow={workflow} onClose={() => setDialog(null)} />
       <ReopenDialog open={dialog === 'reopen'} month={month} onClose={() => setDialog(null)} />
-    </>
+    </div>
   );
 }
 
