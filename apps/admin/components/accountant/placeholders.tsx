@@ -18,7 +18,5 @@ export function PayrollApprovalRequests() {
   return <ComingSoon title="Payroll approval requests">Payroll approval requests — coming in this release. You will send a month to the owner for approval and follow the answer here.</ComingSoon>;
 }
 
-/** PLACEHOLDER — replaced by the advance and loan requests list. */
-export function AdvanceLoanRequests() {
-  return <ComingSoon title="Advance & loan requests">Advance & loan requests — coming in this release. Employees’ requests for salary advances and loans, and their recovery, will appear here.</ComingSoon>;
-}
+/** Built: the advance and loan requests waiting for the accountant, and what is outstanding. */
+export { AdvanceLoanRequests } from './loan-requests';
