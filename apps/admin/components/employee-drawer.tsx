@@ -11,6 +11,7 @@ import { EMPLOYMENT_OPTIONS, employmentBody, employmentLabel } from '@/lib/emplo
 import { SessionTimeline } from './session-timeline';
 import { RosterEntryForm } from './roster-form';
 import { PayForm } from './pay-form';
+import { PayIdentityCard } from './pay-identity-card';
 import { DayReplay } from './day-replay';
 import { useMe } from '@/lib/me';
 import { InvitationResult, type Invitation } from './invitation';
@@ -204,6 +205,7 @@ function ProfileTab({ e, onChanged }: { e: any; onChanged: () => void }) {
           <PayForm employeeId={e.id} />
         </Card>
       )}
+      {me?.features?.payroll && <PayIdentityCard employeeId={e.id} employeeName={e.full_name} />}
 
       <FaceCard employeeId={e.id} />
       <PhonesCard employeeId={e.id} />
@@ -268,6 +270,7 @@ function AccountantProfile({ e }: { e: any }) {
           <PayForm employeeId={e.id} />
         </Card>
       )}
+      {me?.features?.payroll && <PayIdentityCard employeeId={e.id} employeeName={e.full_name} />}
     </div>
   );
 }
