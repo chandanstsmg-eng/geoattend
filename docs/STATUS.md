@@ -189,6 +189,7 @@ repayments posted at payroll approval and voided on reopen, skips, lump sums, ea
 | Payslip PDF (report template) | Each instalment after the statutory lines ("Loan EMI 3/12"; principal · interest when it carries interest; any part deferred), with its own YTD by loan | `payslip-template.test.ts`, `loans.test.ts` (real loan data) |
 | Reports | YTD statement: one `LOAN_EMI` deduction column; register and salary files: "Loan EMI" column only when a month has one | `loans.test.ts`, `payroll-files.test.ts` |
 | Employee's own reports | `/me/reports/ytd`, `/me/reports/it-statement` and the YTD on their own payslip PDF count processed months only, as the payslips they can see; administrators' reports count approved, processed and paid months | `payroll-reports.test.ts` |
+| Bank changes | A change of an employee's bank account, IFSC or payment mode by anyone but an owner notifies every owner (`PAY_BANK_CHANGED`, WARNING, addressed to each; masked before / after). The salary sheet carries no bank details, so they are not part of the approval fingerprint | `pay-identity.test.ts` |
 | Employee's own loans | `/me/loans` shows processed months only: an approved, unprocessed month's instalment is still upcoming and a loan it paid off still active, until the month is processed | `loans-review.test.ts` |
 
 ## Security and production blockers (4 Nov 2026)

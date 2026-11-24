@@ -8,6 +8,8 @@
  *  - Aadhaar: only the last 4 digits are ever stored. A full 12-digit number sent to us is cut to its last 4, and the
  *    response says so (notice AADHAAR_TRUNCATED).
  *  - Every change is audited, with masked values only.
+ *  - A change of bank account, IFSC or payment mode by anyone but an owner is notified to every owner
+ *    (PAY_BANK_CHANGED, addressed to each; masked values only), so pay cannot be redirected unseen.
  */
 import type { Request } from 'express';
 import { z } from 'zod';
@@ -17,6 +19,8 @@ import type { AuthUser } from '../../lib/auth.js';
 import { notFound } from '../../lib/errors.js';
 import { decryptField, encryptField } from '../../lib/field-crypto.js';
 import { idParams, PAY_ADMINS, route } from '../../lib/http.js';
+import { Outbox } from '../notifications/live-hub.js';
+import { notify } from '../notifications/notify.js';
 
 export const PAYMENT_MODES = ['BANK', 'CASH', 'CHEQUE'] as const;
 const PAN = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
@@ -91,11 +95,49 @@ const accountContext = (employeeId: string) => `employee_pay_identity.bank_accou
 /** A masked copy for the audit log: what changed, never a full number. */
 const forAudit = ({ updatedAt: _a, updatedBy: _b, ...m }: MaskedIdentity) => m;
 
+/** Where pay goes: the fields whose change by a non-owner every owner is told about. */
+const bankChanges = (before: MaskedIdentity, after: MaskedIdentity, accountSent: boolean) => {
+  const out: string[] = [];
+  if (accountSent && before.bankAccountLast4 !== after.bankAccountLast4) out.push(`account ${before.bankAccountMasked ?? 'none'} → ${after.bankAccountMasked ?? 'none'}`);
+  else if (accountSent && before.hasBankAccount) out.push(`account re-entered (still ending ${after.bankAccountLast4 ?? '—'})`);
+  if (before.bankIfsc !== after.bankIfsc) out.push(`IFSC ${before.bankIfsc ?? 'none'} → ${after.bankIfsc ?? 'none'}`);
+  if (before.paymentMode !== after.paymentMode) out.push(`payment mode ${before.paymentMode} → ${after.paymentMode}`);
+  return out;
+};
+
+async function notifyOwnersOfBankChange(db: Queryable, outbox: Outbox, actor: Pick<AuthUser, 'id' | 'orgId'> & { fullName?: string }, employeeId: string, changes: string[], before: MaskedIdentity, after: MaskedIdentity) {
+  const emp = await one(`SELECT full_name FROM users WHERE id = $1`, [employeeId], db);
+  const by = actor.fullName ?? (await one(`SELECT full_name FROM users WHERE id = $1`, [actor.id], db))?.full_name ?? 'An administrator';
+  const owners = await q(
+    `SELECT u.id FROM users u LEFT JOIN administrator_profiles ap ON ap.user_id = u.id WHERE u.org_id = $1 AND u.role = 'ADMIN' AND u.is_active AND COALESCE(ap.access, 'OWNER') = 'OWNER' AND u.id <> $2`,
+    [actor.orgId, actor.id],
+    db,
+  );
+  const stamp = Date.now();
+  for (const o of owners) {
+    await notify(db, outbox, {
+      type: 'PAY_BANK_CHANGED',
+      severity: 'WARNING',
+      orgId: actor.orgId,
+      recipientId: o.id,
+      body: `${by} changed where ${emp?.full_name ?? 'an employee'} is paid: ${changes.join('; ')}.`,
+      data: {
+        employeeId,
+        changedBy: actor.id,
+        before: { bankAccountLast4: before.bankAccountLast4, bankIfsc: before.bankIfsc, paymentMode: before.paymentMode },
+        after: { bankAccountLast4: after.bankAccountLast4, bankIfsc: after.bankIfsc, paymentMode: after.paymentMode },
+      },
+      dedupeKey: `pay-bank:${employeeId}:${stamp}:${o.id}`,
+    });
+  }
+}
+
 /**
  * Saves the fields given (omitted ones are kept, null clears), inside `db`. Returns the masked result and any notices.
  * The employee must already be known to belong to the caller's company (route scope or the import that created them).
+ * `outbox`: where the owners' PAY_BANK_CHANGED notifications go live (flushed by the caller after commit).
  */
-export async function savePayIdentity(db: Queryable, actor: Pick<AuthUser, 'id' | 'role' | 'orgId'>, employeeId: string, body: PayIdentityInput, req?: Request, action = 'pay_identity.update') {
+export async function savePayIdentity(db: Queryable, actor: Pick<AuthUser, 'id' | 'role' | 'orgId'> & Partial<Pick<AuthUser, 'access' | 'fullName'>>, employeeId: string, body: PayIdentityInput, req?: Request, action = 'pay_identity.update', outbox = new Outbox()) {
   const notices: Notice[] = [];
   const aadhaarIn = body.aadhaar !== undefined ? body.aadhaar : body.aadhaarLast4;
   let aadhaarLast4: string | null | undefined = aadhaarIn;
@@ -133,6 +175,9 @@ export async function savePayIdentity(db: Queryable, actor: Pick<AuthUser, 'id' 
   );
   const after = await readIdentity(employeeId, db);
   await audit({ actor, action, resourceType: 'user', resourceId: employeeId, before: forAudit(before), after: { ...forAudit(after), bankAccountChanged: account !== undefined }, req }, db);
+  const changes = bankChanges(before, after, account !== undefined);
+  // An employee created by the import gets their first details (no change of where pay goes); any other change counts.
+  if (changes.length && action !== 'pay_identity.import' && (actor.access ?? 'OWNER') !== 'OWNER') await notifyOwnersOfBankChange(db, outbox, actor, employeeId, changes, before, after);
   return { ...after, notices };
 }
 
@@ -240,7 +285,10 @@ export const payIdentityRoutes = [
     body: payIdentityBody,
     handler: async ({ params, body, user, req }) => {
       if (!(await one(`SELECT 1 FROM users WHERE id = $1 AND role = 'EMPLOYEE'`, [params.id]))) throw notFound('Employee');
-      return tx((db) => savePayIdentity(db, user, params.id, body, req));
+      const outbox = new Outbox();
+      const saved = await tx((db) => savePayIdentity(db, user, params.id, body, req, 'pay_identity.update', outbox));
+      outbox.flush();
+      return saved;
     },
   }),
   route({

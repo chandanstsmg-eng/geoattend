@@ -214,3 +214,26 @@ describe('company isolation of the new table', () => {
     expect(bList.items.map((r: any) => r.employeeId)).toEqual([bEmp.id]);
   });
 });
+
+describe('owners are told when someone else changes where pay goes', () => {
+  const notes = (employeeId: string) => q(`SELECT recipient_id, severity, body, data FROM notifications WHERE type = 'PAY_BANK_CHANGED' AND data->>'employeeId' = $1 ORDER BY created_at`, [employeeId]);
+  it("an accountant's change of account, IFSC or payment mode notifies every owner, masked; an owner's own change and other fields do not", async () => {
+    const e = await createEmployee({ workplaceId: base.workplaceId });
+    await send(owner, 'put', url(e.id), { bankAccountNumber: '111122223333', bankIfsc: 'HDFC0001234' }).expect(200);
+    expect(await notes(e.id)).toEqual([]); // the owner's own change
+    await send(accountant, 'put', url(e.id), { pan: 'ABCDE1234F', bankName: 'HDFC Bank' }).expect(200);
+    expect(await notes(e.id)).toEqual([]); // not where pay goes
+    await send(accountant, 'put', url(e.id), { bankAccountNumber: '999988887777', bankIfsc: 'ICIC0004321' }).expect(200);
+    const [n, ...rest] = await notes(e.id);
+    expect(rest).toEqual([]);
+    expect(n).toMatchObject({ recipient_id: base.adminId, severity: 'WARNING', data: { employeeId: e.id, before: { bankAccountLast4: '3333', bankIfsc: 'HDFC0001234', paymentMode: 'BANK' }, after: { bankAccountLast4: '7777', bankIfsc: 'ICIC0004321', paymentMode: 'BANK' } } });
+    expect(n.body).toContain('account XXXXXX3333 → XXXXXX7777');
+    expect(n.body).toContain('IFSC HDFC0001234 → ICIC0004321');
+    expect(JSON.stringify(n)).not.toMatch(/111122223333|999988887777/);
+    // Addressed to the owner: in their inbox, not the accountant's.
+    expect((await owner.agent.get('/api/v1/notifications?type=PAY_BANK_CHANGED').expect(200)).body.items.some((x: any) => x.data.employeeId === e.id)).toBe(true);
+    expect((await accountant.agent.get('/api/v1/notifications?type=PAY_BANK_CHANGED').expect(200)).body.items).toEqual([]);
+    await send(accountant, 'put', url(e.id), { paymentMode: 'CASH' }).expect(200);
+    expect((await notes(e.id)).at(-1).body).toContain('payment mode BANK → CASH');
+  });
+});

@@ -141,6 +141,8 @@ export const NOTIFICATION_TYPES = [
   'PAYSLIP_PUBLISHED',
   'LOAN_REQUESTED',
   'LOAN_DECIDED',
+  // To each owner: someone else changed an employee's bank account, IFSC or payment mode.
+  'PAY_BANK_CHANGED',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -194,6 +196,7 @@ export const NOTIFICATION_LABELS: Record<NotificationType, string> = {
   PAYSLIP_PUBLISHED: 'Your payslip is ready',
   LOAN_REQUESTED: 'Advance / loan request',
   LOAN_DECIDED: 'Advance / loan decision',
+  PAY_BANK_CHANGED: 'Bank details changed',
 };
 
 /** Salary advances and loans (apps/api modules/loans, docs/LOANS.md). */

@@ -78,6 +78,7 @@ their payroll request approved or sent back) reach them in the inbox, the count,
 | `auth.routes.ts /me` `demoMode` | false (owners only) | false |
 | `loans.service.ts` advance / loan chain ([LOANS.md](LOANS.md)) | the MANAGER step for everyone at their sites; see and act on requests at that step; terms and timeline only, never what payroll collected (`payHidden`, as supervisors) | the ACCOUNTANT step (final: rate, first deduction month), except requests they raised (those go to the owner); every approved loan; skip / repay / close / cancel (also owners) |
 | `notify.ts` notifications for one person (`recipient_id`) | receive loan requests at their step | receive loan requests at their step (no attendance alerts) |
+| `pay-identity.ts` bank details | none | change them; each change of bank account, IFSC or payment mode notifies every owner (`PAY_BANK_CHANGED`, addressed to each owner, last 4 digits only) |
 
 ## Changing roles
 
