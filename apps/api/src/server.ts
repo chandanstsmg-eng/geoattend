@@ -7,6 +7,7 @@ import { closePool, databaseRoleProblems, getPool, initPool, prepareTenantLogin 
 import { migrate } from './db/migrate.js';
 import { createApp } from './app.js';
 import { startSweeper } from './modules/jobs/sweeper.js';
+import { assertFieldKey } from './lib/field-crypto.js';
 
 function portFree(port: number) {
   return new Promise<boolean>((resolve) => {
@@ -17,6 +18,7 @@ function portFree(port: number) {
 
 async function main() {
   assertRuntimeConfig();
+  assertFieldKey(); // employees' bank account numbers: refuse to start without a usable key (warns in development)
   if (!(await portFree(config.port))) {
     logger.error(`Port ${config.port} is already in use — is GeoAttend already running in another terminal? Stop it or set API_PORT.`);
     process.exit(1);

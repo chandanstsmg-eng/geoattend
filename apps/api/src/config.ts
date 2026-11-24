@@ -61,6 +61,12 @@ export const config = {
   dbName: str('PG_DATABASE', 'geoattend'),
 
   jwtSecret: str('JWT_SECRET'),
+  /**
+   * Key for fields encrypted inside the database (employees' bank account numbers; lib/field-crypto.ts): 32 random
+   * bytes, base64 (or 64 hex characters). Required in production. In development and tests a key derived from JWT_SECRET is used, with a warning.
+   * Changing it makes every stored account number unreadable: keep it with the backups' secrets.
+   */
+  fieldEncryptionKey: str('FIELD_ENCRYPTION_KEY'),
   accessTokenTtlSec: int('ACCESS_TOKEN_TTL_SEC', 15 * 60),
   refreshTokenTtlDays: int('REFRESH_TOKEN_TTL_DAYS', 30),
   cookieSecure: bool('COOKIE_SECURE', nodeEnv === 'production'),
@@ -170,6 +176,24 @@ const isPublicHttps = (url: string) => {
   }
 };
 
+/** Why a FIELD_ENCRYPTION_KEY value cannot be used (null when it can). Never includes the value. */
+export function fieldKeyProblem(value: string): string | null {
+  const v = value.trim();
+  if (!v) return 'FIELD_ENCRYPTION_KEY is required: 32 random bytes, base64 (e.g. openssl rand -base64 32).';
+  if (PLACEHOLDER.test(v)) return 'FIELD_ENCRYPTION_KEY is still a placeholder value.';
+  if (!fieldKeyBytes(v)) return 'FIELD_ENCRYPTION_KEY must be exactly 32 bytes, base64-encoded (openssl rand -base64 32) or as 64 hex characters (openssl rand -hex 32).';
+  return null;
+}
+
+/** The 32 key bytes of a FIELD_ENCRYPTION_KEY value: base64, or 64 hex characters (what deploy/staging-bootstrap.sh generates). */
+export function fieldKeyBytes(value: string): Buffer | null {
+  const v = value.trim();
+  if (/^[0-9a-fA-F]{64}$/.test(v)) return Buffer.from(v, 'hex');
+  if (!/^[A-Za-z0-9+/_-]+={0,2}$/.test(v)) return null;
+  const b = Buffer.from(v, 'base64');
+  return b.length === 32 ? b : null;
+}
+
 /** Everything wrong with a production environment, as readable lines. Takes the raw variables so each rule can be tested. */
 export function productionConfigErrors(env: Record<string, string | undefined>) {
   const e: string[] = [];
@@ -179,6 +203,8 @@ export function productionConfigErrors(env: Record<string, string | undefined>) 
     else if (PLACEHOLDER.test(get(k))) e.push(`${k} is still a placeholder value.`);
   }
   if (get('JWT_SECRET') && get('JWT_SECRET') === get('STORAGE_SIGNING_KEY')) e.push('JWT_SECRET and STORAGE_SIGNING_KEY must be different.');
+  const fieldKey = fieldKeyProblem(get('FIELD_ENCRYPTION_KEY'));
+  if (fieldKey) e.push(fieldKey);
   if (!get('DATABASE_URL')) e.push('DATABASE_URL is required: the built-in database is for development only.');
   else if (PLACEHOLDER.test(get('DATABASE_URL'))) e.push('DATABASE_URL still contains a placeholder value.');
   if (!get('APP_DATABASE_URL')) e.push('APP_DATABASE_URL is required: the restricted database login for requests and jobs (see docs/COMPANY-ISOLATION.md).');
@@ -216,6 +242,11 @@ export function assertRuntimeConfig() {
   if (!config.externalDatabaseUrl && !config.pgPassword) missing.push('PG_PASSWORD or DATABASE_URL');
   if (missing.length) {
     throw new Error(`Missing configuration: ${missing.join(', ')}.\nRun "npm run setup" to create .env, or see .env.example.`);
+  }
+  // Set but unusable is refused everywhere (a typo must not silently fall back to the development key).
+  if (config.fieldEncryptionKey) {
+    const problem = fieldKeyProblem(config.fieldEncryptionKey);
+    if (problem) throw new Error(`Invalid configuration: ${problem}`);
   }
   if (config.isProduction) {
     const errors = productionConfigErrors(process.env);

@@ -13,6 +13,7 @@ const good: Record<string, string> = {
   NODE_ENV: 'production',
   JWT_SECRET: 'k3Vq9xPz1LmT7wRb2YcN8dFh4JsG6aUe0QoZ',
   STORAGE_SIGNING_KEY: 'Yt5Rn2Kd8WqB3vLx7PzH1cMf9SgJ4aEu6ToI',
+  FIELD_ENCRYPTION_KEY: 'I4k/RIBn7YjzoAXt2LHhyoIKLCQPz1kjPW0rUz+0AUU=', // required since migration 036 (bank account numbers)
   DATABASE_URL: 'postgresql://geoattend_owner:Str0ngPassOwner@db:5432/geoattend',
   APP_DATABASE_URL: 'postgresql://geoattend_tenant:An0therPassTenant@db:5432/geoattend',
   PUBLIC_API_URL: 'https://api.geoattend.in',
