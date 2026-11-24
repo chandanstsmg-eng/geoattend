@@ -31,6 +31,7 @@ if (config.isProduction || process.env.NODE_ENV === 'production') refuse('NODE_E
 if (!args.has('--confirm-development')) refuse('add --confirm-development to confirm this is a development database.');
 if (config.externalDatabaseUrl && process.env.ALLOW_DEMO_ON_EXTERNAL_DB !== '1') refuse('DATABASE_URL points at an external database. Set ALLOW_DEMO_ON_EXTERNAL_DB=1 only if it is a disposable development database.');
 
+// Kept from before the TimeSync rename: the script finds an existing demo company by this name.
 const COMPANY = 'GeoAttend Demo Company';
 const DOMAIN = 'demo-company.test';
 const people = [
@@ -127,7 +128,7 @@ const file = path.join(dir, `demo-company-${new Date().toISOString().replace(/[:
 const lines = [
   `${COMPANY}: temporary sign-in details (development only)`,
   `Created ${new Date().toISOString()} on database ${config.dbName}. Every password works once: each person must choose a new one at first sign-in.`,
-  'Owners and supervisors sign in to the dashboard; employees sign in to the GeoAttend mobile app.',
+  'Owners and supervisors sign in to the dashboard; employees sign in to the TimeSync mobile app.',
   'Delete this file after handing the passwords out.',
   '',
   ...credentials.map((c) => `${c.role.padEnd(10)} ${c.email.padEnd(36)} ${c.password}${c.team ? `   team of ${c.team}` : ''}`),
