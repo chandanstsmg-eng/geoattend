@@ -16,6 +16,7 @@ import { endSession } from '../tracking/tracking.service.js';
 import { addRosterEntry, rosterEntryBody } from '../roster/roster.js';
 import { EMPLOYMENT_TYPES, employmentMatch, employmentQuery, parseEmploymentType, resolveEmployment } from '../../lib/employment.js';
 import { defaultDate } from '../reports/reports.routes.js';
+import { payIdentityBody, payIdentityRoutes, savePayIdentity, type Notice } from './pay-identity.js';
 
 const SELECT_EMPLOYEE = `
   SELECT u.id, u.email, u.full_name, u.is_active, u.is_demo, u.last_login_at, u.created_at,
@@ -128,6 +129,8 @@ async function createEmployee(
 
 export const employeesRouter = Router();
 mount(employeesRouter, '/api/v1/employees', 'employees', [
+  // First: `/pay-identity/status` must not be taken for an employee id by `/:id` below.
+  ...payIdentityRoutes,
   route({
     method: 'get',
     path: '/',
@@ -216,6 +219,10 @@ mount(employeesRouter, '/api/v1/employees', 'employees', [
             /** IN_HOUSE or CONTRACT; empty = IN_HOUSE. The dashboard's import turns "In-house" / "Contract" into these. */
             employmentType: z.string().optional(),
             contractorAgency: z.string().optional(),
+            // Optional statutory and bank details (pay-identity.ts rules; a full Aadhaar number keeps only its last 4 digits).
+            pfNumber: z.string().optional(), uan: z.string().optional(), esiNumber: z.string().optional(), pan: z.string().optional(),
+            aadhaar: z.string().optional(), paymentMode: z.string().optional(), bankAccountHolder: z.string().optional(), bankName: z.string().optional(),
+            bankBranch: z.string().optional(), bankIfsc: z.string().optional(), bankAccountNumber: z.string().optional(),
           }),
         )
         .min(1)
@@ -242,14 +249,26 @@ mount(employeesRouter, '/api/v1/employees', 'employees', [
           employmentType: blank(raw.employmentType) === null ? undefined : (parseEmploymentType(raw.employmentType) ?? raw.employmentType),
           contractorAgency: blank(raw.contractorAgency),
         });
-        if (!parsed.success) {
-          const fields = Object.keys(z.flattenError(parsed.error).fieldErrors);
+        // Blank identity cells are "not given"; a payment mode is matched in any case ("bank", "Cash").
+        const given = (v?: string) => (v?.trim() ? v.trim() : undefined);
+        const identity = payIdentityBody.safeParse({
+          pfNumber: given(raw.pfNumber), uan: given(raw.uan), esiNumber: given(raw.esiNumber), pan: given(raw.pan), aadhaar: given(raw.aadhaar),
+          paymentMode: given(raw.paymentMode)?.toUpperCase(), bankAccountHolder: given(raw.bankAccountHolder), bankName: given(raw.bankName),
+          bankBranch: given(raw.bankBranch), bankIfsc: given(raw.bankIfsc), bankAccountNumber: given(raw.bankAccountNumber),
+        });
+        if (!parsed.success || !identity.success) {
+          const fields = [...(parsed.success ? [] : Object.keys(z.flattenError(parsed.error).fieldErrors)), ...(identity.success ? [] : Object.keys(z.flattenError(identity.error).fieldErrors))];
           results.push({ row: i + 1, email: raw.email, ok: false, error: `Check ${fields.join(', ') || 'this row'}` });
           continue;
         }
+        const hasIdentity = Object.values(identity.data).some((v) => v !== undefined);
         try {
-          const c = await tx((db) => createEmployee(db, { ...parsed.data, workplaceId: body.workplaceId, shiftId: body.shiftId }, user, req, 'employee.import'));
-          results.push({ row: i + 1, id: c.id, fullName: parsed.data.fullName, email: parsed.data.email, employeeCode: parsed.data.employeeCode, ok: true, temporaryPassword: c.temporaryPassword });
+          const c = await tx(async (db) => {
+            const created = await createEmployee(db, { ...parsed.data, workplaceId: body.workplaceId, shiftId: body.shiftId }, user, req, 'employee.import');
+            const saved = hasIdentity ? await savePayIdentity(db, user, created.id, identity.data, req, 'pay_identity.import') : null;
+            return { ...created, notices: saved?.notices ?? ([] as Notice[]) };
+          });
+          results.push({ row: i + 1, id: c.id, fullName: parsed.data.fullName, email: parsed.data.email, employeeCode: parsed.data.employeeCode, ok: true, temporaryPassword: c.temporaryPassword, ...(c.notices.length ? { notices: c.notices } : {}) });
         } catch (err) {
           results.push({ row: i + 1, email: raw.email, ok: false, error: err instanceof HttpError ? err.message : 'Could not create this employee.' });
         }

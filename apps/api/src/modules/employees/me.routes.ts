@@ -18,6 +18,7 @@ import { payslipLines } from '../payroll/payroll.service.js';
 import { sendPayslipPdf } from '../payroll/payroll-files.js';
 import { config } from '../../config.js';
 import { audit } from '../../lib/audit.js';
+import { readIdentity } from './pay-identity.js';
 
 export const meRouter = Router();
 mount(meRouter, '/api/v1/me', 'me', [
@@ -160,6 +161,16 @@ mount(meRouter, '/api/v1/me', 'me', [
       );
       const locked = await one(`SELECT 1 FROM payroll_runs WHERE org_id = $1 AND month = $2 AND superseded_at IS NULL`, [user.orgId, month]);
       return { month, estimate: current?.result && !locked ? { attendance: current.attendance, result: current.result, adjustments: current.adjustments, payType: current.pay!.payType, lines: payslipLines(current) } : null, payslips };
+    },
+  }),
+  route({
+    method: 'get',
+    path: '/pay-identity',
+    summary: 'My statutory numbers and bank details as the company holds them (masked: the account shows its last 4 digits)',
+    access: 'employee',
+    handler: async ({ user }) => {
+      const { updatedBy: _hidden, ...mine } = await readIdentity(user.id);
+      return mine;
     },
   }),
   route({
