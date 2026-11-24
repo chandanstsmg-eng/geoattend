@@ -103,7 +103,7 @@ function Summary({ l }: { l: LoanDetail }) {
   if (l.firstDeductionMonth) items.push(['First deduction', monthLabel(l.firstDeductionMonth)]);
   if (l.status === 'ACTIVE' || l.status === 'CLOSED') {
     items.push(['Outstanding', <span key="o" className="tabular font-semibold">{rupees(l.outstanding)}</span>]);
-    items.push(['Repaid', <span key="r" className="tabular">{rupees(l.repaid.total)} ({rupees(l.repaid.principal)} principal + {rupees(l.repaid.interest)} interest)</span>]);
+    if (l.repaid.total > 0) items.push(['Repaid', <span key="r" className="tabular">{rupees(l.repaid.total)} ({rupees(l.repaid.principal)} principal + {rupees(l.repaid.interest)} interest)</span>]);
   }
   if (l.nextInstalment) items.push(['Next deduction', <span key="ni" className="tabular">{rupees(l.nextInstalment.amount)} in {monthLabel(l.nextInstalment.month)} ({l.nextInstalment.instalmentNo}/{l.nextInstalment.instalments})</span>]);
   items.push(['Requested by', `${l.requestedBy.fullName}${l.requestedBy.role === 'EMPLOYEE' ? '' : ` (${l.requestedBy.role.toLowerCase()}, on the employee’s behalf)`} · ${fmtDateTime(l.createdAt)}`]);
