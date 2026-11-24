@@ -55,7 +55,9 @@ function Payroll() {
   const missing: any[] = reg?.withoutPaySetup ?? [];
   const payable = reg?.rows.length ?? 0;
   // The server refuses approval while working days are unconfirmed; mirror that here.
-  const unconfirmed = useQuery({ queryKey: ['unconfirmed', month], queryFn: () => get(`/insights/unconfirmed?month=${month}`), enabled: !run });
+  // Day confirmation is attendance work: the accountant (no attendance permission) is refused it, and only the owner approves.
+  const seesDays = me?.permissions?.attendance ?? isOwner;
+  const unconfirmed = useQuery({ queryKey: ['unconfirmed', month], queryFn: () => get(`/insights/unconfirmed?month=${month}`), enabled: !run && seesDays });
   const openDays: string[] = (unconfirmed.data as any)?.days ?? [];
   const period = monthLabel(month);
   // The server approves only a month that has ended in the company's time zone; it tells us which.
@@ -114,7 +116,7 @@ function Payroll() {
         {run && <Badge tone={run.status === 'PAID' ? 'green' : 'navy'}>{run.status.toLowerCase()}</Badge>}
       </div>
       <InlineError error={paid.error} />
-      {!run && <UnconfirmedDays month={month} />}
+      {!run && seesDays && <UnconfirmedDays month={month} />}
       {!run && missing.length > 0 && (
         <p className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900">
           {missing.length} employee{missing.length === 1 ? ' has' : 's have'} no salary set and will not be paid. Use “Set pay” below.
