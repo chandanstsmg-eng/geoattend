@@ -216,7 +216,8 @@ describe('the approval chain', () => {
     await send(sup2, 'post', '/loans', { employeeId: w.id, type: 'ADVANCE', amount: 2000, instalments: 1, reason: 'Not my team' }).expect(404);
     await send(man2, 'post', '/loans', { employeeId: w.id, type: 'ADVANCE', amount: 2000, instalments: 1, reason: 'Not my site' }).expect(404);
     expect((await send(man1, 'post', '/loans', { employeeId: w.id, type: 'LOAN', amount: 9000, instalments: 3, reason: 'Phone repair' }).expect(201)).body.stage).toBe('ACCOUNTANT');
-    expect((await send(acct, 'post', '/loans', { employeeId: w.id, type: 'LOAN', amount: 9000, instalments: 3, reason: 'Phone repair' }).expect(201)).body.stage).toBe('ACCOUNTANT');
+    // Nobody approves a request they raised: an accountant's goes to the owner (loans-review.test.ts).
+    expect((await send(acct, 'post', '/loans', { employeeId: w.id, type: 'LOAN', amount: 9000, instalments: 3, reason: 'Phone repair' }).expect(201)).body.stage).toBe('OWNER');
     expect((await send(owner, 'post', '/loans', { employeeId: w.id, type: 'ADVANCE', amount: 1000, instalments: 4, reason: 'Too many' }).expect(400)).body.error.code).toBe('VALIDATION_FAILED');
     expect((await ask(w, { type: 'LOAN', amount: 1000, instalments: 61, reason: 'Too long' }).expect(400)).body.error.code).toBe('VALIDATION_FAILED');
   });

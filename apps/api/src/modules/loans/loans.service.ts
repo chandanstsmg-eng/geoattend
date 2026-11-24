@@ -46,6 +46,7 @@ export async function approversAt(stage: Stage, employeeId: string, orgId: strin
 
 /** The first step from `from` on at which someone can act, and the levels skipped on the way (nobody there). */
 export async function resolveStage(from: Stage, employeeId: string, orgId: string, db?: Queryable): Promise<{ stage: Stage; skipped: Stage[] }> {
+  if (from === 'OWNER') return { stage: 'OWNER', skipped: [] };
   const skipped: Stage[] = [];
   for (const s of CHAIN.slice(Math.max(0, CHAIN.indexOf(from)))) {
     if ((await approversAt(s, employeeId, orgId, db)).length) return { stage: s, skipped };
@@ -57,17 +58,32 @@ export async function resolveStage(from: Stage, employeeId: string, orgId: strin
 /** The step after `stage` (the accountant's is the last). */
 export const stageAfter = (stage: Stage): Stage => (stage === 'SUPERVISOR' ? 'MANAGER' : 'ACCOUNTANT');
 
-/** Where a request raised by an administrator starts: above the raiser's own level. */
-export const startFor = (access: AdminAccess | undefined): Stage => (access === 'SUPERVISOR' ? 'MANAGER' : access ? 'ACCOUNTANT' : 'SUPERVISOR');
+/**
+ * Where a request raised by an administrator starts: above the raiser's own level. Nobody approves a request they
+ * raised, so an accountant's request goes to the owner for the final approval (the accountant's step is skipped).
+ */
+export const startFor = (access: AdminAccess | undefined): Stage =>
+  access === 'SUPERVISOR' ? 'MANAGER' : access === 'ACCOUNTANT' ? 'OWNER' : access ? 'ACCOUNTANT' : 'SUPERVISOR';
+
+/**
+ * Separation of duties: whoever raised a request never approves it, and nobody approves two steps of one request.
+ * Owners, the top authority, are exempt (an owner approving a request they raised is recorded as such).
+ */
+export const SELF_APPROVAL = {
+  raised: 'You raised this request, so someone else approves it.',
+  approvedEarlier: 'You approved an earlier step of this request, so someone else approves this one.',
+};
+export const raisedBy = (user: Pick<AuthUser, 'id' | 'access'>, l: { requested_by: string }) => user.access !== 'OWNER' && l.requested_by === user.id;
 
 /** A loan row with what deciding who may act needs: the employee's workplace and supervisor. */
 export const LOAN_FROM = `loans l JOIN users e ON e.id = l.employee_id JOIN employee_profiles ep ON ep.user_id = l.employee_id`;
 export const LOAN_SITE = employeeSite('l.employee_id');
 
-/** Whether this administrator may approve or reject the request now. */
-export function canAct(user: Pick<AuthUser, 'id' | 'access' | 'sites'>, l: { status: string; stage: Stage | null; site_id: string | null; supervisor_id: string | null }) {
+/** Whether this administrator may approve or reject the request now (never one they raised, owners excepted). */
+export function canAct(user: Pick<AuthUser, 'id' | 'access' | 'sites'>, l: { status: string; stage: Stage | null; site_id: string | null; supervisor_id: string | null; requested_by?: string }) {
   if (l.status !== 'PENDING' || !l.stage) return false;
   if (user.access === 'OWNER') return true;
+  if (l.requested_by === user.id) return false;
   const atSite = !!l.site_id && !!user.sites?.includes(l.site_id);
   if (l.stage === 'SUPERVISOR') return user.access === 'SUPERVISOR' && l.supervisor_id === user.id && atSite;
   if (l.stage === 'MANAGER') return user.access === 'MANAGER' && atSite;
@@ -79,14 +95,16 @@ export function canAct(user: Pick<AuthUser, 'id' | 'access' | 'sites'>, l: { sta
  * SQL: the loans an administrator may see (with `l`, `ep` from LOAN_FROM). $me = their id, $access = their role,
  * $sites = their sites (null for owners and accountants). Every stage is visible within the caller's scope: owners and
  * accountants the whole company, managers everyone at their sites, supervisors their own team at their sites. Acting
- * is decided apart (canAct: each at their own step; owners at any). `atMyStep`: only those the caller can act on now.
+ * is decided apart (canAct: each at their own step; owners at any). `atMyStep`: only those the caller can act on now
+ * (not the ones they raised).
  */
 export function visibleLoansSql(me: string, access: string, sites: string, atMyStep: boolean) {
   const atStep = `(l.status = 'PENDING' AND (
       ${access}::text = 'OWNER'
-      OR (${access}::text = 'ACCOUNTANT' AND l.stage = 'ACCOUNTANT')
-      OR (${access}::text = 'MANAGER' AND l.stage = 'MANAGER')
-      OR (${access}::text = 'SUPERVISOR' AND l.stage = 'SUPERVISOR' AND ep.supervisor_id = ${me}::uuid)))`;
+      OR (l.requested_by <> ${me}::uuid AND (
+        (${access}::text = 'ACCOUNTANT' AND l.stage = 'ACCOUNTANT')
+        OR (${access}::text = 'MANAGER' AND l.stage = 'MANAGER')
+        OR (${access}::text = 'SUPERVISOR' AND l.stage = 'SUPERVISOR' AND ep.supervisor_id = ${me}::uuid)))))`;
   const inSites = `(${sites}::uuid[] IS NULL OR ${LOAN_SITE} = ANY(${sites}::uuid[]))`;
   const team = `(${access}::text <> 'SUPERVISOR' OR ep.supervisor_id = ${me}::uuid)`;
   return `${inSites} AND ${team}${atMyStep ? ` AND ${atStep}` : ''}`;
@@ -107,6 +125,7 @@ export interface LoanRow {
   emi: number | null;
   first_deduction_month: string | null;
   written_off: number;
+  requested_by: string;
   [k: string]: any;
 }
 

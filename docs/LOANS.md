@@ -34,7 +34,13 @@ worker ──► SUPERVISOR ──► MANAGER ──► ACCOUNTANT ──► app
 - At each step: approve, optionally **lowering** the amount or the number of instalments and adding a comment; or reject
   with a reason (required), which ends the request.
 - A request raised by an administrator for a worker (`POST /loans`) starts above the raiser: a supervisor's goes to the
-  manager's step, a manager's or owner's to the accountant's, an accountant's stays at the accountant's step.
+  manager's step, a manager's or owner's to the accountant's, an accountant's to the **owner's** step (the accountant's
+  step is recorded as `SKIPPED`, "Raised by the accountant"), which is then final.
+- **Separation of duties.** Whoever raised a request never approves it, at any step, even after their role changes
+  (403 `SELF_APPROVAL`), and nobody approves two steps of one request (403 `SELF_APPROVAL`). They are not asked to
+  (`LOAN_REQUESTED` skips the raiser; `atMyStep` and `canAct` leave the request out). Owners, the top authority, are
+  exempt: an owner may approve a request they raised; the step says "Approved by the owner who raised this request" and
+  the audit entry has `ownRequest: true`.
 - The worker may withdraw a request while it is pending; an accountant or owner may cancel a pending request.
 
 **Who sees what.** Supervisors: their own team at their sites; managers: their sites; accountants: the company. Within that

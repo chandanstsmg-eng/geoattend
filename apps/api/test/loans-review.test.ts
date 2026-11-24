@@ -3,6 +3,7 @@
  *  - Reopening a payroll month whose loans moved on since (a later month collected or closed them, or they were closed
  *    by hand) is refused, so no instalment is lost; voiding reactivates any payroll-closed loan that owes again.
  *  - The employee's own loans (/me/loans) need payroll in the company's plan, as /me/payslips and /me/reports.
+ *  - Separation of duties: nobody approves a request they raised or two steps of one request (owners excepted).
  */
 import crypto from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -182,5 +183,57 @@ describe("the employee's own loans follow the company's plan", () => {
       await q(`UPDATE organizations SET features = $2 WHERE id = $1`, [DEFAULT_ORG_ID, before]);
     }
     for (const r of routes.slice(0, 2)) await r().expect(200);
+  });
+});
+
+describe('separation of duties in the approval chain', () => {
+  const steps = async (id: string) => (await send(owner, 'get', `/loans/${id}`).expect(200)).body.steps.map((s: any) => [s.stage, s.action, s.actor?.id ?? null]);
+
+  it("an accountant's own request skips their step and goes to the owner; they cannot approve it", async () => {
+    const w = await worker({ supervisor: sup1.id });
+    const r = (await send(acct, 'post', '/loans', { employeeId: w.id, type: 'LOAN', amount: 200000, instalments: 60, reason: 'Raised by accountant' }).expect(201)).body;
+    expect(r).toMatchObject({ stage: 'OWNER', canAct: false, requestedBy: { id: acct.id, role: 'ACCOUNTANT' } });
+    expect(await steps(r.id)).toEqual([[null, 'REQUESTED', acct.id], ['ACCOUNTANT', 'SKIPPED', null]]);
+    const refused = (await send(acct, 'post', `/loans/${r.id}/approve`, { annualRate: 0 }).expect(403)).body.error;
+    expect(refused.code).toBe('SELF_APPROVAL');
+    expect((await send(acct, 'get', '/loans?atMyStep=true').expect(200)).body.items.map((l: any) => l.id)).not.toContain(r.id);
+    // The owner is told; the accountant is not asked to approve their own request.
+    const asked = await q(`SELECT recipient_id FROM notifications WHERE type = 'LOAN_REQUESTED' AND data->>'loanId' = $1`, [r.id]);
+    expect(asked.map((n) => n.recipient_id)).toEqual([owner.id]);
+    const a = (await send(owner, 'post', `/loans/${r.id}/approve`, { annualRate: 0 }).expect(200)).body;
+    expect(a).toMatchObject({ status: 'ACTIVE', approvedBy: { id: owner.id } });
+  });
+
+  it('a request raised at a lower step cannot be approved by its raiser later, nor two steps by one person', async () => {
+    // Someone raises a request as a supervisor and is then made a manager.
+    const raiser = await admin('SUPERVISOR', [base.workplaceId]);
+    const w = await worker({ supervisor: raiser.id });
+    const mgr = await admin('MANAGER', [base.workplaceId]);
+    try {
+      const r = (await send(raiser, 'post', '/loans', { employeeId: w.id, type: 'ADVANCE', amount: 2000, instalments: 1, reason: 'Asked at the gate' }).expect(201)).body;
+      expect(r.stage).toBe('MANAGER');
+      await q(`UPDATE administrator_profiles SET access = 'MANAGER' WHERE user_id = $1`, [raiser.id]);
+      expect((await send(raiser, 'get', `/loans/${r.id}`).expect(200)).body.canAct).toBe(false);
+      expect((await send(raiser, 'post', `/loans/${r.id}/approve`).expect(403)).body.error.code).toBe('SELF_APPROVAL');
+      // The real manager approves; made an accountant, they may not give the final approval as well.
+      expect((await send(mgr, 'post', `/loans/${r.id}/approve`).expect(200)).body.stage).toBe('ACCOUNTANT');
+      await q(`UPDATE administrator_profiles SET access = 'ACCOUNTANT', site_ids = '{}' WHERE user_id = $1`, [mgr.id]);
+      const twice = (await send(mgr, 'post', `/loans/${r.id}/approve`).expect(403)).body.error;
+      expect(twice).toMatchObject({ code: 'SELF_APPROVAL', message: expect.stringContaining('earlier step') });
+      expect((await send(acct, 'post', `/loans/${r.id}/approve`).expect(200)).body.status).toBe('ACTIVE');
+    } finally {
+      await q(`UPDATE users SET is_active = false WHERE id = ANY($1::uuid[])`, [[raiser.id, mgr.id]]);
+    }
+  });
+
+  it('an owner may approve a request they raised; it is recorded', async () => {
+    const w = await worker({ supervisor: sup1.id });
+    const r = (await send(owner, 'post', '/loans', { employeeId: w.id, type: 'ADVANCE', amount: 1500, instalments: 1, reason: 'Owner asks' }).expect(201)).body;
+    expect(r.stage).toBe('ACCOUNTANT');
+    const a = (await send(owner, 'post', `/loans/${r.id}/approve`).expect(200)).body;
+    expect(a.status).toBe('ACTIVE');
+    expect(a.steps.at(-1)).toMatchObject({ action: 'APPROVED', actor: { id: owner.id }, comment: 'Approved by the owner who raised this request' });
+    const logged = await one(`SELECT after_data FROM audit_logs WHERE action = 'loan.approve' AND resource_id = $1`, [r.id]);
+    expect(logged.after_data).toMatchObject({ final: true, ownRequest: true });
   });
 });

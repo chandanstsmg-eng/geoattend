@@ -24,7 +24,7 @@ import { Outbox } from '../notifications/live-hub.js';
 import { notify } from '../notifications/notify.js';
 import { assertOwnPayroll, assertPayrollEnabled, assertPayrollMonthOpen } from '../payroll/guard.js';
 import {
-  approversAt, canAct, hasRepayments, isFinalStage, LOAN_COLUMNS, LOAN_FROM, LOAN_SITE, loadLoans, loanDetail, MAX_INSTALMENTS, outstandingOf, resolveStage,
+  approversAt, canAct, hasRepayments, raisedBy, SELF_APPROVAL, isFinalStage, LOAN_COLUMNS, LOAN_FROM, LOAN_SITE, loadLoans, loanDetail, MAX_INSTALMENTS, outstandingOf, resolveStage,
   stageAfter, startFor, summaries, visibleLoansSql, type LoanRow, type LoanType, type Stage,
 } from './loans.service.js';
 import { addMonths, emiFor, plan } from './schedule.js';
@@ -59,9 +59,9 @@ async function step(db: Queryable, l: { id: string; org_id: string }, s: { stage
   );
 }
 
-/** Tells everyone who can act at `stage` (owners when the step is theirs). */
+/** Tells everyone who can act at `stage` (owners when the step is theirs), except whoever raised it. */
 async function notifyApprovers(db: Queryable, outbox: Outbox, l: LoanRow & { employee_name?: string }, stage: Stage, key: string) {
-  const to = await approversAt(stage, l.employee_id, l.org_id, db);
+  const to = (await approversAt(stage, l.employee_id, l.org_id, db)).filter((id) => id !== l.requested_by);
   const name = l.employee_name ?? (await one(`SELECT full_name FROM users WHERE id = $1`, [l.employee_id], db))?.full_name;
   for (const recipientId of to) {
     await notify(db, outbox, {
@@ -123,7 +123,9 @@ async function createRequest(db: Queryable, outbox: Outbox, by: AuthUser, employ
   );
   await step(db, l!, { action: 'REQUESTED', actor: by, amount: body.amount, instalments: body.instalments, comment: body.reason });
   for (const s of skipped) await step(db, l!, { stage: s, action: 'SKIPPED', comment: s === 'SUPERVISOR' ? 'No supervisor for this employee' : s === 'MANAGER' ? 'No manager for this workplace' : 'No accountant' });
-  await audit({ actor: by, action: 'loan.request', resourceType: 'loan', resourceId: l!.id, after: { employeeId, ...body, stage, skipped }, req }, db);
+  // An accountant's own request: the owner gives the final approval (nobody approves a request they raised).
+  if (by.access === 'ACCOUNTANT') await step(db, l!, { stage: 'ACCOUNTANT', action: 'SKIPPED', comment: 'Raised by the accountant: the owner gives the final approval' });
+  await audit({ actor: by, action: 'loan.request', resourceType: 'loan', resourceId: l!.id, after: { employeeId, ...body, stage, skipped: by.access === 'ACCOUNTANT' ? [...skipped, 'ACCOUNTANT'] : skipped }, req }, db);
   await notifyApprovers(db, outbox, l!, stage, 'requested');
   return l!.id;
 }
@@ -203,7 +205,7 @@ mount(loansRouter, '/api/v1/loans', 'loans', [
   route({
     method: 'post',
     path: '/',
-    summary: "Raise an advance or loan request for an employee (supervisors: their team; managers: their sites); it starts above the raiser's step",
+    summary: "Raise an advance or loan request for an employee (supervisors: their team; managers: their sites); it starts above the raiser's step (an accountant's goes to the owner), and the raiser never approves it",
     access: 'admin',
     allow: ALL_ADMINS,
     body: z.intersection(z.object({ employeeId: z.guid() }), requestBody),
@@ -268,7 +270,7 @@ mount(loansRouter, '/api/v1/loans', 'loans', [
   route({
     method: 'post',
     path: '/:id/approve',
-    summary: "Approve at your step (optionally lowering the amount or instalments). The accountant's approval is final and sets the rate, disbursement date and first deduction month",
+    summary: "Approve at your step (optionally lowering the amount or instalments). The accountant's approval is final and sets the rate, disbursement date and first deduction month. 403 SELF_APPROVAL for a request you raised or an earlier step of which you approved (owners excepted)",
     access: 'admin',
     allow: ALL_ADMINS,
     params: idParams,
@@ -290,8 +292,17 @@ mount(loansRouter, '/api/v1/loans', 'loans', [
       await tx(async (db) => {
         const peek = await lockLoan(params.id, db);
         pendingOrThrow(peek);
+        // Separation of duties: never one's own request (said before the step check, so the refusal says why), never
+        // a second step of the same request (owners excepted).
+        if (raisedBy(user, peek)) throw new HttpError(403, 'SELF_APPROVAL', SELF_APPROVAL.raised);
         if (!canAct(user, peek)) throw new HttpError(403, 'NOT_YOUR_STEP', `This request is at the ${peek.stage!.toLowerCase()}'s step.`);
+        if (user.access !== 'OWNER' && (await one(`SELECT 1 FROM loan_steps WHERE loan_id = $1 AND actor_id = $2 AND action = 'APPROVED'`, [peek.id, user.id], db))) {
+          throw new HttpError(403, 'SELF_APPROVAL', SELF_APPROVAL.approvedEarlier);
+        }
         const final = isFinalStage(peek.stage!);
+        // An owner may approve a request they raised (top authority); it is recorded on the step and in the audit.
+        const ownRequest = peek.requested_by === user.id;
+        const comment = [body.comment, ownRequest ? 'Approved by the owner who raised this request' : null].filter(Boolean).join(' · ') || null;
         if (!final && (body.annualRate !== undefined || body.disbursedOn !== undefined || body.firstDeductionMonth !== undefined)) {
           throw badRequest('TERMS_AT_FINAL_STEP', 'The interest rate, disbursement date and first deduction month are set by the accountant at the last step.');
         }
@@ -316,17 +327,17 @@ mount(loansRouter, '/api/v1/loans', 'loans', [
             [l.id, newAmount, newInstalments, annualRate, emi, disbursedOn, first, user.id],
             db,
           );
-          await step(db, l, { stage: l.stage, action: 'APPROVED', actor: user, amount: newAmount, instalments: newInstalments, annualRate, month: first, comment: body.comment || null });
-          await audit({ actor: user, action: 'loan.approve', resourceType: 'loan', resourceId: l.id, before, after: { final: true, amount: newAmount, instalments: newInstalments, annualRate, emi, disbursedOn, firstDeductionMonth: first, comment: body.comment ?? null }, req }, db);
+          await step(db, l, { stage: l.stage, action: 'APPROVED', actor: user, amount: newAmount, instalments: newInstalments, annualRate, month: first, comment });
+          await audit({ actor: user, action: 'loan.approve', resourceType: 'loan', resourceId: l.id, before, after: { final: true, amount: newAmount, instalments: newInstalments, annualRate, emi, disbursedOn, firstDeductionMonth: first, comment: body.comment ?? null, ...(ownRequest ? { ownRequest: true } : {}) }, req }, db);
           const monthName = new Date(`${first}-01T00:00:00Z`).toLocaleString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
           const detail = `Your ${what(l.type)} of ${inr(newAmount)} is approved: ${newInstalments} instalment${newInstalments === 1 ? '' : 's'} of ${inr(emi)}${annualRate ? ` (interest ${annualRate}% a year)` : ''}, deducted from your salary from ${monthName}.`;
           await notifyDecision(db, outbox, l, user, true, detail, 'approved');
         } else {
           const { stage, skipped } = await resolveStage(stageAfter(peek.stage!), peek.employee_id, user.orgId, db);
           await q(`UPDATE loans SET stage = $2, amount = $3, instalments = $4, updated_at = now() WHERE id = $1`, [peek.id, stage, newAmount, newInstalments], db);
-          await step(db, peek, { stage: peek.stage, action: 'APPROVED', actor: user, amount: newAmount, instalments: newInstalments, comment: body.comment || null });
+          await step(db, peek, { stage: peek.stage, action: 'APPROVED', actor: user, amount: newAmount, instalments: newInstalments, comment });
           for (const s of skipped) await step(db, peek, { stage: s, action: 'SKIPPED', comment: s === 'MANAGER' ? 'No manager for this workplace' : 'No accountant' });
-          await audit({ actor: user, action: 'loan.approve', resourceType: 'loan', resourceId: peek.id, before, after: { final: false, nextStage: stage, skipped, amount: newAmount, instalments: newInstalments, comment: body.comment ?? null }, req }, db);
+          await audit({ actor: user, action: 'loan.approve', resourceType: 'loan', resourceId: peek.id, before, after: { final: false, nextStage: stage, skipped, amount: newAmount, instalments: newInstalments, comment: body.comment ?? null, ...(ownRequest ? { ownRequest: true } : {}) }, req }, db);
           const stepCount = (await one(`SELECT count(*)::int AS n FROM loan_steps WHERE loan_id = $1`, [peek.id], db))!.n;
           await notifyApprovers(db, outbox, { ...peek, amount: newAmount, instalments: newInstalments }, stage, `step${stepCount}`);
         }

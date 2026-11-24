@@ -76,7 +76,7 @@ their payroll request approved or sent back) reach them in the inbox, the count,
 | `reports.routes.ts` workforce split | their sites, optional supervisor filter | route not allowed |
 | `statement.ts` employee statements | their sites, optional supervisor filter | routes not allowed |
 | `auth.routes.ts /me` `demoMode` | false (owners only) | false |
-| `loans.service.ts` advance / loan chain ([LOANS.md](LOANS.md)) | the MANAGER step for everyone at their sites; see and act on requests at that step | the ACCOUNTANT step (final: rate, first deduction month); every approved loan; skip / repay / close / cancel (also owners) |
+| `loans.service.ts` advance / loan chain ([LOANS.md](LOANS.md)) | the MANAGER step for everyone at their sites; see and act on requests at that step | the ACCOUNTANT step (final: rate, first deduction month), except requests they raised (those go to the owner); every approved loan; skip / repay / close / cancel (also owners) |
 | `notify.ts` notifications for one person (`recipient_id`) | receive loan requests at their step | receive loan requests at their step (no attendance alerts) |
 
 ## Changing roles
@@ -87,6 +87,7 @@ Owners add, change, deactivate, reset and re-invite managers and accountants exa
 ## Advances and loans
 
 The chain is SUPERVISOR (the employee's own) → MANAGER (of the employee's workplace) → ACCOUNTANT; a level with nobody is
-skipped, and with no accountant the owner's step is last. Owners act at any step. Supervisors see their team's requests,
+skipped, and with no accountant the owner's step is last. Owners act at any step. Nobody but an owner approves a request
+they raised or two steps of one request (403 `SELF_APPROVAL`); an accountant's own request goes to the owner. Supervisors see their team's requests,
 managers their sites', accountants and owners the company's, at every stage; each acts only at their own step. Routes: `/api/v1/loans` (every role; the accountant controls owner + accountant only), `/api/v1/me/loans` (employees).
 Details in [LOANS.md](LOANS.md).
