@@ -169,8 +169,9 @@ export default function EmployeesPage() {
           )}
         </QueryState>
       </Card>
-      <ImportEmployees open={importing} onClose={() => setImporting(false)} />
-      <CreateEmployee open={creating} onClose={() => setCreating(false)} onCreated={(id) => setSelected(id)} />
+      {/* Owner only: the add form loads workplaces, which other roles may be refused. */}
+      {isOwner && <ImportEmployees open={importing} onClose={() => setImporting(false)} />}
+      {isOwner && <CreateEmployee open={creating} onClose={() => setCreating(false)} onCreated={(id) => setSelected(id)} />}
       <EmployeeDrawer employeeId={selected} onClose={() => setSelected(null)} />
     </>
   );
