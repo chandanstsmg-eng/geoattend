@@ -8,14 +8,29 @@ import { Badge, Button, Card, ConfirmButton, Field, InlineError, Input, Modal, P
 import { useWorkplaces } from '@/components/filters';
 import { DeliveryChoice, InvitationResult, type Delivery, type Invitation } from '@/components/invitation';
 
-type Access = 'OWNER' | 'SUPERVISOR';
+import { needsSites, ROLE_LABEL, roleLabel, type AdminRole } from '@/lib/roles';
 
+type Access = AdminRole;
+/** The order roles are offered in: the most common first. */
+const ROLE_OPTIONS: Access[] = ['SUPERVISOR', 'MANAGER', 'ACCOUNTANT', 'OWNER'];
+
+// A plain <Select> directly inside <Field>, so the caption is its label and the hint its description.
+const roleOptions = ROLE_OPTIONS.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>);
+
+const SCOPE_NOTE: Record<Access, string> = {
+  OWNER: 'Sees and changes everything, and is the only one who approves payroll.',
+  MANAGER: 'Works on the chosen workplaces and sees every employee there, above their supervisors. No pay details.',
+  SUPERVISOR: 'Works on the chosen workplaces only. No pay details.',
+  ACCOUNTANT: 'Company-wide, pay matters only: payroll, salaries, pay and statutory details, payroll reports. No attendance or tracking. Cannot approve payroll.',
+};
+
+/** Used inside <Field>, which names it as a group from its caption. */
 function SitePicker({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
   const wps = useWorkplaces();
   return (
     <div className="max-h-48 space-y-1 overflow-y-auto rounded-md border border-gray-200 p-2">
       {wps.data?.map((w: any) => (
-        <label key={w.id} className="flex items-center gap-2 text-sm">
+        <label key={w.id} className="flex min-h-8 items-center gap-2 text-sm">
           <input type="checkbox" checked={value.includes(w.id)} onChange={(e) => onChange(e.target.checked ? [...value, w.id] : value.filter((x) => x !== w.id))} />
           {w.name}
         </label>
@@ -32,8 +47,8 @@ export default function TeamPage() {
   return (
     <>
       <PageHeader
-        title="Supervisors"
-        description="Owners see everything. Supervisors manage their own workplaces only."
+        title="Team & roles"
+        description="Owners see everything. Managers and supervisors work on their own workplaces. Accountants handle pay only."
         actions={<Button variant="primary" onClick={() => setAdding(true)}><Plus className="h-4 w-4" aria-hidden /> Add person</Button>}
       />
       <Card padded={false}>
@@ -45,9 +60,9 @@ export default function TeamPage() {
                 {rows.map((a) => (
                   <tr key={a.id}>
                     <Td><span className="font-medium text-gray-900">{a.full_name}</span><div className="text-xs text-gray-500">{a.email}</div></Td>
-                    <Td className="text-gray-800">{a.access === 'OWNER' ? 'Owner' : 'Supervisor'}</Td>
-                    <Td className="text-xs">{a.access === 'OWNER' ? 'All' : (a.site_names ?? []).join(', ') || '—'}</Td>
-                    <Td className="text-right tabular">{a.access === 'OWNER' ? '—' : <span title={`${a.site_workers_count} at their workplaces, ${a.reports_count} reporting directly`}>{a.site_workers_count}{a.reports_count ? <span className="text-xs text-gray-500"> ({a.reports_count} direct)</span> : null}</span>}</Td>
+                    <Td className="text-gray-800">{roleLabel(a.access)}</Td>
+                    <Td className="text-xs">{a.access === 'OWNER' ? 'All' : a.access === 'ACCOUNTANT' ? 'All (pay only)' : (a.site_names ?? []).join(', ') || '—'}</Td>
+                    <Td className="text-right tabular">{!needsSites(a.access) ? '—' : <span title={`${a.site_workers_count} at their workplaces, ${a.reports_count} reporting directly`}>{a.site_workers_count}{a.reports_count ? <span className="text-xs text-gray-500"> ({a.reports_count} direct)</span> : null}</span>}</Td>
                     <Td>
                       {!a.is_active ? <Badge dot tone="gray">Deactivated</Badge> : a.away_until && a.away_until >= todayISO() ? <Badge dot tone="amber">Away until {fmtDate(a.away_until)}</Badge> : <Badge dot tone="green">Active</Badge>}
                     </Td>
@@ -74,7 +89,7 @@ function AddPerson({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [pw, setPw] = useState<string | null>(null);
   const [invitation, setInvitation] = useState<Invitation | null>(null);
   const add = useMutation({
-    mutationFn: () => post('/team', { ...f, phone: f.phone || undefined, delivery }),
+    mutationFn: () => post('/team', { ...f, siteIds: needsSites(f.access) ? f.siteIds : [], phone: f.phone || undefined, delivery }),
     onSuccess: (r: any) => {
       qc.invalidateQueries({ queryKey: ['team'] });
       if (r.invitation) setInvitation(r.invitation);
@@ -90,7 +105,7 @@ function AddPerson({ open, onClose }: { open: boolean; onClose: () => void }) {
     onClose();
   };
   return (
-    <Modal open={open} onOpenChange={(o) => !o && close()} title="Add an owner or supervisor" description="They sign in to this dashboard with their email, using a temporary password or a password they choose from an invitation link.">
+    <Modal open={open} onOpenChange={(o) => !o && close()} title="Add a team member" description="They sign in to this dashboard with their email, using a temporary password or a password they choose from an invitation link.">
       {invitation ? (
         <div className="space-y-3">
           <p className="text-sm text-gray-700">Account created. They choose their password from this link, then sign in to this dashboard:</p>
@@ -108,14 +123,11 @@ function AddPerson({ open, onClose }: { open: boolean; onClose: () => void }) {
           <Field label="Full name"><Input required value={f.fullName} onChange={(e) => setF({ ...f, fullName: e.target.value })} /></Field>
           <Field label="Email"><Input required type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
           <Field label="Mobile (optional)"><Input value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></Field>
-          <Field label="Role">
-            <Select value={f.access} onChange={(e) => setF({ ...f, access: e.target.value as Access })}>
-              <option value="SUPERVISOR">Supervisor — their workplaces only</option>
-              <option value="OWNER">Owner — everything</option>
-            </Select>
+          <Field label="Role" hint={SCOPE_NOTE[f.access]}>
+            <Select value={f.access} onChange={(e) => setF({ ...f, access: e.target.value as Access })}>{roleOptions}</Select>
           </Field>
-          {f.access === 'SUPERVISOR' && (
-            <div className="sm:col-span-2"><Field label="Workplaces they supervise"><SitePicker value={f.siteIds} onChange={(siteIds) => setF({ ...f, siteIds })} /></Field></div>
+          {needsSites(f.access) && (
+            <div className="sm:col-span-2"><Field label={f.access === 'MANAGER' ? 'Workplaces they manage' : 'Workplaces they supervise'}><SitePicker value={f.siteIds} onChange={(siteIds) => setF({ ...f, siteIds })} /></Field></div>
           )}
           <div className="sm:col-span-2"><DeliveryChoice value={delivery} onChange={setDelivery} /></div>
           <div className="sm:col-span-2"><InlineError error={add.error} /></div>
@@ -138,8 +150,8 @@ function EditPerson({ person, onClose }: { person: any | null; onClose: () => vo
     setF(null);
     onClose();
   };
-  const save = useMutation({ meta: { success: 'Supervisor saved' }, mutationFn: () => patch(`/team/${person.id}`, cur), onSuccess: done });
-  const status = useMutation({ meta: { success: 'Supervisor updated', toastError: true }, mutationFn: (isActive: boolean) => post(`/team/${person.id}/status`, { isActive }), onSuccess: done });
+  const save = useMutation({ meta: { success: 'Team member saved' }, mutationFn: () => patch(`/team/${person.id}`, { ...cur!, siteIds: needsSites(cur!.access) ? cur!.siteIds : [] }), onSuccess: done });
+  const status = useMutation({ meta: { success: 'Team member updated', toastError: true }, mutationFn: (isActive: boolean) => post(`/team/${person.id}/status`, { isActive }), onSuccess: done });
   const [tempPw, setTempPw] = useState<string | null>(null);
   const resetPw = useMutation({ mutationFn: () => post(`/team/${person.id}/reset-password`), onSuccess: (r: any) => setTempPw(r.temporaryPassword) });
   const [invitation, setInvitation] = useState<Invitation | null>(null);
@@ -148,13 +160,10 @@ function EditPerson({ person, onClose }: { person: any | null; onClose: () => vo
     <Modal open={!!person} onOpenChange={(o) => !o && (setF(null), setTempPw(null), setInvitation(null), onClose())} title={person?.full_name ?? ''} description={person?.email}>
       {cur && (
         <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
-          <Field label="Role">
-            <Select value={cur.access} onChange={(e) => setF({ ...cur, access: e.target.value as Access })}>
-              <option value="SUPERVISOR">Supervisor — their workplaces only</option>
-              <option value="OWNER">Owner — everything</option>
-            </Select>
+          <Field label="Role" hint={SCOPE_NOTE[cur.access]}>
+            <Select value={cur.access} onChange={(e) => setF({ ...cur, access: e.target.value as Access })}>{roleOptions}</Select>
           </Field>
-          {cur.access === 'SUPERVISOR' && <Field label="Workplaces"><SitePicker value={cur.siteIds} onChange={(siteIds) => setF({ ...cur, siteIds })} /></Field>}
+          {needsSites(cur.access) && <Field label="Workplaces"><SitePicker value={cur.siteIds} onChange={(siteIds) => setF({ ...cur, siteIds })} /></Field>}
           <InlineError error={save.error ?? status.error ?? resetPw.error ?? reinvite.error} />
           {invitation && <InvitationResult invitation={invitation} />}
           {tempPw && (
