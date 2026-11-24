@@ -3,7 +3,7 @@ import './globals.css';
 import { Providers } from './providers';
 
 export const metadata: Metadata = {
-  title: { default: 'GeoAttend', template: '%s · GeoAttend' },
+  title: { default: 'TimeSync', template: '%s · TimeSync' },
   description: 'Geofenced attendance and shift-scoped workforce tracking — administrator dashboard',
   robots: { index: false, follow: false },
 };

@@ -1,12 +1,12 @@
-// GeoAttend admin web-push service worker. Shows alerts pushed by the API.
+// TimeSync admin web-push service worker. Shows alerts pushed by the API.
 self.addEventListener('push', (event) => {
   let data = {};
   try {
     data = event.data ? event.data.json() : {};
   } catch {
-    data = { title: 'GeoAttend', body: event.data ? event.data.text() : '' };
+    data = { title: 'TimeSync', body: event.data ? event.data.text() : '' };
   }
-  const title = data.title || 'GeoAttend alert';
+  const title = data.title || 'TimeSync alert';
   event.waitUntil(
     self.registration.showNotification(title, {
       body: data.body || '',

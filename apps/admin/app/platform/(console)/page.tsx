@@ -37,7 +37,7 @@ export default function PlatformOverviewPage() {
   const all = useQuery({ queryKey: ['platform', 'companies', 'overview-all'], queryFn: () => pget<{ total: number; companies: Company[] }>(`/companies${qs({ limit: FETCH })}`) });
   return (
     <>
-      <PageHeader title="Platform overview" description="Every company on GeoAttend, and the subscriptions that need attention." actions={<LinkButton href="/platform/companies/new" variant="primary"><Plus className="h-4 w-4" aria-hidden /> New company</LinkButton>} />
+      <PageHeader title="Platform overview" description="Every company on TimeSync, and the subscriptions that need attention." actions={<LinkButton href="/platform/companies/new" variant="primary"><Plus className="h-4 w-4" aria-hidden /> New company</LinkButton>} />
       <QueryState query={q}>
         {(d) => (
           <div className="space-y-5">

@@ -99,7 +99,7 @@ export default function LoansPage() {
         <QueryState
           query={list}
           isEmpty={(d) => d.items.length === 0}
-          empty={<EmptyState title={view === 'mine' ? 'Nothing waiting for you' : 'No requests match'}>{view === 'mine' ? 'Requests at your step of the approval chain appear here.' : 'Employees request advances and loans from the GeoAttend app.'}</EmptyState>}
+          empty={<EmptyState title={view === 'mine' ? 'Nothing waiting for you' : 'No requests match'}>{view === 'mine' ? 'Requests at your step of the approval chain appear here.' : 'Employees request advances and loans from the TimeSync app.'}</EmptyState>}
         >
           {(d) => (
             <>

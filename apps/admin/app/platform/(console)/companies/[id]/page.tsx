@@ -93,7 +93,7 @@ const useRefresh = (id: string) => {
 
 const when = (t: string | null | undefined) => (t ? `${fmtDateTime(t)} (${ago(t)})` : 'Never');
 
-/** How much the company uses GeoAttend: counts and times only, never whose attendance or where. */
+/** How much the company uses TimeSync: counts and times only, never whose attendance or where. */
 function UsageCard({ company, usage: u }: { company: Company; usage?: CompanyUsage }) {
   return (
     <Card title="Usage" description="Counts and times only. The platform does not see attendance, locations, leave or pay.">

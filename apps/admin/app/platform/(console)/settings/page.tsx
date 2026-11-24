@@ -39,7 +39,7 @@ function SecurityCard({ settings }: { settings: PlatformSettings }) {
     },
   });
   return (
-    <Card title="Security" description="Applies to every GeoAttend platform administrator.">
+    <Card title="Security" description="Applies to every TimeSync platform administrator.">
       <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
         <label className="flex items-start gap-3 text-sm">
           <input type="checkbox" className="mt-0.5 h-4 w-4" checked={on} onChange={(e) => setOn(e.target.checked)} />

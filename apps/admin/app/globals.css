@@ -1,11 +1,11 @@
 @import 'tailwindcss';
 
 /*
- * DhishaAI brand tokens.
+ * TimeSync brand tokens (brand/README.md).
  *   navy-800 #083E5A  brand navy: identity, headings, selected navigation, primary chart series.
- *   accent-500 #EE7600 brand orange: the identity mark and the chart's second series.
- *   accent-600 #BA5700 the orange used behind white text (primary buttons): #EE7600 with white
- *     text is only 2.9:1, this is 4.7:1 (WCAG AA).
+ *   accent-500 #E36C00 Signal Orange: graphics and large text only (3.3:1 on white).
+ *   accent-600 #BA5700 the orange used behind white text (primary buttons): #E36C00 with white
+ *     text is only 3.3:1, this is 4.7:1 (WCAG AA).
  *   primary-*  the navy-blue family for links, focus rings, tabs and selection.
  * The gray scale is the brand's slate: gray-200 #DCE5ED = borders, gray-500 #5D6E80 = secondary
  * text (5.2:1 on white, 4.7:1 on the tinted panels and the page background; gray-400 is for borders and decoration only), gray-900 #172B3A = primary text.
@@ -31,7 +31,7 @@
   --color-accent-50: #fff5eb;
   --color-accent-100: #ffe6cc;
   --color-accent-200: #fdca94;
-  --color-accent-500: #ee7600;
+  --color-accent-500: #e36c00;
   --color-accent-600: #ba5700;
   --color-accent-700: #994700;
   --color-gray-50: #f8fafc;

@@ -43,8 +43,6 @@ const nextConfig: NextConfig = {
   env: {
     NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY ?? '',
     NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID: process.env.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID ?? '',
-    // Optional: path or URL of the DhishaAI logo (e.g. /brand/dhishaai.svg placed in apps/admin/public).
-    NEXT_PUBLIC_BRAND_LOGO_URL: process.env.NEXT_PUBLIC_BRAND_LOGO_URL ?? '',
   },
   // The browser only ever talks to this origin; /api is proxied to the API server,
   // so auth cookies stay first-party (SameSite=Strict) and CORS is not needed.

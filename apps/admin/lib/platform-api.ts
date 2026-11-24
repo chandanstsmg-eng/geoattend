@@ -1,5 +1,5 @@
 /**
- * Browser client for the platform console (GeoAttend's own administrators). Same shape as lib/api.ts, but its
+ * Browser client for the platform console (TimeSync's own administrators). Same shape as lib/api.ts, but its
  * own cookies: the platform CSRF token (ga_pcsrf), refresh at /platform/auth/refresh, and a 401 sends the person
  * to the platform sign-in, never to a company's. Paths are relative to /api/v1/platform.
  */

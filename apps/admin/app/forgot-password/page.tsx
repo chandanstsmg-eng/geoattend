@@ -41,7 +41,7 @@ export default function ForgotPasswordPage() {
         </form>
       )}
       <p className="mt-6 border-t border-gray-100 pt-5 text-sm text-gray-600">
-        Employees: after choosing a new password, sign in to the GeoAttend mobile app.{' '}
+        Employees: after choosing a new password, sign in to the TimeSync mobile app.{' '}
         <Link href="/login" className="font-medium text-primary-600 underline underline-offset-2">Back to sign in</Link>
       </p>
     </AuthShell>

@@ -98,9 +98,9 @@ export default function LoginPage() {
           </div>
         </div>
         <p className="mx-auto max-w-sm text-center text-xs leading-relaxed text-gray-500 lg:hidden">
-          Employees mark attendance in the GeoAttend mobile app, not here. Access to location data and attendance photos is restricted to administrators and is audited.
+          Employees mark attendance in the TimeSync mobile app, not here. Access to location data and attendance photos is restricted to administrators and is audited.
         </p>
-        <p className="mx-auto hidden max-w-sm text-center text-xs leading-relaxed text-gray-500 lg:block">Employees mark attendance in the GeoAttend mobile app, not here.</p>
+        <p className="mx-auto hidden max-w-sm text-center text-xs leading-relaxed text-gray-500 lg:block">Employees mark attendance in the TimeSync mobile app, not here.</p>
       </div>
     </main>
   );

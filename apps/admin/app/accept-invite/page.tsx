@@ -57,7 +57,7 @@ export default function AcceptInvitePage() {
           <Callout tone="success">Your password is set. Welcome to {info.company}.</Callout>
           {info.role === 'EMPLOYEE' ? (
             <p className="text-sm text-gray-700">
-              Now install the GeoAttend mobile app and sign in with <strong>{info.email}</strong> and the password you just chose. Attendance is marked in the app, not on this website.
+              Now install the TimeSync mobile app and sign in with <strong>{info.email}</strong> and the password you just chose. Attendance is marked in the app, not on this website.
             </p>
           ) : (
             <Link href="/login" className="block w-full rounded-md bg-accent-600 px-3.5 py-2 text-center text-sm font-semibold text-white hover:bg-accent-700">

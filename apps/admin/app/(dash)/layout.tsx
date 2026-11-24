@@ -392,7 +392,7 @@ function Shell({ children, me }: { children: ReactNode; me: Me }) {
         {...(open ? { role: 'dialog', 'aria-modal': true } : {})}
       >
         <div className={cx('flex h-16 shrink-0 items-center gap-2.5 border-b border-gray-100', rail ? 'justify-center px-2' : 'px-4')}>
-          <Link href={homeFor(role)} className="flex min-w-0 items-center gap-2.5 rounded-md" aria-label={`GeoAttend by DhishaAI — ${ops ? 'overview' : 'accountant dashboard'}`}>
+          <Link href={homeFor(role)} className="flex min-w-0 items-center gap-2.5 rounded-md" aria-label={`TimeSync — ${ops ? 'overview' : 'accountant dashboard'}`}>
             {rail ? <Mark className="h-9 w-9 shrink-0" /> : <Lockup />}
           </Link>
           <button ref={closeButton} className="ml-auto rounded-md p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-900 lg:hidden" onClick={closeMenu} aria-label="Close menu">
@@ -455,7 +455,7 @@ function Shell({ children, me }: { children: ReactNode; me: Me }) {
           <MenuIcon className="h-5 w-5" aria-hidden />
         </button>
         <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-body-sm">
-          <span className="hidden truncate text-gray-500 sm:inline">{me.organization?.name ?? 'GeoAttend'}</span>
+          <span className="hidden truncate text-gray-500 sm:inline">{me.organization?.name ?? 'TimeSync'}</span>
           {currentGroup && (
             <>
               <ChevronRight className="hidden h-3.5 w-3.5 shrink-0 text-gray-300 sm:block" aria-hidden />

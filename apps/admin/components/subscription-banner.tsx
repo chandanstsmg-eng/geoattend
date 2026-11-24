@@ -14,9 +14,9 @@ export function SubscriptionBanner({ plan, isOwner }: { plan?: Plan; isOwner: bo
   if (!expired && (!isOwner || (s.state !== 'EXPIRING' && s.state !== 'GRACE'))) return null;
   const days = Math.abs(s.daysLeft ?? 0);
   const text = expired
-    ? `Your GeoAttend subscription ended on ${fmtDate(s.endsOn)}. Your data is kept: you can view and export it, but changes are paused.${isOwner ? ' Renew to make changes again.' : ' Ask the company owner to renew.'}`
+    ? `Your TimeSync subscription ended on ${fmtDate(s.endsOn)}. Your data is kept: you can view and export it, but changes are paused.${isOwner ? ' Renew to make changes again.' : ' Ask the company owner to renew.'}`
     : s.state === 'GRACE'
-      ? `Your GeoAttend subscription ended on ${fmtDate(s.endsOn)}. Everything still works during a short grace period; after it the dashboard becomes view and export only. Renew to avoid that.`
+      ? `Your TimeSync subscription ended on ${fmtDate(s.endsOn)}. Everything still works during a short grace period; after it the dashboard becomes view and export only. Renew to avoid that.`
       : s.daysLeft === 0
         ? `Your ${plan!.edition.name} subscription ends today. Renew to keep making changes.`
         : `Your ${plan!.edition.name} subscription ends on ${fmtDate(s.endsOn)}, in ${days} day${days === 1 ? '' : 's'}. Renew to keep everything working.`;

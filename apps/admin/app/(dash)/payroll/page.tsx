@@ -314,7 +314,7 @@ function Payroll() {
 /** The company's statutory deductions (owner and accountant, like the whole payroll page). */
 function SettingsModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
-    <Modal open={open} onOpenChange={(o) => !o && onClose()} wide title="Deduction settings" description="PF, ESI and professional tax deducted from pay. These are configurable deductions worked into payslips, not filed returns: GeoAttend does not file PF, ESI or professional tax returns or produce challans.">
+    <Modal open={open} onOpenChange={(o) => !o && onClose()} wide title="Deduction settings" description="PF, ESI and professional tax deducted from pay. These are configurable deductions worked into payslips, not filed returns: TimeSync does not file PF, ESI or professional tax returns or produce challans.">
       {open && <SettingsBody onClose={onClose} />}
     </Modal>
   );

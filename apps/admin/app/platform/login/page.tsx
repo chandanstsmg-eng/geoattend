@@ -83,7 +83,7 @@ function Form() {
     return (
       <form onSubmit={submitCode} className="space-y-4" aria-label="Two-step sign-in">
         <p className="text-sm text-gray-600">
-          {mode === 'code' ? 'Open your authenticator app and enter the 6-digit code for GeoAttend platform.' : 'Enter one of the recovery codes you saved when you set up two-step sign-in. Each code works once.'}
+          {mode === 'code' ? 'Open your authenticator app and enter the 6-digit code for TimeSync platform.' : 'Enter one of the recovery codes you saved when you set up two-step sign-in. Each code works once.'}
         </p>
         {mode === 'code' ? (
           <Field label="Authenticator code">
@@ -129,7 +129,7 @@ function Form() {
 
 export default function PlatformLoginPage() {
   return (
-    <AuthShell title="GeoAttend platform" description="For GeoAttend’s own administrators. Company owners and supervisors sign in on the main sign-in page.">
+    <AuthShell title="TimeSync platform" description="For TimeSync’s own administrators. Company owners and supervisors sign in on the main sign-in page.">
       <Suspense>
         <Form />
       </Suspense>

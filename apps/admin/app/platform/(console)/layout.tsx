@@ -48,7 +48,7 @@ function RequiredTwoFactor({ admin, onSignOut }: { admin: PlatformAdmin; onSignO
   const qc = useQueryClient();
   return (
     <div className="mx-auto my-10 max-w-lg px-4 sm:mt-20">
-      <Card title="Set up two-step sign-in" description="GeoAttend requires every platform administrator to sign in with a code from an authenticator app as well as the password." actions={<Button size="sm" onClick={onSignOut}>Sign out</Button>}>
+      <Card title="Set up two-step sign-in" description="TimeSync requires every platform administrator to sign in with a code from an authenticator app as well as the password." actions={<Button size="sm" onClick={onSignOut}>Sign out</Button>}>
         <TwoFactorEnrol email={admin.email} onFinished={() => qc.invalidateQueries({ queryKey: ['platform'] })} />
       </Card>
     </div>
@@ -79,7 +79,7 @@ export default function PlatformLayout({ children }: { children: ReactNode }) {
     <div className="min-h-dvh bg-gray-50">
       <header className="border-b border-gray-200 bg-white">
         <div className="mx-auto flex max-w-[1400px] flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 sm:px-6 lg:px-8">
-          {/* Named by its visible text ("GeoAttend by DhishaAI Platform"), plus where it goes. */}
+          {/* Named by its visible text ("TimeSync Platform"), plus where it goes. */}
           <Link href="/platform" className="flex items-center gap-2">
             <Lockup />
             <span className="rounded-md bg-navy-800 px-1.5 py-0.5 text-xs font-semibold uppercase tracking-wide text-white">Platform</span>

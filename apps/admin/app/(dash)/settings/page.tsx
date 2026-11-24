@@ -118,7 +118,7 @@ function CompanyCard() {
             <Button type="submit" variant="primary" loading={save.isPending}>Save</Button>
             {save.isSuccess && <span className="text-xs text-teal-700">Saved</span>}
           </div>
-          <p className="text-xs text-gray-500">Your company’s employees, workplaces, settings and records are kept separate from every other company on GeoAttend.</p>
+          <p className="text-xs text-gray-500">Your company’s employees, workplaces, settings and records are kept separate from every other company on TimeSync.</p>
         </form>
       )}
     </Card>
@@ -174,7 +174,7 @@ export default function SettingsPage() {
         {(d: any) => (
           <div className="max-w-4xl space-y-6" role="tabpanel" aria-label={SECTIONS.find((s) => s.value === section)?.label}>
             <div className={vis('company')}><CompanyCard /></div>
-            <Card title="Integrations" description="Configured on the server by whoever deploys GeoAttend" className={vis('company')}>
+            <Card title="Integrations" description="Configured on the server by whoever deploys TimeSync" className={vis('company')}>
               <ul className="flex flex-wrap gap-2 text-sm" aria-label="Integration status">
                 <Integration state={mapsConfigured ? 'on' : 'off'} label="Google Maps" />
                 <Integration state={d.integrations.webPush ? 'on' : 'off'} label="Browser push" />
