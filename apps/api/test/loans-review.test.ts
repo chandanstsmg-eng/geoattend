@@ -122,4 +122,39 @@ describe('reopening a month whose loans moved on since', () => {
     expect((await send(acct, 'get', `/loans/${id}`).expect(200)).body).toMatchObject({ status: 'ACTIVE', outstanding: 6000 });
     expect(await liveRepaid(id)).toBe(0);
   });
+
+  it('is refused (LOAN_CLOSED_SINCE) after the loan was closed early or paid off by a lump sum', async () => {
+    const M = m(8);
+    await closeDays(M);
+    const w = await worker({ supervisor: sup1.id });
+    await send(acct, 'put', `/payroll/pay/${w.id}`, { payType: 'MONTHLY', amount: 30000 }).expect(200);
+    const early = await approvedLoan(w, { type: 'ADVANCE', amount: 6000, instalments: 3, reason: 'Fees' }, M);
+    const lump = await approvedLoan(w, { type: 'ADVANCE', amount: 3000, instalments: 3, reason: 'Rent' }, M);
+    await approveMonth(M); // collects 2,000 and 1,000
+    const c = (await send(acct, 'post', `/loans/${early}/close`, { reason: 'Leaving, write off rest', amount: 0 }).expect(200)).body;
+    expect(c).toMatchObject({ status: 'CLOSED', writtenOff: 4000 });
+    const err = (await reopen(M).expect(409)).body.error;
+    expect(err.code).toBe('LOAN_CLOSED_SINCE');
+    expect(err.details.loans).toEqual([expect.objectContaining({ loanId: early, type: 'ADVANCE', closeReason: 'Leaving, write off rest' })]);
+    expect(err.message).toMatch(/^Employee \d+'s salary advance was closed by hand/);
+    // The lump sum that pays the rest of the other one off closes it by hand too.
+    await send(acct, 'post', `/loans/${lump}/repayment`, { amount: 2000 }).expect(200);
+    expect((await reopen(M).expect(409)).body.error.details.loans.map((l: any) => l.loanId).sort()).toEqual([early, lump].sort());
+    // Nothing was voided: the month and both instalments stand.
+    expect(await liveRepaid(early)).toBe(2000);
+    expect(await liveRepaid(lump)).toBe(3000);
+    expect(await one(`SELECT 1 FROM payroll_runs WHERE month = $1 AND superseded_at IS NULL`, [M])).toBeTruthy();
+  });
+
+  it('a lump sum that leaves something owing does not block reopening', async () => {
+    const M = m(7);
+    await closeDays(M);
+    const w = await worker({ supervisor: sup1.id });
+    await send(acct, 'put', `/payroll/pay/${w.id}`, { payType: 'MONTHLY', amount: 30000 }).expect(200);
+    const id = await approvedLoan(w, { type: 'ADVANCE', amount: 6000, instalments: 3, reason: 'Fees' }, M);
+    await approveMonth(M); // 2,000
+    await send(acct, 'post', `/loans/${id}/repayment`, { amount: 1000 }).expect(200);
+    await reopen(M).expect(200);
+    expect((await send(acct, 'get', `/loans/${id}`).expect(200)).body).toMatchObject({ status: 'ACTIVE', outstanding: 5000 });
+  });
 });

@@ -94,6 +94,9 @@ since, so reopening is **refused** (409) when a loan the month collected:
   loans (`details.months`, `details.loans`). Reopen those months first, latest first, then this one. (Voiding only this
   month would leave the later month's instalment in place and the loan possibly CLOSED, so this month would compute
   again with no instalment and the amount would never be collected.)
+- was **closed by hand** since (early close, or a lump-sum repayment that paid it off): `LOAN_CLOSED_SINCE`, naming
+  the loans (`details.loans`). Reopening payroll cannot undo a close by hand, so the month stays approved; make the
+  correction in an open month (an adjustment) instead. A lump sum that leaves something owing does not block reopening.
 
 Live (unapproved) months show what would be collected. A loan's balance, instalment number and schedule are always computed from its terms and
 its live repayments, never stored.

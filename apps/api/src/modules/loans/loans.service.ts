@@ -8,7 +8,7 @@
  *
  * A loan's state is never stored: it is worked out from its terms and its live repayments (loan_repayments), so voiding
  * a payroll month's repayments (reopening the month) restores the loan, as long as nothing collected it since: reopening
- * is refused when a later month collected or closed it (assertReopenKeepsLoans).
+ * is refused when a later month collected or closed it, or it was closed by hand (assertReopenKeepsLoans).
  */
 import { one, q, type Queryable } from '../../db/pool.js';
 import type { AdminAccess, AuthUser } from '../../lib/auth.js';
@@ -231,6 +231,8 @@ const loanName = (r: { type: string; employee_name: string }) => `${r.employee_n
  * this month's instalment and computing the month again would lose it.
  *  - LATER_MONTH_COLLECTED: a later approved month collected the loan too, or closed it. Reopen the later months first,
  *    latest first.
+ *  - LOAN_CLOSED_SINCE: the loan was closed by hand since (early close, or a lump sum that paid it off). Reopening payroll
+ *    cannot undo that, so the month stays approved.
  */
 export async function assertReopenKeepsLoans(runId: string, month: string, db: Queryable) {
   const later = await q(
@@ -254,6 +256,21 @@ export async function assertReopenKeepsLoans(runId: string, month: string, db: Q
       'LATER_MONTH_COLLECTED',
       `Advances or loans collected in ${month} were collected again in ${months.join(', ')} (${[...new Set(later.map(loanName))].join(', ')}). Reopen ${months.length > 1 ? 'those months first, latest first' : `${months[0]} first`}.`,
       { months, loans: later.map((r) => ({ loanId: r.loan_id, employeeName: r.employee_name, type: r.type, month: r.month })) },
+    );
+  }
+  const closed = await q(
+    `SELECT DISTINCT l.id AS loan_id, l.type, e.full_name AS employee_name, l.closed_at, l.close_reason
+     FROM loan_repayments mine JOIN loans l ON l.id = mine.loan_id JOIN users e ON e.id = l.employee_id
+     WHERE mine.run_id = $1 AND mine.voided_at IS NULL AND l.status = 'CLOSED' AND l.closed_by_run IS NULL
+     ORDER BY employee_name, loan_id`,
+    [runId],
+    db,
+  );
+  if (closed.length) {
+    throw conflict(
+      'LOAN_CLOSED_SINCE',
+      `${closed.map(loanName).join(', ')} ${closed.length > 1 ? 'were' : 'was'} closed by hand (early close or a lump-sum repayment) after ${month} collected ${closed.length > 1 ? 'them' : 'it'}. Reopening ${month} would lose that instalment, so it stays approved: make the correction in an open month instead.`,
+      { loans: closed.map((r) => ({ loanId: r.loan_id, employeeName: r.employee_name, type: r.type, closedAt: r.closed_at, closeReason: r.close_reason })) },
     );
   }
 }
