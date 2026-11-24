@@ -10,14 +10,17 @@ export interface Me {
   /** What the signer may do (API-CONTRACT-CORE.md § 1); older servers send publishAnnouncements only. */
   permissions: {
     publishAnnouncements: boolean;
+    attendance?: boolean;
     viewPayroll?: boolean;
+    editPayroll?: boolean;
     approvePayroll?: boolean;
     markPayrollPaid?: boolean;
+    viewPayIdentity?: boolean;
     editPayIdentity?: boolean;
     revealBankAccount?: boolean;
-    attendance?: boolean;
-    manageTeam?: boolean;
     employeesReadOnly?: boolean;
+    /** Owner: team, settings, workplaces, imports. */
+    manageCompany?: boolean;
   } | null;
   demoMode: boolean;
   /** The generated sample company (a *_demo database): show the sample-data banner and chip. */
