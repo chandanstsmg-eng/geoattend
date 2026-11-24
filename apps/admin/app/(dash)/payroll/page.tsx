@@ -9,6 +9,9 @@ import { ADJUSTMENT_KIND_OPTIONS as KINDS, ADJUSTMENT_LABEL, approvalNotYet, des
 import { LinkButton, Badge, Button, Callout, Card, ConfirmButton, EmptyState, Field, InlineError, Input, KeyValue, Modal, PageHeader, QueryState, Select, Table, Td, Textarea, Th } from '@/components/ui';
 import { ExportMenu } from '@/components/export-menu';
 import { payrollFiles } from '@/components/payroll-reports';
+import { ReportFileButtons } from '@/components/report-file-buttons';
+import { bulkPayslipsUrl, reportFileName, reportsHref } from '@/lib/payroll-reports';
+import { fyOf } from '@/lib/financial-year';
 import { PayForm, PAY_TYPE_LABEL, inr } from '@/components/pay-form';
 import { UnconfirmedDays } from '@/components/day-close';
 import { PayslipDetailsForm } from '@/components/payslip-details-form';
@@ -112,6 +115,19 @@ function Payroll() {
           </Button>
         )}
         {run && <Badge tone={run.status === 'PAID' ? 'green' : 'navy'}>{run.status.toLowerCase()}</Badge>}
+        {run && (
+          <div className="flex w-full flex-wrap items-center gap-2 border-t border-gray-100 pt-3">
+            <span className="text-sm font-medium text-gray-700">Download all payslips</span>
+            <ReportFileButtons
+              what={`All payslips, ${period}`}
+              files={[
+                { kind: 'pdf', label: 'One PDF', url: bulkPayslipsUrl(month, 'pdf'), name: `${reportFileName('payslips', month)}.pdf` },
+                { kind: 'zip', label: 'ZIP, a PDF each', url: bulkPayslipsUrl(month, 'zip'), name: `${reportFileName('payslips', month)}.zip` },
+              ]}
+            />
+            <LinkButton size="sm" variant="ghost" className="sm:ml-auto" href={reportsHref('ytd', { fy: fyOf(month) })}>YTD, PF and IT statements</LinkButton>
+          </div>
+        )}
       </div>
       <InlineError error={paid.error} />
       {!run && <UnconfirmedDays month={month} />}

@@ -104,5 +104,23 @@ export function payslipYtd(month: string, fromSlip: any, statement: any): YtdFig
   return out;
 }
 
+/** Keys of the lines rebuilt without the API's `lines` (lib/payroll payslipLines, older payslips). */
+const FALLBACK_CODE: Record<string, string> = { basic: 'BASIC', lop: 'LOSS_OF_PAY', overtime: 'OVERTIME', pf: 'PF', esi: 'ESI', pt: 'PROFESSIONAL_TAX', tds: 'TDS', carried: 'CARRIED_FORWARD' };
+
 /** A payslip line's key is `<CODE>-<index>` (lib/payroll payslipLines); the code is what YTD is kept by. */
-export const lineCode = (key: string) => key.replace(/-\d+$/, '');
+export const lineCode = (key: string) => FALLBACK_CODE[key] ?? key.replace(/-\d+$/, '');
+
+/**
+ * The YTD figure to print beside each line: a code's FY total goes on its first line only (two bonus
+ * lines in a month share one YTD figure). Null when there is no YTD.
+ */
+export function ytdByLine(lines: Array<{ key: string }>, byCode: Record<string, number> | null | undefined): Array<number | null> {
+  if (!byCode) return lines.map(() => null);
+  const seen = new Set<string>();
+  return lines.map((l) => {
+    const code = lineCode(l.key);
+    if (seen.has(code)) return null;
+    seen.add(code);
+    return byCode[code] ?? null;
+  });
+}

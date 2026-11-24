@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { ApiError } from './api.ts';
 import { amountInWords, integerInWords } from './amount-words.ts';
 import { defaultReimbursementPeriod, fyFrom, fyLabel, fyMonths, fyOf, fyOptions, fyTo, isFy } from './financial-year.ts';
-import { bulkPayslipsUrl, downloadProblem, isReportKey, itUrl, lineCode, payslipYtd, pfUrl, reimbursementsUrl, reportFileName, reportsHref, ytdUrl } from './payroll-reports.ts';
+import { bulkPayslipsUrl, downloadProblem, isReportKey, itUrl, lineCode, payslipYtd, pfUrl, reimbursementsUrl, reportFileName, reportsHref, ytdByLine, ytdUrl } from './payroll-reports.ts';
 
 test('the financial year runs April to March', () => {
   assert.equal(fyOf('2026-11-24'), '2026-27');
@@ -77,4 +77,7 @@ test('payslip YTD: the API figures when sent, else the statement up to this mont
   const own = payslipYtd('2026-05', { earnings: { BASIC: 1 }, deductions: {}, gross: 1, totalDeductions: 0, reimbursements: 0, netPay: 1 }, statement)!;
   assert.deepEqual(own.earnings, { BASIC: 1 });
   assert.equal(lineCode('LOSS_OF_PAY-1'), 'LOSS_OF_PAY');
+  assert.equal(lineCode('pt'), 'PROFESSIONAL_TAX');
+  assert.deepEqual(ytdByLine([{ key: 'BASIC-0' }, { key: 'BONUS-1' }, { key: 'BONUS-2' }, { key: 'OVERTIME-3' }], { BASIC: 40000, BONUS: 500 }), [40000, 500, null, null]);
+  assert.deepEqual(ytdByLine([{ key: 'BASIC-0' }], null), [null]);
 });
