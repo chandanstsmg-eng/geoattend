@@ -9,6 +9,7 @@ What must exist outside this repository, and what has really been tested: [EXTER
 * HTTPS everywhere. Terminate TLS at a reverse proxy (Caddy, nginx, cloud load balancer) in front of the dashboard (port 3400) and the API (port 4400). The mobile app must use `https://` in production builds.
 * `NODE_ENV=production`, `COOKIE_SECURE=true`, `DEMO_MODE=false` (the API refuses to start otherwise).
 * Strong, unique `JWT_SECRET` and `STORAGE_SIGNING_KEY` (≥ 32 random characters) from a secret manager.
+* `FIELD_ENCRYPTION_KEY`: 32 random bytes, base64 (`openssl rand -base64 32`) or 64 hex characters. It encrypts employees' bank account numbers in the database; the API refuses to start in production without it. **Back it up with the database backups' secrets**: without it the stored account numbers cannot be read, and changing it makes them unreadable (there is no re-encryption tool yet).
 * PostgreSQL 15+ (PostGIS recommended) with TLS (`?sslmode=require`), automated backups and point-in-time recovery.
 * Two database logins: `DATABASE_URL` (owner, not a superuser) and `APP_DATABASE_URL` (the restricted `geoattend_tenant`). The API refuses to start otherwise. Connect directly or through a pooler in **session** mode, never transaction mode. See [COMPANY-ISOLATION.md](COMPANY-ISOLATION.md).
 * Set `OPS_TOKEN`, have an outside monitor poll `/api/v1/ops/health` (503 means a check failed), and set `ALERT_WEBHOOK_URL` or `OPS_ALERT_EMAILS`. To keep jobs off the API, set `JOBS_ENABLED=false` and run `npm run worker`. See [BACKGROUND-JOBS.md](BACKGROUND-JOBS.md).

@@ -43,6 +43,10 @@ The second layer exists for the day the first has a bug.
 ## Adding to the system
 
 - **A new table** must have a policy. `test/isolation.test.ts` fails if any table has no row-level security.
+  Example: `employee_pay_identity` (migration 036) has `org_id`, the same grants and a `company_isolation` policy whose
+  write check also ties the employee to that company; `test/pay-identity.test.ts` tries careless reads and hostile writes on it.
+- **Roles inside a company** ([ROLES.md](ROLES.md)): supervisors are limited to their sites and team, managers to their
+  sites, accountants to the routes that allow them. Every admin `:id` route still needs `scope`.
 - **A new view** must set `security_invoker = true`, or it reads as its owner. The same test checks this.
 - **New routes** get all this from `mount()`. Do not register routes on the router directly.
 - **New jobs** go through `eachCompany` ([modules/jobs/runner.ts](../apps/api/src/modules/jobs/runner.ts)).
@@ -85,4 +89,5 @@ Every test run connects as a non-superuser owner, with requests and jobs on the 
 - `test/isolation.test.ts`: careless queries and hostile writes against every table, what the login cannot do, and connection reuse under load.
 - `test/penetration.test.ts`: two companies that signed up through the real API attack each other: every route, every role, SQL injection in every query parameter, forged tokens, photo links and exports.
 - `test/tenancy.test.ts`: every admin route with another company's ids, and every list for leaks.
+- `test/roles.test.ts`: managers against other sites on every scoped route; accountants refused on every route that does not allow them.
 - `test/jobs.test.ts`: jobs run on the restricted login, one company at a time.

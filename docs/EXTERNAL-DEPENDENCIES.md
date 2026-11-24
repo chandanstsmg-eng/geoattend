@@ -61,7 +61,7 @@ Requirements:
 
 - Docker Engine with Compose v2. Memory has not been measured: check it during the first build and under load, since face checking loads a model in the API.
 - HTTPS in front of the API, dashboard and website. `TRUST_PROXY` must equal the real number of proxies.
-- Required variables: `PG_PASSWORD`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_PUBLIC_ENDPOINT`, `PUBLIC_API_URL`, `DASHBOARD_URL`, `CORS_ORIGINS`, `TRUST_PROXY`, `NEXT_PUBLIC_SITE_URL`, plus `JWT_SECRET` and `STORAGE_SIGNING_KEY`. The API refuses to start in production on placeholders or localhost addresses.
+- Required variables: `PG_PASSWORD`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_PUBLIC_ENDPOINT`, `PUBLIC_API_URL`, `DASHBOARD_URL`, `CORS_ORIGINS`, `TRUST_PROXY`, `NEXT_PUBLIC_SITE_URL`, plus `JWT_SECRET`, `STORAGE_SIGNING_KEY` and `FIELD_ENCRYPTION_KEY` (32 bytes, base64 or hex). The API refuses to start in production on placeholders or localhost addresses.
 - Dashboard and website addresses are fixed at build time, so images are built per environment.
 - Only 80 and 443 reachable from outside. Database, MinIO and Redis stay internal.
 - A managed database or a tested backup job, with backups stored off the machine.
