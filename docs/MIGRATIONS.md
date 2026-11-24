@@ -4,6 +4,16 @@ Migrations are the numbered files in `apps/api/src/db/migrations`. Each runs onc
 
 Before applying one to a database that matters, follow "Before any risky migration" in [RUNBOOK.md](RUNBOOK.md).
 
+## 037_payroll_approval
+
+Payroll approval workflow ([STATUS.md](STATUS.md#payroll-approval-workflow-nov-2026)): a month is sent for approval, an owner approves or rejects it, then it is processed (payslips published to employees) and paid. Additive: no pay figure changes.
+
+- New table `payroll_approval_requests` (`org_id`, row-level security, no delete: the payroll history trigger of 021): `month`, `status` (`PENDING` | `APPROVED` | `REJECTED` | `REPLACED`), `requested_by` / `requested_at`, `note`, `snapshot` (totals), `lines` (per employee: net and a hash), `fingerprint` (SHA-256 of the calculation), `direct` (owner approved without a request: no active accountant), `decided_by` / `decided_at`, `decision_reason` (required for REJECTED), `run_id` (required for APPROVED, same company and month), `replaced_by`. At most one `PENDING` per company and month (partial unique index). The write policy checks the requester, decider and run; `replaced_by` is set only by the API (a policy reading its own table would recurse).
+- `payroll_runs`: `processed_at`, `processed_by`, `paid_by`. **Every existing run is set processed at its approval** (`processed_at = approved_at`, `processed_by = approved_by`), so employees keep seeing the payslips they saw before. The write policy also checks the new references.
+- `notifications.recipient_id` (an administrator; on delete cascade): a notification for that administrator only. The write policy checks it is an administrator of the company.
+- Rollback: [migrations/037_rollback.sql](migrations/037_rollback.sql). Loses the requests and who processed / paid, and the payroll and addressed notifications; runs and payslips are untouched. Approved months not yet processed become visible to employees again (the earlier code shows every current run). Deploy the earlier code with it.
+- **Rehearsed** by `apps/api/test/migration-037.test.ts` on a throw-away database: apply, roll back (runs, payslips and other notifications kept), apply again (existing runs processed at approval). Not applied to `geoattend` or `geoattend_demo`.
+
 ## 036_roles_statutory_bank
 
 Foundation of the payroll release: manager and accountant roles ([ROLES.md](ROLES.md)), employees' statutory and bank details, the company details printed on payslips, and reimbursements. Additive: no existing row or figure changes.

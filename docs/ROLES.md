@@ -8,7 +8,7 @@ every route; the dashboard's menus follow `GET /api/v1/auth/me` → `access.role
 | **OWNER** | all | everyone | everything |
 | **SUPERVISOR** | `site_ids` | only their own team (`employee_profiles.supervisor_id`) at those sites | day-to-day work at their sites: live map, attendance, leave, approvals, roster, tasks, devices |
 | **MANAGER** | `site_ids` | **everyone** at those sites (no team rule) | what a supervisor does, at their sites; never owner-only routes |
-| **ACCOUNTANT** | none (company-wide for pay) | everyone, read only | pay matters only: payroll (not approve / reopen), pay setup, adjustments, payslips, register, salary sheet, payroll and payslip settings, employees' statutory and bank details, monthly attendance totals |
+| **ACCOUNTANT** | none (company-wide for pay) | everyone, read only | pay matters only: payroll (send for approval, process, mark paid — not approve / reject / reopen), pay setup, adjustments, payslips, register, salary sheet, payroll and payslip settings, employees' statutory and bank details, monthly attendance totals |
 
 ## How routes decide
 
@@ -19,8 +19,28 @@ Each route in `lib/http.ts` lists the roles it serves (`allow`), or takes the de
 - **Accountants are refused by default** with **403 `ACCESS_DENIED`**: a route serves them only when its `allow` names `ACCOUNTANT` (`PAY_ADMINS` = owner + accountant, `ALL_ADMINS` = every role).
 
 `test/roles.test.ts` calls every registered admin and signed-in route as an accountant and checks this, so a new route
-is closed to accountants until someone decides otherwise. Approving and reopening a payroll month stay owner-only;
-marking a month paid is open to accountants.
+is closed to accountants until someone decides otherwise. Approving, rejecting and reopening a payroll month stay
+owner-only; sending a month for approval, processing it and marking it paid are open to accountants.
+
+## Payroll approval (migration 037)
+
+| Step | Route | Who |
+|---|---|---|
+| Send for approval | `POST /payroll/:month/request-approval` | owner, accountant |
+| Approve / reject | `POST /payroll/:month/approve`, `/reject` | owner only (accountant: 403 `ACCESS_DENIED`) |
+| Process (publish payslips) | `POST /payroll/:month/process` | owner, accountant |
+| Mark paid | `POST /payroll/:month/paid` | owner, accountant |
+| Reopen | `POST /payroll/:month/reopen` | owner only |
+| Inbox / overview | `GET /payroll/approvals` | owner, accountant |
+
+Supervisors and managers have no payroll access (403 `OWNER_ONLY`). While the company has an **active accountant**, an
+owner approves only a month that was sent for approval (by the accountant or by an owner); without one, the owner
+approves directly and the request is recorded as made and approved by the owner (`direct`). The dashboard flags are
+`permissions.requestPayrollApproval`, `processPayroll` (owner, accountant) and `approvePayroll` (owner: approve, reject,
+reopen).
+
+Accountants still receive no attendance alerts, but notifications addressed to them (`notifications.recipient_id`:
+their payroll request approved or sent back) reach them in the inbox, the count, the stream, push and e-mail.
 
 ## Sites and the team rule
 
@@ -49,7 +69,7 @@ marking a month paid is open to accountants.
 | `workplaces.routes.ts` "supervisors of this workplace" | supervisors only; a manager's sites are changed under Team | n/a |
 | `roster.ts` shift manager (`assertManager`, admin list) | eligible at their sites | never listed or eligible |
 | `attendance` corrections, roster of past days, announcements (`access === 'OWNER'` checks) | as supervisors (requests, not owner powers) | routes not allowed |
-| `notify.ts` push / e-mail recipients | everyone at their sites | none |
+| `notify.ts` push / e-mail recipients | everyone at their sites | none, except notifications addressed to them (`recipientId`) |
 | `digest.ts` weekly site summaries | everyone at their sites | none |
 | `live-hub.ts` stream re-check | sites as `auth.ts` | empty list (event types only) |
 | `analytics.routes.ts` dashboard "filter by supervisor" | narrows to that supervisor's sites; no team view | route not allowed |
