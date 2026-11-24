@@ -135,7 +135,7 @@ async function lockLoan(id: string, db: Queryable) {
   return l;
 }
 
-/** Supervisors and managers see a request at their step, or one they raised or acted on; accountants not one still below them. */
+/** Within the caller's scope (team / sites / company) every request is visible at every stage; acting is checked apart. */
 async function assertVisible(user: AuthUser, id: string) {
   if (user.access === 'OWNER') return;
   const ok = await one(`SELECT 1 FROM ${LOAN_FROM} WHERE l.id = $1 AND ${visibleLoansSql('$2', '$3', '$4', false)}`, [id, user.id, user.access, user.sites]);
@@ -222,7 +222,7 @@ mount(loansRouter, '/api/v1/loans', 'loans', [
   route({
     method: 'get',
     path: '/',
-    summary: 'Advance and loan requests: owners and accountants the company; supervisors and managers those at their step or that they handled',
+    summary: 'Advance and loan requests at every stage: owners and accountants the company, managers their sites, supervisors their team (atMyStep=true: those the caller can act on now)',
     access: 'admin',
     allow: ALL_ADMINS,
     query: z.object({

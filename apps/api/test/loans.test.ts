@@ -86,10 +86,17 @@ describe('the approval chain', () => {
     await send(sup2, 'get', `/loans/${id}`).expect(404);
     await send(sup2, 'post', `/loans/${id}/approve`).expect(404);
     expect((await send(sup2, 'get', '/loans').expect(200)).body.items.map((l: any) => l.id)).not.toContain(id);
-    // The manager and the accountant do not see it before it reaches them.
-    await send(man1, 'get', `/loans/${id}`).expect(404);
-    await send(acct, 'get', `/loans/${id}`).expect(404);
+    // The manager (their site) and the accountant (the company) see it at every stage, but act only at their own step.
+    expect((await send(man1, 'get', `/loans/${id}`).expect(200)).body).toMatchObject({ stage: 'SUPERVISOR', canAct: false });
+    expect((await send(acct, 'get', `/loans/${id}`).expect(200)).body.canAct).toBe(false);
+    expect((await send(man1, 'post', `/loans/${id}/approve`).expect(403)).body.error.code).toBe('NOT_YOUR_STEP');
+    expect((await send(acct, 'post', `/loans/${id}/reject`, { reason: 'Too early' }).expect(403)).body.error.code).toBe('NOT_YOUR_STEP');
+    expect((await send(acct, 'get', '/loans').expect(200)).body.items.map((l: any) => l.id)).toContain(id);
+    expect((await send(man1, 'get', '/loans').expect(200)).body.items.map((l: any) => l.id)).toContain(id);
     expect((await send(acct, 'get', '/loans?atMyStep=true').expect(200)).body.items.map((l: any) => l.id)).not.toContain(id);
+    expect((await send(man1, 'get', '/loans?atMyStep=true').expect(200)).body.items.map((l: any) => l.id)).not.toContain(id);
+    expect((await send(owner, 'get', '/loans?atMyStep=true').expect(200)).body.items.map((l: any) => l.id)).toContain(id);
+    expect((await send(man2, 'get', '/loans').expect(200)).body.items.map((l: any) => l.id)).not.toContain(id);
 
     const atStep = (await send(sup1, 'get', '/loans?atMyStep=true').expect(200)).body;
     expect(atStep.items.map((l: any) => l.id)).toEqual([id]);
@@ -407,7 +414,7 @@ describe("the employee's own", () => {
     const w = (await request(app).post(`/api/v1/me/loans/${ra.id}/withdraw`).set({ Authorization: `Bearer ${a.token}` }).expect(200)).body;
     expect(w.status).toBe('WITHDRAWN');
     expect((await request(app).post(`/api/v1/me/loans/${ra.id}/withdraw`).set({ Authorization: `Bearer ${a.token}` }).expect(409)).body.error.code).toBe('LOAN_NOT_PENDING');
-    await send(sup1, 'get', `/loans/${ra.id}`).expect(404); // no longer at anyone's step
+    expect((await send(sup1, 'get', `/loans/${ra.id}`).expect(200)).body).toMatchObject({ status: 'WITHDRAWN', canAct: false }); // their team, any stage
     expect((await send(owner, 'post', `/loans/${ra.id}/approve`).expect(409)).body.error.code).toBe('LOAN_NOT_PENDING');
   });
 });

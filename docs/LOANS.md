@@ -37,9 +37,8 @@ worker ──► SUPERVISOR ──► MANAGER ──► ACCOUNTANT ──► app
   manager's step, a manager's or owner's to the accountant's, an accountant's stays at the accountant's step.
 - The worker may withdraw a request while it is pending; an accountant or owner may cancel a pending request.
 
-**Who sees what.** Supervisors: their own team at their sites; managers: their sites; accountants: the company. Each
-sees the requests at their step, plus those they raised or acted on; accountants see every approved loan but not
-requests still at a supervisor's or manager's step. Owners see everything. The employee sees only their own
+**Who sees what.** Supervisors: their own team at their sites; managers: their sites; accountants: the company. Within that
+scope every request is visible at every stage; each acts only at their own step (owners at any). Owners see everything. The employee sees only their own
 (`GET /me/loans`).
 
 **Notifications.** `LOAN_REQUESTED` to each person who can act at the new step (addressed to them alone:

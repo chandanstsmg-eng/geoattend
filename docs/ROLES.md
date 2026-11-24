@@ -68,6 +68,5 @@ Owners add, change, deactivate, reset and re-invite managers and accountants exa
 
 The chain is SUPERVISOR (the employee's own) → MANAGER (of the employee's workplace) → ACCOUNTANT; a level with nobody is
 skipped, and with no accountant the owner's step is last. Owners act at any step. Supervisors see their team's requests,
-managers their sites', each only at their step or once they acted; accountants see the company except requests still below
-them. Routes: `/api/v1/loans` (every role; the accountant controls owner + accountant only), `/api/v1/me/loans` (employees).
+managers their sites', accountants and owners the company's, at every stage; each acts only at their own step. Routes: `/api/v1/loans` (every role; the accountant controls owner + accountant only), `/api/v1/me/loans` (employees).
 Details in [LOANS.md](LOANS.md).

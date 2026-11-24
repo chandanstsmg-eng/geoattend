@@ -75,12 +75,11 @@ export function canAct(user: Pick<AuthUser, 'id' | 'access' | 'sites'>, l: { sta
 
 /**
  * SQL: the loans an administrator may see (with `l`, `ep` from LOAN_FROM). $me = their id, $access = their role,
- * $sites = their sites (null for owners and accountants). Owners: everything. Accountants: everything except requests
- * still at a supervisor's or manager's step. Supervisors (own team, own sites) and managers (own sites): requests at their
- * step, and those they raised or acted on. `atMyStep`: only those the caller can act on now.
+ * $sites = their sites (null for owners and accountants). Every stage is visible within the caller's scope: owners and
+ * accountants the whole company, managers everyone at their sites, supervisors their own team at their sites. Acting
+ * is decided apart (canAct: each at their own step; owners at any). `atMyStep`: only those the caller can act on now.
  */
 export function visibleLoansSql(me: string, access: string, sites: string, atMyStep: boolean) {
-  const mine = `(l.requested_by = ${me}::uuid OR EXISTS (SELECT 1 FROM loan_steps st WHERE st.loan_id = l.id AND st.actor_id = ${me}::uuid))`;
   const atStep = `(l.status = 'PENDING' AND (
       ${access}::text = 'OWNER'
       OR (${access}::text = 'ACCOUNTANT' AND l.stage = 'ACCOUNTANT')
@@ -88,8 +87,7 @@ export function visibleLoansSql(me: string, access: string, sites: string, atMyS
       OR (${access}::text = 'SUPERVISOR' AND l.stage = 'SUPERVISOR' AND ep.supervisor_id = ${me}::uuid)))`;
   const inSites = `(${sites}::uuid[] IS NULL OR ${LOAN_SITE} = ANY(${sites}::uuid[]))`;
   const team = `(${access}::text <> 'SUPERVISOR' OR ep.supervisor_id = ${me}::uuid)`;
-  const reach = `(${access}::text = 'OWNER' OR (${access}::text = 'ACCOUNTANT' AND (l.status <> 'PENDING' OR l.stage IN ('ACCOUNTANT', 'OWNER') OR ${mine})) OR ${atStep} OR ${mine})`;
-  return `${inSites} AND ${team} AND ${atMyStep ? atStep : reach}`;
+  return `${inSites} AND ${team}${atMyStep ? ` AND ${atStep}` : ''}`;
 }
 
 // ── where a loan stands ──

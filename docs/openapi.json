@@ -13340,7 +13340,7 @@
         "tags": [
           "loans"
         ],
-        "summary": "Advance and loan requests: owners and accountants the company; supervisors and managers those at their step or that they handled",
+        "summary": "Advance and loan requests at every stage: owners and accountants the company, managers their sites, supervisors their team (atMyStep=true: those the caller can act on now)",
         "security": [
           {
             "bearer": []
