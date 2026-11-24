@@ -190,6 +190,11 @@ describe('the approval chain', () => {
     expect(r3.rejection.stage).toBe('ACCOUNTANT');
     expect((await notes(reqs[2]!, 'LOAN_DECIDED')).map((n) => n.recipient_id ?? 'employee').sort()).toEqual([sup1.id, man1.id, 'employee'].sort());
     expect((await send(acct, 'post', `/loans/${reqs[2]}/approve`).expect(409)).body.error.code).toBe('LOAN_NOT_PENDING');
+    // Filters: status (one or several), type, employee.
+    const rejected = (await send(acct, 'get', `/loans?status=REJECTED&employeeId=${w.id}`).expect(200)).body;
+    expect(rejected.total).toBe(3);
+    expect((await send(owner, 'get', `/loans?status=rejected,active&type=LOAN&employeeId=${w.id}`).expect(200)).body.items).toEqual([]);
+    expect((await send(owner, 'get', '/loans?status=NOPE').expect(400)).body.error.code).toBe('VALIDATION_FAILED');
     // The employee sees why.
     const list = (await mine(w).expect(200)).body.items;
     expect(list.filter((l: any) => l.status === 'REJECTED').map((l: any) => l.rejection.reason).sort()).toEqual(['Already has one', 'Budget closed', 'Probation period']);

@@ -484,7 +484,7 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
       const register = await buildRegister(user.orgId, params.month);
       const { head, table } = salarySheet(params.month, register);
       if (query.format !== 'csv') {
-        const money = ['Rate', 'Basic', 'Loss of pay', 'Overtime pay', 'Bonus + allowance', 'Advances + deductions', 'Net pay', 'Gross earnings', 'Carried forward from last month', 'PF (employee)', 'ESI (employee)', 'Professional tax', 'TDS', 'Total deductions', 'Carried forward to next month'];
+        const money = ['Rate', 'Basic', 'Loss of pay', 'Overtime pay', 'Bonus + allowance', 'Advances + deductions', 'Net pay', 'Gross earnings', 'Carried forward from last month', 'PF (employee)', 'ESI (employee)', 'Professional tax', 'TDS', 'Total deductions', 'Carried forward to next month', 'Reimbursement', 'Loan EMI'];
         return sendReportFile({ user, req, res }, {
           base: 'salary', format: query.format, query: { month: params.month, approved: !!register.run }, filename: `salary_${params.month}${register.run ? '' : '_draft'}`, title: `Salary sheet${register.run ? '' : ' (draft — not approved)'}`,
           headers: head, rows: table, types: { Month: 'text', ...Object.fromEntries(money.map((m) => [m, 'currency' as const])) }, sum: ['Hours worked', 'Overtime hours', ...money.slice(1)],

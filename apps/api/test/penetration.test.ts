@@ -81,9 +81,14 @@ async function company(name: string) {
     [s.id, att.id, emp.id, wp.id, today, `Overtime ${tag}`],
   );
   const adminId = (await one(`SELECT id FROM users WHERE email = $1`, [email])).id as string;
+  const loan = await one(
+    `INSERT INTO loans (org_id, employee_id, type, status, stage, requested_amount, requested_instalments, amount, instalments, reason, requested_by)
+     VALUES ($1, $2, 'LOAN', 'PENDING', 'ACCOUNTANT', 5000, 5, 5000, 5, $3, $2) RETURNING id`,
+    [orgId, emp.id, `Loan ${tag}`],
+  );
   const ids: Record<string, string> = {
     employee: emp.id, workplace: wp.id, shift: shift.id, session: s.id, attendance: att.id, review: review.id, leave: leave.id, device: device.id, holiday: holiday.id,
-    notification: notification.id, payslip: payslip.id, adjustment: adjustment.id, admin: adminId, task: task.id, sos: sos.id, broadcast: broadcast.id, overtime: overtime.id,
+    notification: notification.id, payslip: payslip.id, adjustment: adjustment.id, admin: adminId, task: task.id, sos: sos.id, broadcast: broadcast.id, overtime: overtime.id, loan: loan.id,
   };
   return { tag, orgId, owner, supervisor, emp, token, ids, key, today, wpId: wp.id as string, shiftId: shift.id as string, attendanceId: att.id as string, sessionId: s.id as string, adminId, supEmail };
 }
