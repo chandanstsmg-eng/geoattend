@@ -97,6 +97,10 @@ export interface Adjustment {
 
 export const ADJUSTMENT_LABEL = { ADVANCE: 'Advance recovered', BONUS: 'Bonus', ALLOWANCE: 'Allowance', DEDUCTION: 'Deduction' } as const;
 export const isCarry = (a: Pick<Adjustment, 'source'>) => a.source === 'CARRY_FORWARD';
+/** Whether an adjustment raises pay (bonus, allowance) or is taken from it (advance, deduction). */
+export const adjustmentAddsToPay = (kind: string) => kind !== 'ADVANCE' && kind !== 'DEDUCTION';
+/** An adjustment's label; unknown kinds (a newer server) show as sent. */
+export const adjustmentLabel = (kind: string) => (ADJUSTMENT_LABEL as Record<string, string>)[kind] ?? kind;
 
 export type Line = { key: string; label: string; amount: number };
 
@@ -167,6 +171,21 @@ export const nextMonth = (month: string) => {
   const y = Number(month.slice(0, 4));
   const m = Number(month.slice(5, 7));
   return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
+};
+
+/** The month before YYYY-MM. */
+export const prevMonth = (month: string) => {
+  const y = Number(month.slice(0, 4));
+  const m = Number(month.slice(5, 7));
+  return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
+};
+
+/** The `n` months before YYYY-MM, newest first. */
+export const monthsBefore = (month: string, n: number) => {
+  const out: string[] = [];
+  let m = month;
+  for (let i = 0; i < n; i++) out.push((m = prevMonth(m)));
+  return out;
 };
 
 /** What the server says about approving a month (GET /payroll/:month → approval), judged in the company's time zone. */

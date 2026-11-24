@@ -18,7 +18,10 @@ import { EmployeeDrawer } from '@/components/employee-drawer';
 
 export default function EmployeesPage() {
   // The header's "Find employee" box opens this page with ?q=…
-  const q = useSearchParams().get('q');
+  const params = useSearchParams();
+  const q = params.get('q');
+  // ?open=<id> (e.g. "Fix" on the accountant dashboard) opens that employee straight away.
+  const openId = params.get('open');
   const [search, setSearch] = useState(q ?? '');
   useEffect(() => {
     if (q !== null) setSearch(q);
@@ -28,7 +31,10 @@ export default function EmployeesPage() {
   const [supervisorId, setSupervisorId] = useState('');
   const [employmentType, setEmploymentType] = useState('');
   const [agency, setAgency] = useState('');
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(openId);
+  useEffect(() => {
+    if (openId) setSelected(openId);
+  }, [openId]);
   const [creating, setCreating] = useState(false);
   const [importing, setImporting] = useState(false);
   // The accountant sees the list read-only, for pay details; shifts and live state are not theirs.
