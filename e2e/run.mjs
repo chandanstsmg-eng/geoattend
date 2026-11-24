@@ -35,6 +35,11 @@ const supervisorFlows = (await import('./tests/supervisor.mjs')).default;
 const platformFlows = (await import('./tests/platform.mjs')).default;
 const qualityFlows = (await import('./tests/quality.mjs')).default;
 const employeeFlows = (await import('./tests/employee.mjs')).default;
+const roleFlows = (await import('./tests/roles.mjs')).default;
+const payIdentityFlows = (await import('./tests/payident.mjs')).default;
+const approvalFlows = (await import('./tests/approval.mjs')).default;
+const payrollReportFlows = (await import('./tests/payreports.mjs')).default;
+const loanFlows = (await import('./tests/loans.mjs')).default;
 
 let exitCode = 1;
 try {
@@ -64,6 +69,13 @@ try {
   ownerFlows(suite, runInfo);
   supervisorFlows(suite, runInfo);
   employeeFlows(suite, runInfo);
+  // Client release 2: roles, pay identity, payroll approval, payroll reports, advances & loans. They run after the
+  // owner's flows, which approve last month directly (possible only while the company has no accountant).
+  roleFlows(suite, runInfo);
+  payIdentityFlows(suite, runInfo);
+  approvalFlows(suite, runInfo);
+  payrollReportFlows(suite, runInfo);
+  loanFlows(suite, runInfo);
   platformFlows(suite, runInfo);
   qualityFlows(suite, runInfo);
 

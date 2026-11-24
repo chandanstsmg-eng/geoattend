@@ -1,5 +1,5 @@
 /** Accessibility (axe-core), console/page-error sweep and phone-width (390x844) render checks. */
-import { assert, open, phoneCheck, visible } from '../lib/harness.mjs';
+import { assert, open, phoneCheck, skip, visible } from '../lib/harness.mjs';
 
 const OWNER_PAGES = [
   ['/', 'Workforce Overview'],
@@ -17,7 +17,7 @@ const OWNER_PAGES = [
   ['/payroll', 'Payroll'],
   ['/announcements', 'Announcements'],
   ['/settings', 'Settings'],
-  ['/team', 'Supervisors'],
+  ['/team', /^(Supervisors|Team & roles)$/],
   ['/audit', 'Audit log'],
   ['/notifications', null],
 ];
@@ -103,6 +103,60 @@ export default function qualityFlows(suite) {
     }
     assert(!problems.length, problems.join('; '));
   });
+
+  // Pages of the client release (roles, payroll approval, payroll reports, advances & loans): axe serious /
+  // critical rules, console errors and phone width fail these flows (the older pages above only record them).
+  const RELEASE_PAGES = {
+    owner: [['/accountant', 'Accountant dashboard'], ['/payroll', 'Payroll'], ['/payroll/reports', 'Payroll reports'], ['/loans', 'Advances & loans'], ['/team', 'Team & roles']],
+    accountant: [['/accountant', 'Accountant dashboard'], ['/payroll', 'Payroll'], ['/payroll/reports', 'Payroll reports'], ['/loans', 'Advances & loans'], ['/employees', 'Employees']],
+    manager: [['/', null], ['/employees', 'Employees'], ['/loans', 'Advances & loans']],
+  };
+  for (const [role, pages] of Object.entries(RELEASE_PAGES)) {
+    suite.flow(`release pages (${pages.map((p) => p[0]).join(', ')}): axe serious/critical, console errors, 390 px`, role, async (t) => {
+      if (role !== 'owner' && !suite.data.rel?.[role]) skip(`no ${role} (roles flow did not run)`);
+      const problems = [];
+      const missing = [];
+      for (const [p, heading] of pages) {
+        const page = await t.page();
+        const resp = await page.goto(p, { waitUntil: 'domcontentloaded' });
+        if (resp?.status() === 404) {
+          missing.push(p);
+          await page.close();
+          continue;
+        }
+        try {
+          await open(page, p, heading ? { heading } : {});
+          await page.waitForTimeout(800);
+          const v = await suite.axe(page, `${role} ${p}`);
+          const serious = v.filter((x) => x.impact === 'critical' || x.impact === 'serious');
+          for (const x of serious) problems.push(`${p}: axe ${x.impact} ${x.id} (${x.nodes}×) ${x.help} — ${x.sample.join(' | ')}`);
+          const errs = page._consoleErrors.filter((c) => !/maps\.googleapis|maps\.gstatic/i.test(c.text));
+          for (const c of errs.slice(0, 3)) problems.push(`${p}: console error ${c.text.slice(0, 200)}`);
+          t.note(`${p}: ${v.length} axe rule(s), ${serious.length} serious/critical, ${errs.length} console error(s)`);
+        } catch (e) {
+          problems.push(`${p}: ${e.message.split('\n')[0]}`);
+        }
+        if (page._pageErrors.length) problems.push(`${p}: uncaught ${page._pageErrors[0].message}`);
+        await page.close();
+      }
+      const phone = await t.page({ viewport: { width: 390, height: 844 } });
+      for (const [p, heading] of pages) {
+        if (missing.includes(p)) continue;
+        try {
+          await open(phone, p, heading ? { heading } : {});
+          await phone.waitForTimeout(500);
+          const m = await phoneCheck(phone);
+          if (m.overflow) problems.push(`${p} at 390 px: page scrolls sideways (scrollWidth ${m.sw} > ${m.w})`);
+          await t.shot(phone, `phone-${role}-${p}`);
+        } catch (e) {
+          problems.push(`${p} at 390 px: ${e.message.split('\n')[0]}`);
+        }
+      }
+      if (missing.length) t.note(`feature not present (404): ${missing.join(', ')}`);
+      for (const x of problems) t.note(x);
+      assert(!problems.length, problems.join('\n'));
+    }, { timeout: 300_000 });
+  }
 
   suite.flow('phone width 390x844: supervisor overview', 'supervisor', async (t) => {
     const page = await t.page({ viewport: { width: 390, height: 844 } });
