@@ -313,7 +313,9 @@ mount(loansRouter, '/api/v1/loans', 'loans', [
         const before = { stage: peek.stage, amount: peek.amount, instalments: peek.instalments };
         if (final) {
           if (first < today.slice(0, 7)) throw badRequest('MONTH_IN_PAST', 'The first deduction month cannot be before this month.');
-          // The month lock before the loan's (payroll approval takes them in that order), then the loan again.
+          // Lock order: this request's row is already locked (peek, above) and the first deduction month's lock is taken
+          // after it, the reverse of payroll approval (month, then ACTIVE loans). That cannot deadlock: the request is
+          // still PENDING, so approval's "status = 'ACTIVE' ... FOR UPDATE" never waits for this row. Read again after.
           await assertPayrollMonthOpen(user.orgId, `${first}-01`, db);
           const l = await lockLoan(params.id, db);
           pendingOrThrow(l);

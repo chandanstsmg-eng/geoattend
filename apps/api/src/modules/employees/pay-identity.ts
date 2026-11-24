@@ -16,7 +16,7 @@ import { z } from 'zod';
 import { one, q, tx, type Queryable } from '../../db/pool.js';
 import { audit } from '../../lib/audit.js';
 import type { AuthUser } from '../../lib/auth.js';
-import { notFound } from '../../lib/errors.js';
+import { HttpError, notFound } from '../../lib/errors.js';
 import { decryptField, encryptField } from '../../lib/field-crypto.js';
 import { idParams, PAY_ADMINS, route } from '../../lib/http.js';
 import { Outbox } from '../notifications/live-hub.js';
@@ -302,7 +302,14 @@ export const payIdentityRoutes = [
     scope: 'employee',
     body: z.object({ reason: z.string().trim().max(300).optional() }),
     handler: async ({ params, body, user, req, res }) => {
-      const number = await revealAccount(params.id);
+      let number: string | null;
+      try {
+        number = await revealAccount(params.id);
+      } catch (err) {
+        // A stored value that does not decrypt (altered, another row's, another key): the attempt is audited too.
+        await audit({ actor: user, action: 'pay_identity.reveal', resourceType: 'user', resourceId: params.id, after: { field: 'bankAccountNumber', found: true, failed: true, error: (err as Error).message.slice(0, 200) }, reason: body.reason ?? null, req });
+        throw new HttpError(500, 'DECRYPT_FAILED', 'The stored account number could not be read. Enter it again.');
+      }
       await audit({ actor: user, action: 'pay_identity.reveal', resourceType: 'user', resourceId: params.id, after: { field: 'bankAccountNumber', last4: number ? number.slice(-4) : null, found: !!number }, reason: body.reason ?? null, req });
       res.setHeader('Cache-Control', 'no-store');
       return { bankAccountNumber: number };

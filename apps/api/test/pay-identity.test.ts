@@ -237,3 +237,17 @@ describe('owners are told when someone else changes where pay goes', () => {
     expect((await notes(e.id)).at(-1).body).toContain('payment mode BANK → CASH');
   });
 });
+
+describe('revealing an account number that does not decrypt', () => {
+  it('is refused (DECRYPT_FAILED) and the attempt is audited', async () => {
+    const e = await createEmployee({ workplaceId: base.workplaceId });
+    await send(owner, 'put', url(e.id), { bankAccountNumber: '123456789012' }).expect(200);
+    // Another row's value copied over: bound to the other employee, so it does not decrypt here.
+    await q(`UPDATE employee_pay_identity SET bank_account_enc = (SELECT bank_account_enc FROM employee_pay_identity WHERE employee_id = $2) WHERE employee_id = $1`, [e.id, emp.id]);
+    const r = await send(accountant, 'post', `${url(e.id)}/reveal`, { reason: 'Bank asked' }).expect(500);
+    expect(r.body.error.code).toBe('DECRYPT_FAILED');
+    expect(JSON.stringify(r.body)).not.toContain('123456789012');
+    const logged = await q(`SELECT after_data, reason FROM audit_logs WHERE action = 'pay_identity.reveal' AND resource_id = $1`, [e.id]);
+    expect(logged).toEqual([expect.objectContaining({ reason: 'Bank asked', after_data: expect.objectContaining({ field: 'bankAccountNumber', found: true, failed: true }) })]);
+  });
+});
