@@ -3,6 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { apiGet, apiSend, assert, describeFailures, downloadEveryMenu, exportTriggers, open, openXlsx, settle, signIn, visible } from '../lib/harness.mjs';
 
+// The notice on a page outside the role: older builds said "This page is for company owners.", newer ones
+// "Not available for your role" with a role-specific line under it.
+const NOT_FOR_ROLE = /Not available for your role|This page is for company owners/;
+
 const listItems = (body) => body?.items ?? body?.employees ?? body?.data ?? (Array.isArray(body) ? body : []);
 
 export default function supervisorFlows(suite) {
@@ -45,7 +49,7 @@ export default function supervisorFlows(suite) {
     for (const p of ['/team', '/workplaces', '/shifts', '/payroll', '/settings', '/audit']) {
       await page.goto(p, { waitUntil: 'domcontentloaded' });
       const ok = await Promise.race([
-        page.getByText('This page is for company owners.').waitFor({ timeout: 20_000 }).then(() => 'blocked'),
+        page.getByText(NOT_FOR_ROLE).first().waitFor({ timeout: 20_000 }).then(() => 'blocked'),
         page.waitForURL((u) => u.pathname !== p, { timeout: 20_000 }).then(() => 'redirected'),
       ]).catch(() => 'shown');
       assert(ok !== 'shown', `${p} is shown to a supervisor`);
@@ -53,7 +57,7 @@ export default function supervisorFlows(suite) {
     }
     if (t.data.payslipUrl) {
       await page.goto(t.data.payslipUrl, { waitUntil: 'domcontentloaded' });
-      await page.getByText('This page is for company owners.').waitFor({ timeout: 20_000 });
+      await page.getByText(NOT_FOR_ROLE).first().waitFor({ timeout: 20_000 });
       blocked.push(`${t.data.payslipUrl}: blocked`);
     }
     const nav = await page.locator('aside[aria-label="Main navigation"]').textContent();

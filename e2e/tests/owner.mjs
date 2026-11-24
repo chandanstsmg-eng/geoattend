@@ -638,6 +638,18 @@ export default function ownerFlows(suite, run) {
     for (const m of [curMonth(), prevMonth()]) {
       await page.getByLabel('Month', { exact: true }).first().fill(m);
       await settle(page, 8000);
+      // Approval workflow: a month not approved yet has its salary files locked (Export disabled, API 409).
+      const wf = (await apiGet(page, `/payroll/${m}`)).body?.workflow;
+      if (wf && wf.downloadsAllowed === false) {
+        const btn = page.locator('main').getByRole('button', { name: 'Export', exact: true }).first();
+        assert(await btn.isDisabled(), `${m} (${wf.state}): the payroll Export menu is enabled before approval`);
+        for (const p of [`/payroll/${m}/salary.csv`, `/payroll/${m}/register?format=xlsx`]) {
+          const r = await apiGet(page, p);
+          assert(r.status === 409 && r.body?.error?.code === 'NOT_APPROVED', `${p} before approval → ${r.status} ${r.body?.error?.code}`);
+        }
+        t.note(`${m}: ${wf.state}, Export locked, files 409 NOT_APPROVED`);
+        continue;
+      }
       const ex = await downloadEveryMenu(suite, page, page.locator('main'), `payroll-${m}`);
       for (const d of ex.done) t.note(`${m}: ${d}`);
       assert(ex.done.some((d) => /Salary sheet/.test(d)) && ex.done.some((d) => /Payroll register/.test(d)), `${m}: the payroll Export menu lacks the salary sheet or the register: ${ex.done.join('; ')}`);
@@ -779,8 +791,9 @@ export default function ownerFlows(suite, run) {
     const approve = page.getByRole('button', { name: 'Approve month' });
     await approve.waitFor({ timeout: 10_000 });
     assert(await approve.isDisabled(), `"Approve month" is enabled for the current month ${m}`);
-    const why = ((await page.locator('#approve-not-yet').textContent().catch(() => '')) ?? '').trim();
-    assert(/You can approve \w+ after it ends on \d+ \w{3}\./.test(why), `no "You can approve … after it ends" note: "${why}"`);
+    // Before the approval workflow the note was #approve-not-yet; with it, #workflow-blocked under the buttons.
+    const why = ((await page.locator('#approve-not-yet, #workflow-blocked').first().textContent().catch(() => '')) ?? '').trim();
+    assert(/You can (send or )?approve \w+ after it ends on \d+ \w{3}\./.test(why), `no "You can approve … after it ends" note: "${why}"`);
     t.note(`current month: Approve disabled — "${why}"`);
     const direct = await apiSend(page, 'POST', `/payroll/${m}/approve`, {});
     assert(direct.status >= 400 && direct.status < 500, `POST /payroll/${m}/approve for the running month → ${direct.status} ${JSON.stringify(direct.body)}`);
@@ -823,7 +836,7 @@ export default function ownerFlows(suite, run) {
     await settle(page, 8000);
     await approve.waitFor({ timeout: 20_000 });
     await page.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => /Approve month/.test(b.textContent ?? '') && !b.disabled), null, { timeout: 20_000 }).catch(() => undefined);
-    assert(await approve.isEnabled(), `"Approve month" is still disabled for the ended month ${m} after confirming its days: ${(await page.locator('#approve-not-yet').textContent().catch(() => '')) ?? ''}`);
+    assert(await approve.isEnabled(), `"Approve month" is still disabled for the ended month ${m} after confirming its days: ${(await page.locator('#approve-not-yet, #workflow-blocked').first().textContent().catch(() => '')) ?? ''}`);
     const reg = await apiGet(page, `/payroll/${m}/register`);
     const tot = reg.body?.totals;
     await approve.click();
@@ -905,7 +918,7 @@ export default function ownerFlows(suite, run) {
     const page = await t.page();
     await open(page, '/audit', { heading: 'Audit log' });
     assert(!(await visible(page.getByText('No audit entries match'), 2000)), 'audit log is empty');
-    await open(page, '/team', { heading: 'Supervisors' });
+    await open(page, '/team', { heading: /^(Supervisors|Team & roles)$/ });
     await open(page, '/notifications');
     await open(page, '/absences', { heading: 'Absence events' });
     await open(page, '/tasks');
