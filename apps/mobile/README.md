@@ -1,4 +1,4 @@
-# GeoAttend — employee mobile app
+# TimeSync — employee mobile app
 
 Expo SDK 58 · React Native 0.88 · TypeScript · Expo Router.
 
@@ -108,7 +108,7 @@ coordinates and radius — never a blank map. iOS uses Apple Maps.
 
 ## 6. Notifications & push
 
-* Local notifications work without any setup: "Attendance is ready — open GeoAttend to capture your photo" (arrival) and "Location tracking stopped". Android channel id: `attendance`.
+* Local notifications work without any setup: "Attendance is ready — open TimeSync to capture your photo" (arrival) and "Location tracking stopped". Android channel id: `attendance`.
 * Tapping a notification opens the **shift screen**. Notifications and background tasks never open the camera.
 * Push tokens: run `npx eas-cli@latest init`, put the project id into `EAS_PROJECT_ID`, rebuild. The app then sends an Expo push token with `POST /me/devices`. Without a project id the token is skipped.
 * Android 13+ asks for notification permission when the employee starts a shift.
@@ -117,8 +117,8 @@ coordinates and radius — never a blank map. iOS uses Apple Maps.
 
 Aggressive battery managers (Xiaomi/MIUI, Samsung, Oppo/ColorOS, Vivo, Huawei, OnePlus) kill background apps even with a foreground service. For reliable tracking:
 
-* Settings → Apps → GeoAttend → Battery → **Unrestricted** / "No restrictions".
-* Samsung: remove GeoAttend from "Sleeping apps" / "Deep sleeping apps".
+* Settings → Apps → TimeSync → Battery → **Unrestricted** / "No restrictions".
+* Samsung: remove TimeSync from "Sleeping apps" / "Deep sleeping apps".
 * Xiaomi: enable **Autostart**, battery saver "No restrictions".
 * Location permission → **Allow all the time**, and keep **Use precise location** on.
 * Do not swipe the app away during a shift on devices that kill foreground services.

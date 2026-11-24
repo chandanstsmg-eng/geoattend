@@ -25,7 +25,7 @@ export function ensureNotificationChannel(): Promise<void> {
       description: 'Attendance ready, tracking stopped and other shift alerts',
       importance: Notifications.AndroidImportance.HIGH,
       vibrationPattern: [0, 250, 150, 250],
-      lightColor: '#EA580C',
+      lightColor: '#E36C00',
     })
       .then(() => undefined)
       .catch(() => {

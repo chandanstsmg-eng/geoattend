@@ -1,7 +1,7 @@
 /**
  * My documents: for a chosen financial year, my monthly payslips, my YTD pay statement and my IT
  * statement as PDFs, opened in the phone's viewer (lib/open-pdf: save, print or share from there).
- * Only approved months are in any document.
+ * Only processed months (payslips published) are in any document.
  */
 import { useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -65,7 +65,7 @@ export default function MyDocumentsScreen() {
       {picker}
       <Card>
         <H2>Statements</H2>
-        <Muted>From the approved months of {fyTitle(fy)}. Opens as a PDF that you can save or share.</Muted>
+        <Muted>From the processed months of {fyTitle(fy)}. Opens as a PDF that you can save or share.</Muted>
         <Button
           title={busy === 'ytd' ? 'Preparing…' : 'YTD pay statement'}
           variant="secondary"
@@ -86,7 +86,7 @@ export default function MyDocumentsScreen() {
 
       <Card>
         <H2>Payslips</H2>
-        {slips.length === 0 ? <Muted>No approved payslips in {fyTitle(fy)}.</Muted> : null}
+        {slips.length === 0 ? <Muted>No published payslips in {fyTitle(fy)}.</Muted> : null}
         {slips.map((p) => {
           const key = `slip-${p.id}`;
           const mine = busy === key;

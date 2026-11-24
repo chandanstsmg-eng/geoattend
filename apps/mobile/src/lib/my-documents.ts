@@ -44,7 +44,7 @@ export const payslipFileName = (month: string, code?: string | null) => `payslip
 export function documentProblem(err: unknown): string {
   const e = err as { status?: number; code?: string; message?: string } | null;
   if (e && (e.status === 429 || e.code === 'RATE_LIMITED')) return 'Too many downloads in a minute. Wait a moment, then try again.';
-  if (e && (e.code === 'NOT_APPROVED' || e.status === 409)) return 'This month is not approved yet. Documents are made from approved months only.';
-  if (e && e.status === 404) return 'This document is not available. Your employer may not use payroll in GeoAttend.';
+  if (e && (e.code === 'NOT_APPROVED' || e.status === 409)) return 'This month is not processed yet. Documents are made from processed months only (once your payslip is published).';
+  if (e && e.status === 404) return 'This document is not available. Your employer may not use payroll in TimeSync.';
   return e?.message || 'Something went wrong.';
 }

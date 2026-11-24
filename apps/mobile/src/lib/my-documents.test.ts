@@ -28,7 +28,7 @@ test('paths and file names', () => {
 
 test('refusals in plain words', () => {
   assert.match(documentProblem({ status: 429, code: 'RATE_LIMITED', message: 'x' }), /Too many downloads/);
-  assert.match(documentProblem({ status: 409, code: 'X', message: 'x' }), /not approved/);
+  assert.match(documentProblem({ status: 409, code: 'X', message: 'x' }), /not processed/);
   assert.equal(documentProblem({ status: 400, code: 'VALIDATION_FAILED', message: 'Check fy' }), 'Check fy');
   assert.equal(documentProblem(null), 'Something went wrong.');
 });

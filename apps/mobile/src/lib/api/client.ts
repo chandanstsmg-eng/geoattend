@@ -1,5 +1,5 @@
 /**
- * Minimal fetch client for the GeoAttend API. Usable from React and from the
+ * Minimal fetch client for the TimeSync API. Usable from React and from the
  * background location task (no React dependencies).
  *
  * Refresh tokens ROTATE on every use and re-using an old one revokes the whole
@@ -55,7 +55,7 @@ async function rawFetch(path: string, init: RequestInit, timeoutMs: number): Pro
     return await fetch(API_URL + path, { ...init, signal: ctrl.signal });
   } catch (err) {
     const aborted = (err as { name?: string })?.name === 'AbortError';
-    throw new ApiError(0, aborted ? 'TIMEOUT' : 'NETWORK_ERROR', aborted ? 'The server did not respond in time.' : 'Cannot reach the GeoAttend server. Check your connection.');
+    throw new ApiError(0, aborted ? 'TIMEOUT' : 'NETWORK_ERROR', aborted ? 'The server did not respond in time.' : 'Cannot reach the TimeSync server. Check your connection.');
   } finally {
     clearTimeout(timer);
   }

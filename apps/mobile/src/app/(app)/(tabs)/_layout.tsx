@@ -19,7 +19,7 @@ export default function TabsLayout() {
         tabBarStyle: { minHeight: 60 },
       }}
     >
-      <Tabs.Screen name="index" options={{ title: 'Home', headerTitle: 'GeoAttend', tabBarIcon: ({ color }) => <Glyph ch="⌂" color={color} /> }} />
+      <Tabs.Screen name="index" options={{ title: 'Home', headerTitle: 'TimeSync', tabBarIcon: ({ color }) => <Glyph ch="⌂" color={color} /> }} />
       <Tabs.Screen name="history" options={{ title: 'History', headerTitle: 'Attendance history', tabBarIcon: ({ color }) => <Glyph ch="☰" color={color} /> }} />
       <Tabs.Screen name="leave" options={{ title: 'Leave', headerTitle: 'Leave', tabBarIcon: ({ color }) => <Glyph ch="✈" color={color} /> }} />
       <Tabs.Screen name="privacy" options={{ title: 'Privacy', headerTitle: 'Privacy & tracking', tabBarIcon: ({ color }) => <Glyph ch="ⓘ" color={color} /> }} />

@@ -1,7 +1,7 @@
 import type { ConfigContext, ExpoConfig } from 'expo/config';
 
 /**
- * GeoAttend employee app configuration.
+ * TimeSync employee app configuration.
  *
  * Environment (read at build / bundle time):
  *   EXPO_PUBLIC_API_URL          API base URL, e.g. http://192.168.1.20:4400 (dev) or https://api.example.com (prod)
@@ -24,7 +24,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
 
   return {
     ...config,
-    name: variant === 'production' ? 'GeoAttend' : variant === 'preview' ? 'GeoAttend (Preview)' : 'GeoAttend (Dev)',
+    name: variant === 'production' ? 'TimeSync' : variant === 'preview' ? 'TimeSync (Preview)' : 'TimeSync (Dev)',
     slug: 'geoattend',
     scheme: 'geoattend',
     version: '1.0.0',
@@ -38,10 +38,10 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       infoPlist: {
         UIBackgroundModes: ['location'],
         NSLocationWhenInUseUsageDescription:
-          'GeoAttend uses your location during a shift you start to check whether you are inside your workplace area so you can mark attendance.',
+          'TimeSync uses your location during a shift you start to check whether you are inside your workplace area so you can mark attendance.',
         NSLocationAlwaysAndWhenInUseUsageDescription:
-          'GeoAttend shares your location with your employer only while a shift you started is open, including when the app is in the background. Tracking stops when the shift ends.',
-        NSCameraUsageDescription: 'GeoAttend uses the camera only when you tap "Capture Attendance Photo" to take your attendance photo.',
+          'TimeSync shares your location with your employer only while a shift you started is open, including when the app is in the background. Tracking stops when the shift ends.',
+        NSCameraUsageDescription: 'TimeSync uses the camera only when you tap "Capture Attendance Photo" to take your attendance photo.',
         ...(allowCleartext ? { NSAppTransportSecurity: { NSAllowsArbitraryLoads: true, NSAllowsLocalNetworking: true } } : {}),
       },
     },
@@ -50,7 +50,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       // Saved locations and photos must not leave the phone through Android's cloud backup.
       allowBackup: false,
       adaptiveIcon: {
-        backgroundColor: '#1E2952',
+        backgroundColor: '#083E5A',
         foregroundImage: './assets/android-icon-foreground.png',
         backgroundImage: './assets/android-icon-background.png',
         monochromeImage: './assets/android-icon-monochrome.png',
@@ -79,7 +79,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       'expo-secure-store',
       [
         'expo-splash-screen',
-        { image: './assets/splash-icon.png', imageWidth: 160, resizeMode: 'contain', backgroundColor: '#1E2952' },
+        { image: './assets/splash-icon.png', imageWidth: 160, resizeMode: 'contain', backgroundColor: '#083E5A' },
       ],
       'expo-status-bar',
       [
@@ -89,24 +89,24 @@ export default ({ config }: ConfigContext): ExpoConfig => {
           isAndroidForegroundServiceEnabled: true,
           isIosBackgroundLocationEnabled: true,
           locationWhenInUsePermission:
-            'GeoAttend uses your location during a shift you start to check whether you are inside your workplace area so you can mark attendance.',
+            'TimeSync uses your location during a shift you start to check whether you are inside your workplace area so you can mark attendance.',
           locationAlwaysAndWhenInUsePermission:
-            'GeoAttend shares your location with your employer only while a shift you started is open, including when the app is in the background. Tracking stops when the shift ends.',
+            'TimeSync shares your location with your employer only while a shift you started is open, including when the app is in the background. Tracking stops when the shift ends.',
           locationAlwaysPermission:
-            'GeoAttend shares your location with your employer only while a shift you started is open. Tracking stops when the shift ends.',
+            'TimeSync shares your location with your employer only while a shift you started is open. Tracking stops when the shift ends.',
           motionUsagePermission: false,
         },
       ],
       [
         'expo-camera',
         {
-          cameraPermission: 'GeoAttend uses the camera only when you tap "Capture Attendance Photo" to take your attendance photo.',
+          cameraPermission: 'TimeSync uses the camera only when you tap "Capture Attendance Photo" to take your attendance photo.',
           microphonePermission: false,
           recordAudioAndroid: false,
           barcodeScannerEnabled: false,
         },
       ],
-      ['expo-notifications', { color: '#EA580C' }],
+      ['expo-notifications', { color: '#E36C00' }],
       // Keep the Maps meta-data consistent with android.config.googleMaps (this plugin removes it when no key is given).
       ['react-native-maps', googleMapsKey ? { androidGoogleMapsApiKey: googleMapsKey } : {}],
       [

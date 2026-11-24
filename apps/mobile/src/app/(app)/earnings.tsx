@@ -44,7 +44,7 @@ export default function EarningsScreen() {
       ) : (
         <Card>
           <H2>No estimate for this month</H2>
-          <Muted>Your employer has not set your pay in GeoAttend yet, or this month is already approved — your payslip appears below once your employer publishes it.</Muted>
+          <Muted>Your employer has not set your pay in TimeSync yet, or this month is already approved — your payslip appears below once your employer publishes it.</Muted>
         </Card>
       )}
 

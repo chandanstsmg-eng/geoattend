@@ -216,7 +216,7 @@ export async function openCaptureFlow(status: SessionStatus, opts: { offline?: b
     const go = await new Promise<boolean>((resolve) =>
       Alert.alert(
         'Take your attendance photo',
-        'Next, your phone asks to let GeoAttend use the camera. It is used only to take one photo of you for this attendance record, and only when you tap capture.',
+        'Next, your phone asks to let TimeSync use the camera. It is used only to take one photo of you for this attendance record, and only when you tap capture.',
         [{ text: 'Not now', style: 'cancel', onPress: () => resolve(false) }, { text: 'Continue', onPress: () => resolve(true) }],
         { cancelable: true, onDismiss: () => resolve(false) },
       ),
@@ -227,7 +227,7 @@ export async function openCaptureFlow(status: SessionStatus, opts: { offline?: b
   if (!perm.granted) {
     Alert.alert(
       'Camera permission needed',
-      'GeoAttend needs the camera to take your attendance photo. The photo is used only for this attendance record.',
+      'TimeSync needs the camera to take your attendance photo. The photo is used only for this attendance record.',
       perm.canAskAgain ? [{ text: 'OK' }] : [{ text: 'Cancel', style: 'cancel' }, { text: 'Open settings', onPress: () => void Linking.openSettings() }],
     );
     return;

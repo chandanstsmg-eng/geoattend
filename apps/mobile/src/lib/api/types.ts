@@ -1,4 +1,4 @@
-/** Response shapes of the GeoAttend API (see apps/api/src/modules/**). Dates arrive as ISO strings. */
+/** Response shapes of the TimeSync API (see apps/api/src/modules/**). Dates arrive as ISO strings. */
 import type { SessionState } from '../states';
 
 export interface ApiUser {

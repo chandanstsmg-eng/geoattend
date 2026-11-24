@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ApiError, api } from '../lib/api/client';
 import { useAuth } from '../lib/auth';
@@ -81,10 +81,8 @@ export default function LoginScreen() {
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={s.wrap} keyboardShouldPersistTaps="handled">
           <View style={s.brand}>
-            <View style={s.logo}>
-              <Text style={s.logoText}>GA</Text>
-            </View>
-            <Text style={s.title}>GeoAttend</Text>
+            {/* The white TimeSync logo (brand/png/timesync-logo-white@4x.png) on the navy screen. */}
+            <Image source={require('../../assets/logo-white.png')} style={s.logo} resizeMode="contain" accessible accessibilityRole="header" accessibilityLabel="TimeSync" />
             <Text style={s.subtitle}>Employee attendance</Text>
           </View>
           <Card>
@@ -128,9 +126,7 @@ export default function LoginScreen() {
 const s = StyleSheet.create({
   wrap: { flexGrow: 1, justifyContent: 'center', padding: space.lg, gap: space.lg },
   brand: { alignItems: 'center', gap: 4, marginBottom: space.md },
-  logo: { width: 64, height: 64, borderRadius: 16, backgroundColor: colors.orange, alignItems: 'center', justifyContent: 'center', marginBottom: space.sm },
-  logoText: { color: colors.white, fontSize: 24, fontWeight: '800' },
-  title: { color: colors.white, fontSize: font.xxl, fontWeight: '800' },
+  logo: { width: 224, height: 56, marginBottom: space.xs },
   subtitle: { color: '#C7CCE0', fontSize: font.md },
   error: { color: colors.danger, fontSize: font.sm, marginBottom: space.sm },
   footer: { color: '#C7CCE0', textAlign: 'center', fontSize: font.sm },

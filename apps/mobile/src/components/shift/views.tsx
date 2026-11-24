@@ -184,7 +184,7 @@ export function OnOvertimeView({ status }: { status: SessionStatus }) {
         <Row label="Last update" value={status.session.lastLocationAt ? fmtAgo(status.session.lastLocationAt, now) : '—'} />
         <Row label="From workplace" value={fmtDistance(status.session.lastDistanceM)} />
       </Card>
-      <Muted center>Keep GeoAttend running. If your phone stops sending location for an hour, overtime ends at the last location received.</Muted>
+      <Muted center>Keep TimeSync running. If your phone stops sending location for an hour, overtime ends at the last location received.</Muted>
     </>
   );
 }
@@ -207,7 +207,7 @@ export function InterruptionView({ status }: { status: SessionStatus }) {
     <>
       <Hero status={status} tone="warning" />
       <Card>
-        <Body>• Internet on{'\n'}• GPS on{'\n'}• Battery saver off for GeoAttend</Body>
+        <Body>• Internet on{'\n'}• GPS on{'\n'}• Battery saver off for TimeSync</Body>
         <Muted>Last update {fmtAgo(status.session.lastLocationAt)}</Muted>
       </Card>
       <FreshFixButton status={status} title="Send my location now" />
@@ -223,7 +223,7 @@ export function PermissionRequiredView({ status, local }: { status: SessionStatu
   return (
     <>
       <Hero status={status} tone="danger" title={servicesOff ? 'Location services are off' : imprecise ? 'Precise location is off' : undefined} />
-      <Body>{servicesOff ? 'Turn on GPS from quick settings.' : imprecise ? 'Settings → Apps → GeoAttend → Location → turn on “Use precise location”.' : 'Settings → Apps → GeoAttend → Location → “Allow all the time”.'}</Body>
+      <Body>{servicesOff ? 'Turn on GPS from quick settings.' : imprecise ? 'Settings → Apps → TimeSync → Location → turn on “Use precise location”.' : 'Settings → Apps → TimeSync → Location → “Allow all the time”.'}</Body>
       {servicesOff && Platform.OS === 'android' ? <Button title="Turn on location" onPress={() => void Location.enableNetworkProviderAsync().catch(() => Linking.openSettings())} /> : null}
       <Button title="Open settings" onPress={() => void Linking.openSettings()} />
       <Button title="Resume tracking" variant="secondary" onPress={() => router.push({ pathname: '/permissions', params: { shiftId: status.session.shiftId, resume: '1' } })} />

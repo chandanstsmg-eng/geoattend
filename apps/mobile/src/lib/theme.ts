@@ -1,6 +1,6 @@
 /**
- * The brand, as on the dashboard: navy #083E5A. Orange marks primary actions, and #EE7600 with white
- * text is only 2.9:1, so buttons use the darker brand orange at 4.7:1.
+ * The TimeSync brand (brand/README.md), as on the dashboard: navy #083E5A. Orange marks primary actions; Signal
+ * Orange #E36C00 with white text is only 3.3:1, so buttons use Action Orange #BA5700 at 4.7:1.
  */
 export const colors = {
   navy: '#083E5A',
