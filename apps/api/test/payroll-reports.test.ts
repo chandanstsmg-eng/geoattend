@@ -61,6 +61,13 @@ async function closeDays(orgId: string, adminId: string, month: string) {
   );
 }
 
+/** Accountant sends the month for approval, owner approves; `process`: the accountant then publishes the payslips. */
+async function approveMonth(month: string, process: boolean) {
+  await send(accountant, 'post', `/payroll/${month}/request-approval`).expect(201);
+  await send(owner, 'post', `/payroll/${month}/approve`).expect(200);
+  if (process) await send(accountant, 'post', `/payroll/${month}/process`).expect(200);
+}
+
 beforeAll(async () => {
   db = await createTestDatabase();
   base = await seedBase();
@@ -85,7 +92,9 @@ beforeAll(async () => {
   }
   await send(owner, 'post', '/payroll/adjustments', { employeeId: ben.id, month: MAY, kind: 'BONUS', amount: 1000 }).expect(201);
   for (const m of [APR, MAY, JUN, JUL]) await closeDays(DEFAULT_ORG_ID, base.adminId, m);
-  for (const m of [APR, MAY, JUN]) await send(owner, 'post', `/payroll/${m}/approve`).expect(200);
+  // The approval workflow (the company has an accountant): the accountant sends each month, the owner approves it, and
+  // April and May are processed (published), so the employee sees their payslips.
+  for (const m of [APR, MAY, JUN]) await approveMonth(m, m !== JUN);
   await send(owner, 'post', `/payroll/${JUN}/reopen`, { reason: 'Correcting attendance' }).expect(200);
   ashaAuth = { Authorization: `Bearer ${await mobileLogin(app, asha.email)}` };
 
