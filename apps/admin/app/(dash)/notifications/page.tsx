@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BellRing, CheckCheck } from 'lucide-react';
@@ -130,6 +131,11 @@ export default function NotificationsPage() {
                         {n.is_simulated && <SimBadge />}
                       </div>
                       <p className="mt-1 text-sm text-gray-600">{n.body}</p>
+                      {n.data?.loanId && (
+                        <Link href={`/loans?id=${n.data.loanId}`} className="mt-1 inline-block text-sm font-medium text-primary-700 underline">
+                          Open the request
+                        </Link>
+                      )}
                       <p className="mt-1 text-xs text-gray-500">
                         {fmtDateTime(n.created_at)} · {n.employee_name ?? 'System'} {n.workplace_name ? `· ${n.workplace_name}` : ''}
                         {(n.deliveries ?? []).map((dl: any, i: number) => (
