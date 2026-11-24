@@ -133,6 +133,8 @@ export const NOTIFICATION_TYPES = [
   'ATTENDANCE_PENDING',
   'WEEKLY_SUMMARY',
   'SHIFT_REMINDER',
+  'LOAN_REQUESTED',
+  'LOAN_DECIDED',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -180,7 +182,24 @@ export const NOTIFICATION_LABELS: Record<NotificationType, string> = {
   ATTENDANCE_PENDING: 'Attendance waiting for verification',
   WEEKLY_SUMMARY: 'Your week',
   SHIFT_REMINDER: 'Your shift starts soon',
+  LOAN_REQUESTED: 'Advance / loan request',
+  LOAN_DECIDED: 'Advance / loan decision',
 };
+
+/** Salary advances and loans (apps/api modules/loans, docs/LOANS.md). */
+export const LOAN_TYPES = ['ADVANCE', 'LOAN'] as const;
+export type LoanType = (typeof LOAN_TYPES)[number];
+export const LOAN_TYPE_LABELS: Record<LoanType, string> = { ADVANCE: 'Salary advance', LOAN: 'Loan' };
+export const LOAN_STATUSES = ['PENDING', 'REJECTED', 'WITHDRAWN', 'ACTIVE', 'CLOSED', 'CANCELLED'] as const;
+export type LoanStatus = (typeof LOAN_STATUSES)[number];
+export const LOAN_STATUS_LABELS: Record<LoanStatus, string> = {
+  PENDING: 'Waiting for approval', REJECTED: 'Rejected', WITHDRAWN: 'Withdrawn', ACTIVE: 'Being repaid', CLOSED: 'Closed', CANCELLED: 'Cancelled',
+};
+/** Whose step a pending request is at. OWNER: the last step when the company has no accountant. */
+export const LOAN_STAGES = ['SUPERVISOR', 'MANAGER', 'ACCOUNTANT', 'OWNER'] as const;
+export type LoanStage = (typeof LOAN_STAGES)[number];
+/** Most instalments: an advance is short, a loan up to five years. */
+export const LOAN_MAX_INSTALMENTS: Record<LoanType, number> = { ADVANCE: 3, LOAN: 60 };
 
 export const LEAVE_TYPES = ['CASUAL', 'SICK', 'EARNED', 'UNPAID', 'OTHER'] as const;
 export type LeaveType = (typeof LEAVE_TYPES)[number];
