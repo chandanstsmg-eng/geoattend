@@ -24,10 +24,10 @@ test('the financial year runs April to March', () => {
 test('amounts in words use lakh and crore', () => {
   assert.equal(integerInWords(0), 'Zero');
   assert.equal(integerInWords(105), 'One Hundred Five');
-  assert.equal(integerInWords(21_000), 'Twenty-One Thousand');
-  assert.equal(integerInWords(1_23_456), 'One Lakh Twenty-Three Thousand Four Hundred Fifty-Six');
+  assert.equal(integerInWords(21_000), 'Twenty One Thousand');
+  assert.equal(integerInWords(1_23_456), 'One Lakh Twenty Three Thousand Four Hundred Fifty Six');
   assert.equal(integerInWords(12_00_00_000), 'Twelve Crore');
-  assert.equal(amountInWords(25_430.5), 'Rupees Twenty-Five Thousand Four Hundred Thirty and Fifty Paise Only');
+  assert.equal(amountInWords(25_430.5), 'Rupees Twenty Five Thousand Four Hundred Thirty and Fifty Paise Only');
   assert.equal(amountInWords(0), 'Rupees Zero Only');
   assert.equal(amountInWords(null), 'Rupees Zero Only');
 });

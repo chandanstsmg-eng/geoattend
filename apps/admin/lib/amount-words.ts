@@ -1,6 +1,6 @@
 /**
  * Net pay in words with Indian numbering (lakh, crore), as the payslip PDF prints it:
- * 123456.5 → "Rupees One Lakh Twenty-Three Thousand Four Hundred Fifty-Six and Fifty Paise Only".
+ * 123456.5 → "Rupees One Lakh Twenty Three Thousand Four Hundred Fifty Six and Fifty Paise Only".
  */
 
 const ONES = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
@@ -9,7 +9,7 @@ const TENS = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 
 function belowHundred(n: number): string {
   if (n < 20) return ONES[n]!;
   const t = TENS[Math.floor(n / 10)]!;
-  return n % 10 ? `${t}-${ONES[n % 10]}` : t;
+  return n % 10 ? `${t} ${ONES[n % 10]}` : t;
 }
 
 function belowThousand(n: number): string {
