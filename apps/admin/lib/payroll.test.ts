@@ -120,3 +120,19 @@ test('reimbursements are their own lines: not earnings, not deductions', () => {
   assert.deepEqual(payslipLines(null, [], undefined, { earnings: [], deductions: [] }).reimbursements, []);
 });
 
+test('loan instalments are deductions after the statutory lines, with principal and interest', () => {
+  const l = payslipLines(null, [], undefined, {
+    earnings: [{ code: 'BASIC', label: 'Basic pay', amount: 30000 }],
+    deductions: [
+      { code: 'PF', label: 'Provident Fund (employee)', amount: 1800 },
+      { code: 'DEDUCTION', label: 'Deduction', amount: 100 },
+    ],
+    loans: [
+      { loanId: 'a', type: 'LOAN', label: 'Loan EMI 3/12', instalmentNo: 3, instalments: 12, principal: 7884.88, interest: 1000, amount: 8884.88, deferred: 0 },
+      { loanId: 'b', type: 'ADVANCE', label: 'Salary advance 1/1', instalmentNo: 1, instalments: 1, principal: 5000, interest: 0, amount: 4000, deferred: 1000 },
+    ],
+  });
+  assert.deepEqual(l.deductions.map((x) => x.label), ['Provident Fund (employee)', 'Loan EMI 3/12 (₹7,884.88 principal + ₹1,000 interest)', 'Salary advance 1/1 · ₹1,000 deferred', 'Deduction']);
+  assert.equal(l.totalDeductions, 1800 + 8884.88 + 4000 + 100);
+  assert.equal(payslipLines(null, [], undefined, { earnings: [], deductions: [{ code: 'TDS', label: 'TDS', amount: 5 }] }).deductions.length, 1);
+});

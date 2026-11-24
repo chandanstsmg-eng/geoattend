@@ -121,6 +121,18 @@ export interface ServerLines {
   deductions: Array<{ code: string; label: string; amount: number; note?: string | null }>;
   /** Only when there is one: paid with salary, added to net pay, not part of gross. */
   reimbursements?: Array<{ code: string; label: string; amount: number; note?: string | null }>;
+  /** Only when there is one: loan and advance instalments, part of total deductions (API-CONTRACT-LOANS.md). */
+  loans?: Array<{ loanId: string; type: 'ADVANCE' | 'LOAN'; label: string; instalmentNo: number; instalments: number; principal: number; interest: number; amount: number; deferred: number }>;
+}
+
+const STATUTORY_CODES = new Set(['PF', 'ESI', 'PROFESSIONAL_TAX', 'TDS']);
+const rs = (n: number) => `₹${n.toLocaleString('en-IN', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
+
+/** "Loan EMI 3/12 (₹7,884.88 principal + ₹1,000 interest)"; an advance has no interest to split out. */
+export function loanLine(l: NonNullable<ServerLines['loans']>[number], i: number): Line {
+  const split = num(l.interest) > 0 ? ` (${rs(num(l.principal))} principal + ${rs(num(l.interest))} interest)` : '';
+  const deferred = num(l.deferred) > 0 ? ` · ${rs(num(l.deferred))} deferred` : '';
+  return { key: `LOAN-${l.loanId}-${i}`, label: `${l.label}${split}${deferred}`, amount: num(l.amount) };
 }
 
 const sum = (l: Line[]) => Math.round(l.reduce((n, x) => n + x.amount, 0) * 100) / 100;
@@ -142,7 +154,10 @@ export function payslipLines(result: any, adjustments: Adjustment[] = [], payLab
       amount: num(l.amount),
     });
     const earnings = server.earnings.map(conv);
-    const deductions = server.deductions.map(conv);
+    // Loan instalments come right after the statutory lines, as on the payslip PDF.
+    const all = server.deductions.map(conv);
+    const cut = server.deductions.filter((d) => STATUTORY_CODES.has(d.code)).length;
+    const deductions = [...all.slice(0, cut), ...(server.loans ?? []).map(loanLine), ...all.slice(cut)];
     const reimbursements = (server.reimbursements ?? []).map(conv);
     return { earnings, deductions, reimbursements, totalEarnings: sum(earnings), totalDeductions: sum(deductions), totalReimbursements: sum(reimbursements) };
   }
