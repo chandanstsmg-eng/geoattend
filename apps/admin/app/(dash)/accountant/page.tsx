@@ -1,8 +1,8 @@
 'use client';
 /**
  * The accountant's home (the owner can open it from Insights): this month's payroll, the last months,
- * gaps in pay details, recent adjustments and the month's files. The two placeholder cards are filled by
- * later stages of this release (components/accountant/placeholders.tsx).
+ * gaps in pay details, recent adjustments and the month's files, the payroll approval requests
+ * (accountant/approval-requests.tsx) and the advance and loan requests (accountant/loan-requests.tsx).
  */
 import { useQuery } from '@tanstack/react-query';
 import { get } from '@/lib/api';
