@@ -16,9 +16,15 @@ migration 036, and the current PF rate.
 ## Which months count
 
 Only **official** months: the month's current run (`payroll_runs.superseded_at IS NULL`) has a status in
-`OFFICIAL_RUN_STATUSES` (`APPROVED`, `PAID`). A month that is still live (draft), or whose run was reopened (superseded),
-never appears in a report. When the approval workflow adds statuses after approval, they are added to that constant
-(one place). Every report and file says which months it includes ("Approved months included: Apr 2026, May 2026").
+`OFFICIAL_RUN_STATUSES` (`APPROVED`, `PAID`). A month that is still live (draft), waiting for approval, or whose run was
+reopened (superseded), never appears in a report. A PROCESSED month is a run still in status `APPROVED` with
+`processed_at` set (`approval.ts`), so administrators' reports count approved, processed and paid months alike. Every
+report and file says which months it includes ("Approved months included: Apr 2026, May 2026").
+
+**Employees see processed months only.** Their payslips are published when the month is processed (`/me/earnings`,
+`/me/payslips`), so their own statements (`/me/reports/ytd`, `/me/reports/it-statement`, every format) and the YTD
+column of their own payslip PDF (`/me/payslips/:id?format=pdf`) count only months with `processed_at` set
+(`EMPLOYEE_SCOPE` in the service). An approved month that is not yet processed appears for the owner and accountant only.
 
 Each payslip is read through `payslipLines` / `registerRow` (the code the payslip and the register use), so a report can
 never disagree with the payslips it adds up. Loan EMIs (`lines.loans`, from the loans module, present only when
@@ -63,7 +69,8 @@ gross, total deductions, reimbursements, **NET PAY** with the amount in words (I
 footer "This is a computer-generated payslip and does not require a signature."
 
 YTD = the official payslips of the same financial year before this month, plus this payslip itself (a superseded or
-reprinted payslip counts its own figures, never another revision's). Loan lines are summed by loan id.
+reprinted payslip counts its own figures, never another revision's); on the employee's own copy, processed months only.
+Loan lines are summed by loan id.
 
 Bulk: `GET /payroll/reports/payslips/2026-10.pdf` (one PDF, a payslip per page, by name) or `.zip` (one PDF per
 employee, `payslip_<code>_<month>.pdf`); `?employeeIds=a,b` for some of them. 404 `NOT_APPROVED` when the month has no

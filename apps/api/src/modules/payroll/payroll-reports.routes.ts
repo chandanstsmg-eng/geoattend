@@ -1,7 +1,8 @@
 /**
  * Payroll reports (docs/PAYROLL-REPORTS.md): bulk payslips of a month, YTD pay statement, reimbursements, PF statement and
  * IT statement. Owners and accountants company-wide (/payroll/reports/*); an employee their own YTD and IT statement
- * (/me/reports/*). Only official months count (payroll-reports.service.ts OFFICIAL_RUN_STATUSES). Every route is
+ * (/me/reports/*). Only official months count (payroll-reports.service.ts OFFICIAL_RUN_STATUSES); for an employee only
+ * processed months (EMPLOYEE_SCOPE), as their payslips are published only then. Every route is
  * behind the per-user export limiter, and every file is audited.
  *
  * Mounted on /api/v1/payroll BEFORE the payroll router, whose `/:month` routes would otherwise take `/reports`.
@@ -17,7 +18,7 @@ import { assertInOrg } from '../../lib/tenancy.js';
 import { exportLimiter } from '../reports/report-files.js';
 import { assertPayrollEnabled } from './guard.js';
 import { getPayrollSettings, payslipDetailsFor } from './payroll.service.js';
-import { fyMonths, fyOf, itStatement, officialRun, pfStatement, reimbursementReport, ytdStatement } from './payroll-reports.service.js';
+import { EMPLOYEE_SCOPE, fyMonths, fyOf, itStatement, officialRun, pfStatement, reimbursementReport, ytdStatement } from './payroll-reports.service.js';
 import { sendBulkPayslips, sendItFile, sendPfFile, sendReimbursementFile, sendYtdFile } from './payroll-reports-files.js';
 
 const fy = z.string().refine((v) => fyMonths(v) !== null, 'Expected a financial year such as 2026-27').optional();
@@ -154,13 +155,13 @@ mount(meReportsRouter, '/api/v1/me', 'me', [
   route({
     method: 'get',
     path: '/reports/ytd',
-    summary: 'My year-to-date pay statement (approved months)',
+    summary: 'My year-to-date pay statement (processed months: those whose payslips are published)',
     access: 'employee',
     afterAuth: [exportLimiter],
     query: ownQuery,
     handler: async ({ query, user, req, res }) => {
       assertOwnPayroll(user);
-      const st = await ytdStatement(user.orgId, query.fy ?? (await currentFy(user.orgId)), user.id);
+      const st = await ytdStatement(user.orgId, query.fy ?? (await currentFy(user.orgId)), user.id, undefined, EMPLOYEE_SCOPE);
       if (query.format === 'json') return st;
       await sendYtdFile({ user, req, res }, query.format, st, { fy: st.fy, employeeId: user.id, own: true });
     },
@@ -168,13 +169,13 @@ mount(meReportsRouter, '/api/v1/me', 'me', [
   route({
     method: 'get',
     path: '/reports/it-statement',
-    summary: 'My income tax statement (salary and TDS, approved months); not Form 16',
+    summary: 'My income tax statement (salary and TDS, processed months); not Form 16',
     access: 'employee',
     afterAuth: [exportLimiter],
     query: ownQuery,
     handler: async ({ query, user, req, res }) => {
       assertOwnPayroll(user);
-      const st = await itStatement(user.orgId, query.fy ?? (await currentFy(user.orgId)), user.id);
+      const st = await itStatement(user.orgId, query.fy ?? (await currentFy(user.orgId)), user.id, undefined, EMPLOYEE_SCOPE);
       if (query.format === 'json') return st;
       await sendItFile({ user, req, res }, query.format, st, { fy: st.fy, employeeId: user.id, own: true });
     },

@@ -368,6 +368,51 @@ describe('company isolation', () => {
   });
 });
 
+describe('employee: processed months only', () => {
+  const AUG = '2026-08'; // approved, not processed: the employee does not see it yet
+  const SEP = '2026-09'; // approved and processed
+  it('own YTD, IT statement and payslip YTD leave out an approved month until it is processed; administrators count it', async () => {
+    for (const m of [AUG, SEP]) await closeDays(DEFAULT_ORG_ID, base.adminId, m);
+    await approveMonth(AUG, false);
+    await approveMonth(SEP, true);
+    try {
+      const admin = await json(owner, `/payroll/reports/ytd?fy=${FY}&employeeId=${asha.id}`);
+      expect(admin.officialMonths).toEqual([APR, MAY, AUG, SEP]);
+      expect(admin.employees[0].months.map((m: any) => m.month)).toEqual([APR, MAY, AUG, SEP]);
+      const ytd = (await request(app).get(`/api/v1/me/reports/ytd?fy=${FY}`).set(ashaAuth).expect(200)).body;
+      expect(ytd.officialMonths).toEqual([APR, MAY, SEP]);
+      expect(ytd.employees[0].months.map((m: any) => m.month)).toEqual([APR, MAY, SEP]);
+      const aug = admin.employees[0].months.find((m: any) => m.month === AUG);
+      expect(ytd.employees[0].totals.netPay).toBeCloseTo(admin.employees[0].totals.netPay - aug.netPay, 2);
+      const it = (await request(app).get(`/api/v1/me/reports/it-statement?fy=${FY}`).set(ashaAuth).expect(200)).body;
+      expect(it.officialMonths).toEqual([APR, MAY, SEP]);
+      expect(it.employees[0].months.map((m: any) => m.month)).toEqual([APR, MAY, SEP]);
+      const adminIt = await json(accountant, `/payroll/reports/it-statement?fy=${FY}&employeeId=${asha.id}`);
+      expect(adminIt.employees[0].months.map((m: any) => m.month)).toEqual([APR, MAY, AUG, SEP]);
+      // Files too: the employee's CSV has no August row.
+      const csv = (await bytes(request(app).get(`/api/v1/me/reports/ytd?fy=${FY}&format=csv`).set(ashaAuth)).expect(200)).body.toString('utf8') as string;
+      expect(csv).not.toMatch(/Aug(ust)? 2026|2026-08/);
+      expect(csv).toMatch(/Sep(tember)? 2026|2026-09/);
+      // An August payslip is not theirs to see yet; September's YTD (TDS ₹500 a month) counts April, May and September.
+      const augSlip = await one(`SELECT p.id FROM payslips p JOIN payroll_runs r ON r.id = p.run_id WHERE p.employee_id = $1 AND p.month = $2 AND r.superseded_at IS NULL`, [asha.id, AUG]);
+      await request(app).get(`/api/v1/me/payslips/${augSlip.id}`).set(ashaAuth).expect(404);
+      const sepSlip = await one(`SELECT p.id FROM payslips p JOIN payroll_runs r ON r.id = p.run_id WHERE p.employee_id = $1 AND p.month = $2 AND r.superseded_at IS NULL`, [asha.id, SEP]);
+      const fmt = (n: number) => `₹${new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n)}`;
+      pdfText = [];
+      await bytes(request(app).get(`/api/v1/me/payslips/${sepSlip.id}?format=pdf`).set(ashaAuth)).expect(200);
+      expect(pdfText).toContain(fmt(1500));
+      expect(pdfText).not.toContain(fmt(2000));
+      // The administrator's copy of the same payslip counts August.
+      pdfText = [];
+      await get(owner, `/payroll/payslips/${sepSlip.id}?format=pdf`).expect(200);
+      expect(pdfText).toContain(fmt(2000));
+    } finally {
+      // Back to the months the other tests expect (newest first: reopening needs the later month open).
+      for (const m of [SEP, AUG]) await send(owner, 'post', `/payroll/${m}/reopen`, { reason: 'Test clean-up' }).expect(200);
+    }
+  });
+});
+
 describe('financial year helpers', () => {
   it('April to March', () => {
     expect(fyMonths('2026-27')).toEqual(['2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12', '2027-01', '2027-02', '2027-03']);

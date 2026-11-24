@@ -10,8 +10,19 @@
 import { q, one, type Queryable } from '../../db/pool.js';
 import { payslipLines, registerRow, type RunStatus } from './payroll.service.js';
 
-/** Run statuses that make a month official for reports (approved or later). An approval workflow adds its later statuses here. */
+/**
+ * Run statuses that make a month official for administrators' reports: approved or later. A PROCESSED month is a run
+ * still in status APPROVED with processed_at set (approval.ts), so it is covered by 'APPROVED'.
+ */
 export const OFFICIAL_RUN_STATUSES = ['APPROVED', 'PAID'] as const;
+
+/**
+ * Who a report is for. An employee sees a month only once it is processed (its payslips published: me.routes.ts
+ * /me/earnings and /me/payslips), so their own statements and their payslip's YTD count processed months only.
+ */
+export interface ReportScope { publishedOnly?: boolean }
+/** The scope of the employee's own reports (/me/...). */
+export const EMPLOYEE_SCOPE: ReportScope = { publishedOnly: true };
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const rupee = (n: number) => Math.round(Math.round(n * 100) / 100);
@@ -146,16 +157,16 @@ export function slipFigures(data: any, month: string, status: string, payslipId:
 export interface OfficialSlip { id: string; month: string; employeeId: string; status: string; data: any }
 
 /** Frozen payslips of the official runs of `months` (one employee or all), ordered by name then month. */
-export async function officialPayslips(orgId: string, months: string[] | { from: string; to: string }, employeeId?: string | null, db?: Queryable): Promise<OfficialSlip[]> {
+export async function officialPayslips(orgId: string, months: string[] | { from: string; to: string }, employeeId?: string | null, db?: Queryable, scope: ReportScope = {}): Promise<OfficialSlip[]> {
   const range = Array.isArray(months) ? null : months;
   const rows = await q(
     `SELECT p.id, p.month, p.employee_id, r.status, p.data
      FROM payslips p JOIN payroll_runs r ON r.id = p.run_id
      WHERE r.org_id = $1 AND r.superseded_at IS NULL AND r.status = ANY($2::text[])
        AND ($3::text[] IS NULL OR p.month = ANY($3::text[])) AND ($5::text IS NULL OR p.month BETWEEN $5 AND $6)
-       AND ($4::uuid IS NULL OR p.employee_id = $4)
+       AND ($4::uuid IS NULL OR p.employee_id = $4) AND (NOT $7::boolean OR r.processed_at IS NOT NULL)
      ORDER BY p.data->'employee'->>'fullName', p.employee_id, p.month`,
-    [orgId, [...OFFICIAL_RUN_STATUSES], range ? null : months, employeeId ?? null, range?.from ?? null, range?.to ?? null],
+    [orgId, [...OFFICIAL_RUN_STATUSES], range ? null : months, employeeId ?? null, range?.from ?? null, range?.to ?? null, !!scope.publishedOnly],
     db,
   );
   return rows.map((r) => ({ id: r.id, month: r.month, employeeId: r.employee_id, status: r.status, data: r.data }));
@@ -166,9 +177,13 @@ export async function officialRun(orgId: string, month: string, db?: Queryable) 
   return one(`SELECT id, status, revision, paid_at FROM payroll_runs WHERE org_id = $1 AND month = $2 AND superseded_at IS NULL AND status = ANY($3::text[])`, [orgId, month, [...OFFICIAL_RUN_STATUSES]], db);
 }
 
-/** Months (of `months`) that have an official run. */
-export async function officialMonths(orgId: string, months: string[], db?: Queryable): Promise<string[]> {
-  const rows = await q(`SELECT month FROM payroll_runs WHERE org_id = $1 AND superseded_at IS NULL AND status = ANY($2::text[]) AND month = ANY($3::text[]) ORDER BY month`, [orgId, [...OFFICIAL_RUN_STATUSES], months], db);
+/** Months (of `months`) that have an official run (processed, for an employee's scope). */
+export async function officialMonths(orgId: string, months: string[], db?: Queryable, scope: ReportScope = {}): Promise<string[]> {
+  const rows = await q(
+    `SELECT month FROM payroll_runs WHERE org_id = $1 AND superseded_at IS NULL AND status = ANY($2::text[]) AND month = ANY($3::text[]) AND (NOT $4::boolean OR processed_at IS NOT NULL) ORDER BY month`,
+    [orgId, [...OFFICIAL_RUN_STATUSES], months, !!scope.publishedOnly],
+    db,
+  );
   return rows.map((r) => r.month);
 }
 
@@ -260,9 +275,9 @@ function addTotals(t: YtdTotals, f: Pick<YtdTotals, 'earnings' | 'gross' | 'dedu
   t.lopDays = r2(t.lopDays + (f.lopDays ?? 0));
 }
 
-export async function ytdStatement(orgId: string, fy: string, employeeId?: string | null, db?: Queryable) {
+export async function ytdStatement(orgId: string, fy: string, employeeId?: string | null, db?: Queryable, scope: ReportScope = {}) {
   const months = fyMonths(fy)!;
-  const [slips, official] = await Promise.all([officialPayslips(orgId, months, employeeId, db), officialMonths(orgId, months, db)]);
+  const [slips, official] = await Promise.all([officialPayslips(orgId, months, employeeId, db, scope), officialMonths(orgId, months, db, scope)]);
   const groups = groupByEmployee(slips);
   const ids = employeeId ? [employeeId] : groups.map((g) => g.employeeId);
   const info = await employeeInfo(orgId, ids, db);
@@ -380,9 +395,9 @@ export type PfStatement = Awaited<ReturnType<typeof pfStatement>>;
 
 // ───────────────────────────── IT statement ─────────────────────────────
 
-export async function itStatement(orgId: string, fy: string, employeeId?: string | null, db?: Queryable) {
+export async function itStatement(orgId: string, fy: string, employeeId?: string | null, db?: Queryable, scope: ReportScope = {}) {
   const months = fyMonths(fy)!;
-  const [slips, official] = await Promise.all([officialPayslips(orgId, months, employeeId, db), officialMonths(orgId, months, db)]);
+  const [slips, official] = await Promise.all([officialPayslips(orgId, months, employeeId, db, scope), officialMonths(orgId, months, db, scope)]);
   const groups = groupByEmployee(slips);
   if (employeeId && !groups.length) groups.push({ employeeId, frozen: {}, figures: [] });
   const info = await employeeInfo(orgId, groups.map((g) => g.employeeId), db);
@@ -413,12 +428,13 @@ export interface PayslipYtd { fy: string; earnings: Record<string, number>; dedu
 
 /**
  * FY to date for a payslip of `month`: the official payslips of the same FY before `month`, plus this payslip itself
- * (so a superseded or reprinted payslip counts its own figures, never another revision's).
+ * (so a superseded or reprinted payslip counts its own figures, never another revision's). For the employee's own copy
+ * (`scope` EMPLOYEE_SCOPE) only processed months count, as everything else they see.
  */
-export async function payslipYtd(orgId: string, employeeId: string, month: string, own: SlipFigures, db?: Queryable): Promise<PayslipYtd> {
+export async function payslipYtd(orgId: string, employeeId: string, month: string, own: SlipFigures, db?: Queryable, scope: ReportScope = {}): Promise<PayslipYtd> {
   const fy = fyOf(month);
   const before = fyMonths(fy)!.filter((m) => m < month);
-  const slips = before.length ? await officialPayslips(orgId, before, employeeId, db) : [];
+  const slips = before.length ? await officialPayslips(orgId, before, employeeId, db, scope) : [];
   const ytd: PayslipYtd = { fy, earnings: {}, deductions: {}, loans: {}, reimbursements: 0, gross: 0, totalDeductions: 0, netPay: 0 };
   const add = (f: SlipFigures) => {
     addInto(ytd.earnings, f.earnings);

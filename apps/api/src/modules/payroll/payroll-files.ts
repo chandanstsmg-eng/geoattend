@@ -17,7 +17,7 @@ import { orgTimezone } from '../../lib/dates.js';
 import { PDF_FONTS, generatedLine, sendTable, type Column } from '../../lib/export.js';
 import { companyName } from '../reports/report-files.js';
 import { payslipLines, registerRow, type RegisterRow, type RegisterTotals, type RunStatus, type PayslipDetails, type PayslipLines } from './payroll.service.js';
-import { employeeInfo, maskedAadhaar, payslipYtd, slipFigures, type EmployeeInfo, type LoanLine, type PayslipYtd } from './payroll-reports.service.js';
+import { EMPLOYEE_SCOPE, employeeInfo, maskedAadhaar, payslipYtd, slipFigures, type EmployeeInfo, type LoanLine, type PayslipYtd, type ReportScope } from './payroll-reports.service.js';
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -466,14 +466,14 @@ export async function renderPayslipsPdf(slips: PayslipDoc[], title: string, time
   return done;
 }
 
-/** Fills in the employee details and the YTD figures a payslip prints (when the caller has not). */
-export async function completePayslipDoc(orgId: string, p: PayslipDoc): Promise<PayslipDoc> {
+/** Fills in the employee details and the YTD figures a payslip prints (when the caller has not); `scope`: whose copy it is. */
+export async function completePayslipDoc(orgId: string, p: PayslipDoc, scope: ReportScope = {}): Promise<PayslipDoc> {
   const employeeId = p.data?.employee?.id as string | undefined;
   if (!employeeId) return p;
   const own = slipFigures(p.data, p.month, p.status, p.id, p.lines ?? undefined);
   const [info, ytd] = await Promise.all([
     p.employee !== undefined ? p.employee : employeeInfo(orgId, [employeeId]).then((m) => m.get(employeeId) ?? null),
-    p.ytd !== undefined || !own ? p.ytd ?? null : payslipYtd(orgId, employeeId, p.month, own),
+    p.ytd !== undefined || !own ? p.ytd ?? null : payslipYtd(orgId, employeeId, p.month, own, undefined, scope),
   ]);
   return { ...p, employee: info, ytd };
 }
@@ -484,7 +484,8 @@ export const payslipFileName = (p: Pick<PayslipDoc, 'data' | 'month'>) =>
 /** Sends a payslip PDF with its audit entry (the entry first: a download never completes unaudited). */
 export async function sendPayslipPdf({ user, req, res }: Ctx, p: PayslipDoc) {
   const timezone = await orgTimezone(user.orgId).catch(() => undefined);
-  const pdf = await renderPayslipPdf(await completePayslipDoc(user.orgId, p), timezone);
+  // The employee's own copy: its YTD counts processed months only (what they can see).
+  const pdf = await renderPayslipPdf(await completePayslipDoc(user.orgId, p, user.role === 'EMPLOYEE' ? EMPLOYEE_SCOPE : {}), timezone);
   await audit({ actor: user, action: 'report.export', resourceType: 'payslip_pdf', resourceId: p.id, after: { month: p.month, employeeId: p.data?.employee?.id ?? null, format: 'pdf' }, req });
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `attachment; filename="${payslipFileName(p)}"`);
