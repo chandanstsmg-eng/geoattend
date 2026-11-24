@@ -5,7 +5,7 @@ import { CheckCircle2, FileText, Lock, Plus, Settings2, Trash2, Unlock, Wallet }
 import { ApiError, del, get, post, put } from '@/lib/api';
 import { fmtDateTime, todayISO } from '@/lib/format';
 import { useMe } from '@/lib/me';
-import { ADJUSTMENT_LABEL, approvalNotYet, describeSettings, formToSettings, isCarry, monthLabel, nextMonth, settingsToForm, STATUS, type SettingsForm, type StatutorySettings } from '@/lib/payroll';
+import { ADJUSTMENT_KIND_OPTIONS as KINDS, ADJUSTMENT_LABEL, approvalNotYet, describeSettings, formToSettings, isCarry, monthLabel, nextMonth, settingsToForm, STATUS, type SettingsForm, type StatutorySettings } from '@/lib/payroll';
 import { LinkButton, Badge, Button, Callout, Card, ConfirmButton, EmptyState, Field, InlineError, Input, KeyValue, Modal, PageHeader, QueryState, Select, Table, Td, Textarea, Th } from '@/components/ui';
 import { ExportMenu } from '@/components/export-menu';
 import { payrollFiles } from '@/components/payroll-reports';
@@ -13,7 +13,6 @@ import { PayForm, PAY_TYPE_LABEL, inr } from '@/components/pay-form';
 import { UnconfirmedDays } from '@/components/day-close';
 import { PayslipDetailsForm } from '@/components/payslip-details-form';
 
-const KINDS = { ADVANCE: 'Advance (deducted)', BONUS: 'Bonus', ALLOWANCE: 'Allowance', DEDUCTION: 'Deduction' } as const;
 /** A money cell: a dash for nothing, so the columns that matter stand out. */
 const m = (n: number | null | undefined) => (n ? inr(n) : '—');
 
@@ -130,7 +129,7 @@ function Payroll() {
       <Card padded={false}>
         <QueryState query={register} isEmpty={(d: any) => d.rows.length === 0 && d.withoutPaySetup.length === 0} empty={<EmptyState title="Nobody to pay this month">Add employees and assign them to shifts, or set their pay.</EmptyState>}>
           {(d: any) => (
-            <Table stack={false} minWidth={1680}>
+            <Table stack={false} minWidth={1780}>
               <thead>
                 <tr>
                   <Th className="sticky left-0 z-[1]">Employee</Th>
@@ -149,6 +148,7 @@ function Payroll() {
                   <Th className="text-right">Prof. tax</Th>
                   <Th className="text-right">TDS</Th>
                   <Th className="text-right">Deductions</Th>
+                  <Th className="text-right">Reimburse­ment</Th>
                   <Th className="text-right">Net pay</Th>
                   <Th>Status</Th>
                   <Th label="Actions" />
@@ -186,6 +186,7 @@ function Payroll() {
                       <Td className="text-right tabular">{m(r.deductions.professionalTax)}</Td>
                       <Td className="text-right tabular">{m(r.deductions.tds)}</Td>
                       <Td className="text-right tabular font-medium">{m(r.deductions.total)}</Td>
+                      <Td className="text-right tabular">{m(r.reimbursement)}</Td>
                       <Td className="text-right tabular font-semibold text-gray-900">
                         {inr(r.netPay)}
                         {r.carryForwardToNextMonth > 0 && <div className="whitespace-nowrap text-caption font-normal text-amber-700">{inr(r.carryForwardToNextMonth)} to next month</div>}
@@ -214,7 +215,7 @@ function Payroll() {
                         <span className="font-medium">{p.fullName}</span> <span className="text-xs text-gray-500">{p.employeeCode}</span>
                       </Td>
                       <Td><Badge tone="amber">not set</Badge></Td>
-                      <Td colSpan={16} className="text-xs text-gray-500">Not paid until a salary is set.</Td>
+                      <Td colSpan={17} className="text-xs text-gray-500">Not paid until a salary is set.</Td>
                       <Td>
                         <div className="flex justify-end">{row && <Button size="sm" variant="ghost" onClick={() => setPayFor(row)}>Set pay</Button>}</div>
                       </Td>
@@ -241,6 +242,7 @@ function Payroll() {
                     <Td className="text-right tabular">{m(d.totals.deductions.professionalTax)}</Td>
                     <Td className="text-right tabular">{m(d.totals.deductions.tds)}</Td>
                     <Td className="text-right tabular">{m(d.totals.deductions.total)}</Td>
+                    <Td className="text-right tabular">{m(d.totals.reimbursement)}</Td>
                     <Td className="text-right tabular">
                       {inr(d.totals.netPay)}
                       {d.totals.carryForwardToNextMonth > 0 && <div className="whitespace-nowrap text-caption font-normal text-amber-700">{inr(d.totals.carryForwardToNextMonth)} to next month</div>}
@@ -303,6 +305,7 @@ function ApproveModal({ open, month, totals, openDays, onClose }: { open: boolea
             ['Gross earnings', inr(t.earnings.gross)],
             ['Deductions', <>{inr(t.deductions.total)}{statutory.length > 0 && <span className="block text-xs text-gray-500">{statutory.map(([l, v]) => `${l} ${inr(v)}`).join(' · ')}</span>}</>],
             ['Net pay', <strong key="net" className="tabular">{inr(t.netPay)}</strong>],
+            ...(t.reimbursement ? ([['Reimbursements (added to net pay)', inr(t.reimbursement)]] as Array<[string, string]>) : []),
             ...(t.deductions.carriedForward ? ([['Carried forward from last month', inr(t.deductions.carriedForward)]] as Array<[string, string]>) : []),
             ...(t.carryForwardToNextMonth ? ([[`Carried into ${monthLabel(nextMonth(month))}`, inr(t.carryForwardToNextMonth)]] as Array<[string, string]>) : []),
           ]}
@@ -439,7 +442,7 @@ function AdjustModal({ row, month, onClose }: { row: any | null; month: string; 
   });
   const remove = useMutation({ meta: { success: 'Adjustment removed', toastError: true }, mutationFn: (id: string) => del(`/payroll/adjustments/${id}`), onSuccess: () => { refresh(); onClose(); } });
   return (
-    <Modal open={!!row} onOpenChange={(o) => !o && onClose()} title={`Adjust ${month} — ${row?.employee.fullName ?? ''}`} description="Advances given during the month are taken back from this month’s pay.">
+    <Modal open={!!row} onOpenChange={(o) => !o && onClose()} title={`Adjust ${month} — ${row?.employee.fullName ?? ''}`} description="Advances given during the month are taken back from this month’s pay. Reimbursements are paid with the salary: added to net pay, not taxed and not counted for PF, ESI or professional tax.">
       {row?.adjustments?.length > 0 && (
         <ul className="mb-4 divide-y divide-gray-100 rounded-md border border-gray-200 text-sm">
           {row.adjustments.map((a: any) =>

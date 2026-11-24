@@ -81,6 +81,19 @@ export function PayslipView({ slip }: { slip: any }) {
         ))}
       </section>
 
+      {lines.reimbursements.length > 0 && (
+        <section className="border-t border-gray-200 py-4">
+          <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">Reimbursements <span className="normal-case tracking-normal">(not taxed, added to net pay)</span></h2>
+          <table className="w-full sm:w-1/2">
+            <tbody>
+              {lines.reimbursements.map((l) => (
+                <tr key={l.key}><td className="py-1 pr-2">{l.label}</td><td className="py-1 text-right tabular">{inr(l.amount)}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+
       <footer className="flex items-center justify-between rounded-md bg-navy-50 px-4 py-3">
         <span className="font-semibold text-gray-900">Net pay</span>
         <span className="text-xl font-bold tabular text-gray-900">{inr(r.net)}</span>

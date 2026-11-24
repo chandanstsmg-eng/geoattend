@@ -109,3 +109,14 @@ test('months before a month, across a year end', () => {
   assert.equal(prevMonth('2026-11'), '2026-10');
   assert.deepEqual(monthsBefore('2026-02', 3), ['2026-01', '2025-12', '2025-11']);
 });
+
+test('reimbursements are their own lines: not earnings, not deductions', () => {
+  const l = payslipLines({ basic: 20000 }, [{ kind: 'REIMBURSEMENT', amount: 1500, note: 'Travel' }, { kind: 'BONUS', amount: 500 }]);
+  assert.deepEqual(l.reimbursements.map((x) => [x.label, x.amount]), [['Reimbursement (Travel)', 1500]]);
+  assert.equal(l.totalEarnings, 20500);
+  assert.equal(l.totalReimbursements, 1500);
+  const server = payslipLines(null, [], undefined, { earnings: [], deductions: [], reimbursements: [{ code: 'REIMBURSEMENT', label: 'Reimbursement', amount: 300 }] });
+  assert.equal(server.totalReimbursements, 300);
+  assert.deepEqual(payslipLines(null, [], undefined, { earnings: [], deductions: [] }).reimbursements, []);
+});
+
