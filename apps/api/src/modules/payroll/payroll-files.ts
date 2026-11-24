@@ -14,7 +14,7 @@ import type { AuthUser } from '../../lib/auth.js';
 import { orgTimezone } from '../../lib/dates.js';
 import { PDF_FONTS, generatedLine, sendTable, type Column } from '../../lib/export.js';
 import { companyName } from '../reports/report-files.js';
-import { payslipLines, registerRow, type RegisterRow, type RegisterTotals, type RunStatus } from './payroll.service.js';
+import { payslipLines, registerRow, type RegisterRow, type RegisterTotals, type RunStatus, type PayslipDetails } from './payroll.service.js';
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -28,14 +28,19 @@ type Register = { month: string; status: RunStatus; run: { revision: number } | 
 export const SALARY_SHEET_LEGACY_HEAD = ['Month', 'Status', 'Employee ID', 'Employee', 'Pay type', 'Rate', 'Payable days', 'Loss-of-pay days', 'Hours worked', 'Overtime hours', 'Basic', 'Loss of pay', 'Overtime pay', 'Bonus + allowance', 'Advances + deductions', 'Net pay'] as const;
 
 export function salarySheet(month: string, register: Register) {
+  // A month with reimbursements gets one more column at the end (Net pay = Gross − "Advances + deductions" + Reimbursement);
+  // other months keep exactly the columns of earlier releases.
+  const reimbursed = register.rows.some((r) => (r.reimbursement ?? 0) > 0);
   const head = [
     ...SALARY_SHEET_LEGACY_HEAD,
     'Department', 'Gross earnings', 'Carried forward from last month', 'PF (employee)', 'ESI (employee)', 'Professional tax', 'TDS', 'Total deductions', 'Carried forward to next month',
+    ...(reimbursed ? ['Reimbursement'] : []),
   ];
   const table = register.rows.map((r) => [
     month, register.status, r.employeeCode, r.fullName, r.payType, r.rate, r.daysPayable ?? '', r.lossOfPayDays,
     r.hoursWorked.toFixed(2), r.overtimeHours, r.earnings.basic, r.earnings.lossOfPay, r.earnings.overtime, r2(r.earnings.bonus + r.earnings.allowance), r.deductions.total, r.netPay,
     r.department ?? '', r.earnings.gross, r.deductions.carriedForward, r.deductions.pf, r.deductions.esi, r.deductions.professionalTax, r.deductions.tds, r.deductions.total, r.carryForwardToNextMonth,
+    ...(reimbursed ? [r.reimbursement ?? 0] : []),
   ]);
   return { head, table };
 }
@@ -77,19 +82,21 @@ const registerCells = (e: RegisterRow['earnings'], d: RegisterRow['deductions'])
   pf: d.pf, esi: d.esi, pt: d.professionalTax, tds: d.tds, advance: d.advance, other: d.other, carriedIn: d.carriedForward, deductions: d.total,
 });
 
-/** The register as rows keyed by REGISTER_COLUMNS, and its totals row (the register's own totals). */
+/** The register as rows keyed by REGISTER_COLUMNS, and its totals row (the register's own totals). A month with reimbursements adds that column before Net pay. */
 export function registerTable(register: Register) {
+  const reimbursed = register.rows.some((r) => (r.reimbursement ?? 0) > 0);
+  const columns = reimbursed ? REGISTER_COLUMNS.flatMap((c) => (c.key === 'net' ? [money('reimbursement', 'Reimbursement'), c] : [c])) : REGISTER_COLUMNS;
   const rows = register.rows.map((r) => ({
     code: r.employeeCode ?? '', name: r.fullName, department: r.department ?? '', payType: r.payType, rate: r.rate, daysPayable: r.daysPayable ?? '', lop: r.lossOfPayDays,
-    hours: r.hoursWorked, otHours: r.overtimeHours, ...registerCells(r.earnings, r.deductions), net: r.netPay, carryOut: r.carryForwardToNextMonth,
+    hours: r.hoursWorked, otHours: r.overtimeHours, ...registerCells(r.earnings, r.deductions), ...(reimbursed ? { reimbursement: r.reimbursement ?? 0 } : {}), net: r.netPay, carryOut: r.carryForwardToNextMonth,
   }));
   const t = register.totals;
   const totals = {
     code: 'Total', name: `${t.employees} employee${t.employees === 1 ? '' : 's'}`, department: '', payType: '', rate: '', daysPayable: '', lop: r2(register.rows.reduce((n, r) => n + r.lossOfPayDays, 0)),
     hours: r2(register.rows.reduce((n, r) => n + r.hoursWorked, 0)), otHours: r2(register.rows.reduce((n, r) => n + r.overtimeHours, 0)),
-    ...registerCells(t.earnings, t.deductions), net: t.netPay, carryOut: t.carryForwardToNextMonth,
+    ...registerCells(t.earnings, t.deductions), ...(reimbursed ? { reimbursement: t.reimbursement ?? 0 } : {}), net: t.netPay, carryOut: t.carryForwardToNextMonth,
   };
-  return { columns: REGISTER_COLUMNS, rows, totals };
+  return { columns, rows, totals };
 }
 
 interface Ctx { user: AuthUser; req: any; res: any }
@@ -149,6 +156,8 @@ export interface PayslipDoc {
   superseded?: boolean;
   companyName: string | null;
   data: any;
+  /** Company details and the employee's statutory numbers (payroll.service.ts payslipDetailsFor); printed when set. */
+  details?: PayslipDetails | null;
 }
 
 const PAY_TYPE = { MONTHLY: 'Monthly salary', DAILY: 'Daily wage', HOURLY: 'Hourly wage' } as Record<string, string>;
@@ -174,8 +183,15 @@ export async function renderPayslipPdf(p: PayslipDoc, timezone?: string): Promis
   doc.font('bold').fontSize(9).fillColor('#1F4E79').text('GeoAttend', L, y, { lineBreak: false });
   doc.font('body').fontSize(8).fillColor('#555555').text(generatedLine({ format: 'pdf', filename: '', title: '', sections: [], timezone }), L, y, { width: W, align: 'right', lineBreak: false });
   y += 18;
-  doc.font('bold').fontSize(15).fillColor('#000000').text(p.companyName ?? p.data.companyName ?? '', L, y, { width: W });
+  const co = p.details?.company;
+  doc.font('bold').fontSize(15).fillColor('#000000').text(co?.legalName || p.companyName || p.data.companyName || '', L, y, { width: W });
   y = doc.y + 2;
+  const codes = [co?.pfEstablishmentCode && `PF code ${co.pfEstablishmentCode}`, co?.esiEmployerCode && `ESI code ${co.esiEmployerCode}`, co?.tan && `TAN ${co.tan}`, co?.companyPan && `PAN ${co.companyPan}`].filter(Boolean).join('   ·   ');
+  for (const extra of [co?.registeredAddress, codes]) {
+    if (!extra) continue;
+    doc.font('body').fontSize(8.5).fillColor('#333333').text(extra, L, y, { width: W });
+    y = doc.y + 2;
+  }
   doc.font('bold').fontSize(12).text(`Payslip for ${monthText(p.month)}`, L, y, { width: W });
   y = doc.y + 2;
   const state = p.superseded ? 'Superseded (the month was reopened; a later payslip replaces this one)' : p.status === 'PAID' ? `Paid${p.paidAt ? ` on ${DateTime.fromJSDate(new Date(p.paidAt), { zone: timezone ?? 'Asia/Kolkata' }).toFormat('d LLL yyyy')}` : ''}` : 'Approved';
@@ -200,6 +216,12 @@ export async function renderPayslipPdf(p: PayslipDoc, timezone?: string): Promis
     ['Hours worked', row.hoursWorked.toFixed(2)],
     ['Overtime hours', String(row.overtimeHours ?? 0)],
   ];
+  // Statutory numbers and (when the company shows them) bank details, account masked; only what is recorded.
+  const pi = p.details?.employee;
+  const MODE = { BANK: 'Bank transfer', CASH: 'Cash', CHEQUE: 'Cheque' } as Record<string, string>;
+  for (const [label, value] of [['PAN', pi?.pan], ['UAN', pi?.uan], ['PF number', pi?.pfNumber], ['ESI number', pi?.esiNumber], ['Paid by', pi?.paymentMode && MODE[pi.paymentMode]], ['Bank', pi?.bankName], ['IFSC', pi?.bankIfsc], ['Account', pi?.bankAccountMasked]] as Array<[string, string | null | undefined]>) {
+    if (value) details.push([label, value]);
+  }
   const colW = W / 2;
   for (let i = 0; i < details.length; i += 2) {
     let h = 0;
@@ -245,6 +267,12 @@ export async function renderPayslipPdf(p: PayslipDoc, timezone?: string): Promis
   const endA = table(L, 'Earnings', lines?.earnings ?? [], 'Gross earnings', lines?.gross ?? row.earnings.gross);
   const endB = table(L + tableW + 16, 'Deductions', lines?.deductions ?? [], 'Total deductions', lines?.totalDeductions ?? row.deductions.total);
   y = Math.max(endA, endB) + 14;
+  // Reimbursements are paid on top of earnings less deductions (not earnings: no PF / ESI / PT / TDS on them).
+  for (const it of lines?.reimbursements ?? []) {
+    doc.font('body').fontSize(9).fillColor('#000000').text(`${it.label}${it.note ? ` (${it.note})` : ''}: added to net pay`, L, y, { width: W * 0.7 });
+    doc.text(rupee(it.amount), L + W * 0.7, y, { width: W * 0.3, align: 'right' });
+    y = doc.y + 6;
+  }
 
   const net = lines?.netPay ?? row.netPay;
   doc.rect(L, y, W, 40).lineWidth(0.8).strokeColor('#1F4E79').stroke();

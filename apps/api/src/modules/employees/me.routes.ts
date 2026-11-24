@@ -14,7 +14,7 @@ import { reportIssue } from '../attendance/attendance.service.js';
 import { workFlags } from '../reports/reports.routes.js';
 import { computeMonth } from '../payroll/payroll.routes.js';
 import { assertPayrollEnabled } from '../payroll/guard.js';
-import { payslipLines } from '../payroll/payroll.service.js';
+import { payslipDetailsFor, payslipLines } from '../payroll/payroll.service.js';
 import { sendPayslipPdf } from '../payroll/payroll-files.js';
 import { config } from '../../config.js';
 import { audit } from '../../lib/audit.js';
@@ -189,8 +189,9 @@ mount(meRouter, '/api/v1/me', 'me', [
         [params.id, user.id],
       );
       if (!p) throw notFound('Payslip');
-      if (query.format === 'pdf') return sendPayslipPdf({ user, req, res }, { id: p.id, month: p.month, status: p.status, paidAt: p.paid_at, companyName: p.company_name, data: p.data });
-      return { ...p, lines: payslipLines(p.data) };
+      const payslipDetails = await payslipDetailsFor(user.orgId, user.id);
+      if (query.format === 'pdf') return sendPayslipPdf({ user, req, res }, { id: p.id, month: p.month, status: p.status, paidAt: p.paid_at, companyName: p.company_name, data: p.data, details: payslipDetails });
+      return { ...p, lines: payslipLines(p.data), payslipDetails };
     },
   }),
   route({

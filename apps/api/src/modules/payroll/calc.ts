@@ -15,8 +15,10 @@
  * Statutory deductions are taken first, in the order PF, ESI, PT, TDS, each capped so their running total
  * never exceeds gross (a capped line is what is actually withheld; statutory is never carried forward).
  * Advances, other deductions and amounts carried in come after them.
- * Net = gross − deductions, rounded to whole rupees, never below zero. What the advances and other
- * deductions could not recover is reported as `carryForward`; approval posts it into the next month (payroll.routes.ts).
+ * Reimbursements (expenses paid back with salary) are not earnings: they are not in gross, so never PF wages, ESI
+ * wages or a reason for PT / TDS; they are added to what is paid.
+ * Net = gross − deductions + reimbursements, rounded to whole rupees, never below zero. What the advances and other
+ * deductions could not recover (after reimbursements) is reported as `carryForward`; approval posts it into the next month (payroll.routes.ts).
  *
  * Statutory deductions (employee share only; configurable deductions, NOT filed returns or challans):
  *  PF   rate% of PF wages. PF wages = the employee's separate monthly basic, prorated like the salary
@@ -58,6 +60,8 @@ export interface Adjustments {
   deduction: number;
   /** Shortfall carried forward from the previous month (an automatic deduction). */
   carriedForward?: number;
+  /** Expenses paid back with salary: added to net pay only, never part of gross (REIMBURSEMENT adjustments). */
+  reimbursement?: number;
 }
 
 /** The company's statutory settings (payroll_settings, migration 034). */
@@ -180,7 +184,8 @@ export function calculatePay(pay: PaySetup, a: MonthAttendance, adj: Adjustments
   tds = withhold(tds);
   const statutoryTotal = pf + esi + professionalTax + tds;
   const deductions = adj.advance + adj.deduction + carriedForwardIn + statutoryTotal;
-  const raw = gross - deductions;
+  const reimbursement = adj.reimbursement ?? 0;
+  const raw = gross - deductions + reimbursement;
   const net = Math.max(0, Math.round(raw));
   return {
     hourlyRate: r2(hourly),
@@ -204,6 +209,8 @@ export function calculatePay(pay: PaySetup, a: MonthAttendance, adj: Adjustments
     advance: r2(adj.advance),
     otherDeductions: r2(adj.deduction),
     carriedForwardIn: r2(carriedForwardIn),
+    /** Paid with salary on top of net earnings; not in gross. */
+    reimbursement: r2(reimbursement),
     pf,
     esi,
     professionalTax,

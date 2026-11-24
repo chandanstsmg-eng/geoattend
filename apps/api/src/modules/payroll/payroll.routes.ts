@@ -24,17 +24,23 @@ import { unconfirmedDays } from '../reports/insights.routes.js';
 import { assertPayrollEnabled, assertPayrollMonthOpen, lockPayrollMonth } from './guard.js';
 import { exportFormat, exportLimiter, sendReportFile } from '../reports/report-files.js';
 import { salarySheet, sendPayslipPdf, sendRegisterFile } from './payroll-files.js';
-import { buildRegister, carryNote, computeMonth, currentRun, getPayrollSettings, nextMonth, payslipLines, savePayrollSettings } from './payroll.service.js';
+import { buildRegister, carryNote, computeMonth, currentRun, getPayrollSettings, getPayslipDetails, nextMonth, payslipDetailsFor, payslipLines, savePayrollSettings, savePayslipDetails } from './payroll.service.js';
 
 
 export { computeMonth } from './payroll.service.js';
 
 const monthParam = z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Expected YYYY-MM') });
-const ADJ_KINDS = ['ADVANCE', 'BONUS', 'ALLOWANCE', 'DEDUCTION'] as const;
+/** REIMBURSEMENT: expenses paid back with salary, added to net pay only (not gross, so not PF / ESI / PT / TDS wages). */
+const ADJ_KINDS = ['ADVANCE', 'BONUS', 'ALLOWANCE', 'DEDUCTION', 'REIMBURSEMENT'] as const;
 const money = z.number().min(0).max(10_000_000);
 const percent = z.number().min(0).max(100);
 
 const runFor = (orgId: string, month: string) => currentRun(orgId, month);
+/** Blank → null (clears); otherwise trimmed. */
+const optionalText = (max: number) => z.preprocess((v) => (typeof v === 'string' ? (v.trim() === '' ? null : v.trim()) : v), z.string().max(max).nullable()).optional();
+/** Upper-cased with `strip` removed, then checked; blank → null. */
+const optionalCode = (strip: RegExp, re: RegExp, message: string) =>
+  z.preprocess((v) => (typeof v === 'string' ? (v.replace(strip, '') === '' ? null : v.replace(strip, '').toUpperCase()) : v), z.string().regex(re, message).nullable()).optional();
 
 /**
  * Whether a month has ended in the company's time zone: the one rule for approval, also shown on the payroll page
@@ -96,6 +102,50 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
         const after = await savePayrollSettings(user.orgId, merged, user.id, db);
         const { updatedAt: _a, ...saved } = after;
         await audit({ actor: user, action: 'payroll.settings', resourceType: 'organization', resourceId: user.orgId, before, after: saved, req }, db);
+        return after;
+      });
+    },
+  }),
+
+  // ── company details printed on payslips ──
+  route({
+    method: 'get',
+    path: '/payslip-details',
+    summary: 'Company details printed on payslips (legal name, address, PF / ESI codes, TAN, PAN, whether bank details show)',
+    access: 'admin',
+    ownerOnly: true,
+    allow: PAY_ADMINS,
+    handler: async ({ user }) => {
+      assertPayrollEnabled();
+      return getPayslipDetails(user.orgId);
+    },
+  }),
+  route({
+    method: 'put',
+    path: '/payslip-details',
+    summary: 'Change the company details printed on payslips (fields left out keep their value, null clears; audited)',
+    access: 'admin',
+    ownerOnly: true,
+    allow: PAY_ADMINS,
+    body: z.object({
+      legalName: optionalText(200),
+      registeredAddress: optionalText(500),
+      /** EPFO establishment code, e.g. MHBAN0012345 or MHBAN0012345000 (spaces and slashes ignored). */
+      pfEstablishmentCode: optionalCode(/[\s/-]+/g, /^[A-Z]{5}[0-9]{7}([0-9]{3})?$/, 'A PF establishment code looks like MHBAN0012345 (optionally with a 3-digit extension)'),
+      esiEmployerCode: optionalCode(/[\s-]+/g, /^[0-9]{17}$/, 'An ESI employer code has 17 digits'),
+      tan: optionalCode(/\s+/g, /^[A-Z]{4}[0-9]{5}[A-Z]$/, 'A TAN looks like BLRA12345B'),
+      companyPan: optionalCode(/\s+/g, /^[A-Z]{5}[0-9]{4}[A-Z]$/, 'A PAN looks like ABCDE1234F'),
+      showBankOnPayslip: z.boolean().optional(),
+    }),
+    handler: async ({ body, user, req }) => {
+      assertPayrollEnabled();
+      return tx(async (db) => {
+        await q(`SELECT pg_advisory_xact_lock(727035, hashtext($1))`, [user.orgId], db); // the same lock as the statutory settings
+        const { updatedAt: _u, ...before } = await getPayslipDetails(user.orgId, db);
+        const merged = { ...before, ...Object.fromEntries(Object.entries(body).filter(([, v]) => v !== undefined)) };
+        const after = await savePayslipDetails(user.orgId, merged, user.id, db);
+        const { updatedAt: _a, ...saved } = after;
+        await audit({ actor: user, action: 'payroll.payslip_details', resourceType: 'organization', resourceId: user.orgId, before, after: saved, req }, db);
         return after;
       });
     },
@@ -166,7 +216,7 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
   route({
     method: 'post',
     path: '/adjustments',
-    summary: 'Add an advance, bonus, allowance or deduction for a month',
+    summary: 'Add an advance, bonus, allowance, deduction or reimbursement for a month',
     access: 'admin',
     ownerOnly: true,
     allow: PAY_ADMINS,
@@ -226,10 +276,11 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
       // Salary details stay closed while payroll is off, frozen payslips included (Phase I review).
       assertPayrollEnabled();
       const slip = await one(`${payslipSelect} WHERE p.id = $1`, [params.id]);
+      const payslipDetails = slip ? await payslipDetailsFor(user.orgId, slip.employee_id) : null;
       if (slip && query.format === 'pdf') {
-        return sendPayslipPdf({ user, req, res }, { id: slip.id, month: slip.month, status: slip.run_status, paidAt: slip.paid_at, superseded: !!slip.superseded_at, companyName: slip.company_name, data: slip.data });
+        return sendPayslipPdf({ user, req, res }, { id: slip.id, month: slip.month, status: slip.run_status, paidAt: slip.paid_at, superseded: !!slip.superseded_at, companyName: slip.company_name, data: slip.data, details: payslipDetails });
       }
-      return slip && { ...slip, lines: payslipLines(slip.data) };
+      return slip && { ...slip, lines: payslipLines(slip.data), payslipDetails };
     },
   }),
 

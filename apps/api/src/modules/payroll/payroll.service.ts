@@ -125,7 +125,7 @@ export async function computeMonth(orgId: string, month: string, employeeId?: st
         statutorySettings: statutory,
         employeeStatutory,
         result: pay
-          ? calculatePay(pay, attendance, { advance: sum('ADVANCE'), bonus: sum('BONUS'), allowance: sum('ALLOWANCE'), deduction: sum('DEDUCTION'), carriedForward: sum('DEDUCTION', 'CARRY_FORWARD') }, statutory, employeeStatutory)
+          ? calculatePay(pay, attendance, { advance: sum('ADVANCE'), bonus: sum('BONUS'), allowance: sum('ALLOWANCE'), deduction: sum('DEDUCTION'), carriedForward: sum('DEDUCTION', 'CARRY_FORWARD'), reimbursement: sum('REIMBURSEMENT') }, statutory, employeeStatutory)
           : null,
       };
     });
@@ -156,6 +156,11 @@ export interface RegisterRow {
   /** basic: pay for the days employed before loss of pay; base: what was earned (basic − loss of pay). */
   earnings: { basic: number; lossOfPay: number; base: number; overtime: number; bonus: number; allowance: number; gross: number };
   deductions: { advance: number; other: number; carriedForward: number; pf: number; esi: number; professionalTax: number; tds: number; total: number };
+  /**
+   * Expenses paid back with salary: included in netPay, not in earnings.gross or deductions. Present only when
+   * there is one (rows keep exactly their earlier fields otherwise); read it as `reimbursement ?? 0`.
+   */
+  reimbursement?: number;
   netPay: number;
   /** Shortfall this month could not recover; posted into next month when the month is approved. */
   carryForwardToNextMonth: number;
@@ -167,6 +172,7 @@ export interface RegisterTotals {
   employees: number;
   earnings: RegisterRow['earnings'];
   deductions: RegisterRow['deductions'];
+  reimbursement: number;
   netPay: number;
   carryForwardToNextMonth: number;
 }
@@ -186,6 +192,7 @@ export function registerRow(d: any, status: RunStatus, payslipId: string | null 
   const advance = r.advance ?? sumAdj('ADVANCE');
   const other = r.otherDeductions ?? sumAdj('DEDUCTION');
   const carriedForward = r.carriedForwardIn ?? sumAdj('DEDUCTION', true);
+  const reimbursement = r2(r.reimbursement ?? sumAdj('REIMBURSEMENT'));
   return {
     employeeId: d.employee.id,
     employeeCode: d.employee.employeeCode ?? null,
@@ -201,6 +208,7 @@ export function registerRow(d: any, status: RunStatus, payslipId: string | null 
     overtimeHours: r.overtimeHours,
     earnings: { basic: r.basic, lossOfPay: r.lossOfPay, base: r2(r.baseEarned ?? r.basic - r.lossOfPay), overtime: r.overtimePay, bonus: r2(bonus), allowance: r2(allowance), gross: r.gross },
     deductions: { advance: r2(advance), other: r2(other), carriedForward: r2(carriedForward), pf: r.pf ?? 0, esi: r.esi ?? 0, professionalTax: r.professionalTax ?? 0, tds: r.tds ?? 0, total: r.deductions },
+    ...(reimbursement ? { reimbursement } : {}),
     netPay: r.net,
     carryForwardToNextMonth: r.carryForward ?? 0,
     status,
@@ -218,6 +226,7 @@ export function registerTotals(rows: RegisterRow[]): RegisterTotals {
     employees: rows.length,
     earnings: add((r) => r.earnings),
     deductions: add((r) => r.deductions),
+    reimbursement: r2(rows.reduce((n, r) => n + (r.reimbursement ?? 0), 0)),
     netPay: r2(rows.reduce((n, r) => n + r.netPay, 0)),
     carryForwardToNextMonth: r2(rows.reduce((n, r) => n + r.carryForwardToNextMonth, 0)),
   };
@@ -235,6 +244,8 @@ export interface PayslipLine<C extends string> { code: C; label: string; amount:
 export interface PayslipLines {
   earnings: PayslipLine<EarningCode>[];
   deductions: PayslipLine<DeductionCode>[];
+  /** Expenses paid back with salary, added to net pay (not earnings). Present only when there is one. */
+  reimbursements?: PayslipLine<'REIMBURSEMENT'>[];
   gross: number;
   totalDeductions: number;
   netPay: number;
@@ -273,7 +284,9 @@ export function payslipLines(d: any): PayslipLines | null {
   x('ADVANCE', 'Advance recovery', r.deductions.advance, notes('ADVANCE', false));
   x('DEDUCTION', 'Other deduction', r.deductions.other, notes('DEDUCTION', false));
   x('CARRIED_FORWARD', 'Carried forward', r.deductions.carriedForward, notes('DEDUCTION', true));
-  return { earnings, deductions, gross: r.earnings.gross, totalDeductions: r.deductions.total, netPay: r.netPay, carryForwardToNextMonth: r.carryForwardToNextMonth };
+  // Not earnings: added after deductions, so netPay = gross − totalDeductions + reimbursements (key only when there is one).
+  const reimbursements: PayslipLine<'REIMBURSEMENT'>[] = r.reimbursement ? [{ code: 'REIMBURSEMENT', label: 'Reimbursement', amount: r.reimbursement, ...(notes('REIMBURSEMENT', false) ? { note: notes('REIMBURSEMENT', false) } : {}) }] : [];
+  return { earnings, deductions, ...(reimbursements.length ? { reimbursements } : {}), gross: r.earnings.gross, totalDeductions: r.deductions.total, netPay: r.netPay, carryForwardToNextMonth: r.carryForwardToNextMonth };
 }
 
 export async function currentRun(orgId: string, month: string, db?: Queryable) {
@@ -313,3 +326,63 @@ export async function buildRegister(orgId: string, month: string) {
     withoutPaySetup,
   };
 }
+
+// ── company details printed on payslips (payroll_settings, migration 036) ──
+
+export interface PayslipCompanyDetails {
+  legalName: string | null;
+  registeredAddress: string | null;
+  pfEstablishmentCode: string | null;
+  esiEmployerCode: string | null;
+  tan: string | null;
+  companyPan: string | null;
+  showBankOnPayslip: boolean;
+}
+export const PAYSLIP_DETAILS_EMPTY: PayslipCompanyDetails = { legalName: null, registeredAddress: null, pfEstablishmentCode: null, esiEmployerCode: null, tan: null, companyPan: null, showBankOnPayslip: true };
+
+/** The company's payslip details; all empty (bank details shown) when never saved. */
+export async function getPayslipDetails(orgId: string, db?: Queryable): Promise<PayslipCompanyDetails & { updatedAt: string | null }> {
+  const r = await one(
+    `SELECT legal_name, registered_address, pf_establishment_code, esi_employer_code, tan, company_pan, show_bank_on_payslip, payslip_updated_at FROM payroll_settings WHERE org_id = $1`,
+    [orgId],
+    db,
+  );
+  if (!r) return { ...PAYSLIP_DETAILS_EMPTY, updatedAt: null };
+  return {
+    legalName: r.legal_name, registeredAddress: r.registered_address, pfEstablishmentCode: r.pf_establishment_code, esiEmployerCode: r.esi_employer_code,
+    tan: r.tan, companyPan: r.company_pan, showBankOnPayslip: r.show_bank_on_payslip, updatedAt: r.payslip_updated_at,
+  };
+}
+
+/** Saves the payslip details (the statutory settings in the same row are left as they are). */
+export async function savePayslipDetails(orgId: string, d: PayslipCompanyDetails, userId: string, db?: Queryable) {
+  await q(
+    `INSERT INTO payroll_settings (org_id, legal_name, registered_address, pf_establishment_code, esi_employer_code, tan, company_pan, show_bank_on_payslip, payslip_updated_by, payslip_updated_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9, now())
+     ON CONFLICT (org_id) DO UPDATE SET legal_name = EXCLUDED.legal_name, registered_address = EXCLUDED.registered_address,
+       pf_establishment_code = EXCLUDED.pf_establishment_code, esi_employer_code = EXCLUDED.esi_employer_code, tan = EXCLUDED.tan,
+       company_pan = EXCLUDED.company_pan, show_bank_on_payslip = EXCLUDED.show_bank_on_payslip, payslip_updated_by = EXCLUDED.payslip_updated_by, payslip_updated_at = now()`,
+    [orgId, d.legalName, d.registeredAddress, d.pfEstablishmentCode, d.esiEmployerCode, d.tan, d.companyPan, d.showBankOnPayslip, userId],
+    db,
+  );
+  return getPayslipDetails(orgId, db);
+}
+
+/**
+ * What a payslip shows besides the pay: the company's details and the employee's statutory numbers (and, when the
+ * company shows them, the bank details, account masked). Current saved values, not frozen at approval.
+ */
+export async function payslipDetailsFor(orgId: string, employeeId: string | null | undefined, db?: Queryable) {
+  const { updatedAt: _u, showBankOnPayslip, ...company } = await getPayslipDetails(orgId, db);
+  const r = employeeId
+    ? await one(`SELECT pf_number, uan, esi_number, pan, payment_mode, bank_name, bank_ifsc, bank_account_last4 FROM employee_pay_identity WHERE employee_id = $1`, [employeeId], db)
+    : null;
+  const employee = r
+    ? {
+        pfNumber: r.pf_number, uan: r.uan, esiNumber: r.esi_number, pan: r.pan, paymentMode: r.payment_mode as string,
+        ...(showBankOnPayslip ? { bankName: r.bank_name, bankIfsc: r.bank_ifsc, bankAccountMasked: r.bank_account_last4 ? `XXXXXX${r.bank_account_last4}` : null } : { bankName: null, bankIfsc: null, bankAccountMasked: null }),
+      }
+    : null;
+  return { company, showBankOnPayslip, employee };
+}
+export type PayslipDetails = Awaited<ReturnType<typeof payslipDetailsFor>>;
