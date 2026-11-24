@@ -1,7 +1,7 @@
 /** Screen 19: account settings — profile, change password, report a technical issue, sign out. */
 import { useEffect, useState } from 'react';
 import { Alert, Switch } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { Banner, Body, Button, Card, DemoBadge, Field, H2, Muted, ReasonModal, Row, Screen } from '../../../components/ui';
 import { api, errorMessage } from '../../../lib/api/client';
 import { useAuth } from '../../../lib/auth';
@@ -103,6 +103,12 @@ export default function AccountScreen() {
       </Card>
 
       <PayDetailsCard />
+
+      <Card>
+        <H2>Advances & loans</H2>
+        <Body>Ask for a salary advance or a loan, follow its approval and see what is left to repay.</Body>
+        <Button title="Advances & loans" variant="secondary" onPress={() => router.push('/loans')} />
+      </Card>
 
       <Card>
         <H2>Change password</H2>

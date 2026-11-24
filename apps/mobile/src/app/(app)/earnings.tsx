@@ -49,6 +49,7 @@ export default function EarningsScreen() {
       )}
 
       <Button title="Monthly statement" variant="secondary" onPress={() => router.push('/month-statement')} accessibilityHint="Your attendance for a month day by day, with a PDF" />
+      <Button title="Advances & loans" variant="secondary" onPress={() => router.push('/loans')} accessibilityHint="Request a salary advance or loan and follow its approval and repayment" />
 
       <Card>
         <H2>Payslips</H2>
