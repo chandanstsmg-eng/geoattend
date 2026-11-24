@@ -8,7 +8,7 @@ every route; the dashboard's menus follow `GET /api/v1/auth/me` → `access.role
 | **OWNER** | all | everyone | everything |
 | **SUPERVISOR** | `site_ids` | only their own team (`employee_profiles.supervisor_id`) at those sites | day-to-day work at their sites: live map, attendance, leave, approvals, roster, tasks, devices |
 | **MANAGER** | `site_ids` | **everyone** at those sites (no team rule) | what a supervisor does, at their sites; never owner-only routes |
-| **ACCOUNTANT** | none (company-wide for pay) | everyone, read only | pay matters only: payroll (not approve / reopen), pay setup, adjustments, payslips, register, salary sheet, payroll and payslip settings, employees' statutory and bank details, monthly attendance totals |
+| **ACCOUNTANT** | none (company-wide for pay) | everyone, read only | pay matters only: payroll (not approve / reopen), pay setup, adjustments, payslips, register, salary sheet, payroll reports (bulk payslips, YTD, reimbursements, PF and IT statements; docs/PAYROLL-REPORTS.md), payroll and payslip settings, employees' statutory and bank details, monthly attendance totals |
 
 ## How routes decide
 

@@ -320,6 +320,14 @@ export async function renderPdf(f: ReportFile, sections: Array<Section & { all: 
         body = Math.max(body, probe.widthOfString(text));
         for (const w of text.split(/\s+/)) bodyWord = Math.max(bodyWord, probe.widthOfString(w));
       }
+      // The totals row is bold (wider) and often holds the longest amount: a column must not break it mid-number.
+      const t = totalsRow(s);
+      if (t) {
+        probe.font('bold').fontSize(fontSize);
+        const text = textOf(cellOf(t, c, i), types[i]!).slice(0, 80);
+        body = Math.max(body, probe.widthOfString(text));
+        for (const w of text.split(/\s+/)) bodyWord = Math.max(bodyWord, probe.widthOfString(w));
+      }
       const min = Math.min(90, Math.max(headWord, bodyWord, 14)) + PAD * 2;
       return { min, nat: Math.max(min, Math.min(170, Math.max(head, body)) + PAD * 2) };
     });
@@ -392,9 +400,23 @@ export async function renderPdf(f: ReportFile, sections: Array<Section & { all: 
     const width = widths.reduce((a, b) => a + b, 0); // the table's own width (a short table does not span the page)
     const right = types.map((t) => t !== 'text' && t !== 'date');
     let y = si === 0 || s.newPage !== false ? pageHeader(s, true) : doc.y + 10;
-    if (si > 0 && s.newPage === false && s.title) {
-      doc.font('bold').fontSize(10).fillColor('#000000').text(s.title, MARGIN.left, y, { width: pageWidth() });
-      y = doc.y + 4;
+    if (si > 0 && s.newPage === false && (s.title || s.lines?.length)) {
+      // A section that continues the page: its title and its own lines (an employee's details) above its table,
+      // on a new page when they and the first rows would not fit.
+      if (y + 24 + 11 * (s.lines?.length ?? 0) + 40 > bottom()) {
+        doc.addPage();
+        y = pageHeader(s, false);
+      }
+      if (s.title) {
+        doc.font('bold').fontSize(10).fillColor('#000000').text(s.title, MARGIN.left, y, { width: pageWidth() });
+        y = doc.y + 2;
+      }
+      doc.font('body').fontSize(8).fillColor('#333333');
+      for (const line of s.lines ?? []) {
+        doc.text(line, MARGIN.left, y, { width: pageWidth() });
+        y = doc.y + 0.5;
+      }
+      y += 2;
     }
 
     const rowHeight = (cells: string[], bold: boolean) => {

@@ -16,6 +16,7 @@ import { computeMonth } from '../payroll/payroll.routes.js';
 import { assertPayrollEnabled } from '../payroll/guard.js';
 import { payslipDetailsFor, payslipLines } from '../payroll/payroll.service.js';
 import { sendPayslipPdf } from '../payroll/payroll-files.js';
+import { exportLimiter } from '../reports/report-files.js';
 import { config } from '../../config.js';
 import { audit } from '../../lib/audit.js';
 import { readIdentity } from './pay-identity.js';
@@ -178,6 +179,7 @@ mount(meRouter, '/api/v1/me', 'me', [
     path: '/payslips/:id',
     summary: 'One of my payslips; format=pdf: as an A4 PDF',
     access: 'employee',
+    afterAuth: [exportLimiter],
     params: z.object({ id: z.guid() }),
     query: z.object({ format: z.enum(['json', 'pdf']).default('json') }),
     handler: async ({ user, params, query, req, res }) => {

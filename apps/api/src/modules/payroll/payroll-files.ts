@@ -4,7 +4,9 @@
  *   salarySheet      the salary sheet's columns and rows (CSV, Excel and PDF of GET /payroll/:month/salary.csv)
  *   sendRegisterFile the payroll register as Excel or PDF (GET /payroll/:month/register?format=xlsx|pdf): ₹ money
  *                    columns, a totals row, landscape PDF (lib/export.ts sendTable)
- *   sendPayslipPdf   one payslip, A4 portrait (GET /payroll/payslips/:id?format=pdf, GET /me/payslips/:id?format=pdf)
+ *   sendPayslipPdf   one payslip, A4 portrait (GET /payroll/payslips/:id?format=pdf, GET /me/payslips/:id?format=pdf):
+ *                    company and employee blocks (identity masked), earnings | deductions with FY-to-date, loan EMIs
+ *                    (lines.loans), reimbursements, net pay in words; renderPayslipsPdf: many in one PDF (bulk)
  * Every file is audited as the other exports: action `report.export`, resourceType payroll_register_<format> or payslip_pdf.
  */
 import PDFDocument from 'pdfkit';
@@ -14,7 +16,8 @@ import type { AuthUser } from '../../lib/auth.js';
 import { orgTimezone } from '../../lib/dates.js';
 import { PDF_FONTS, generatedLine, sendTable, type Column } from '../../lib/export.js';
 import { companyName } from '../reports/report-files.js';
-import { payslipLines, registerRow, type RegisterRow, type RegisterTotals, type RunStatus, type PayslipDetails } from './payroll.service.js';
+import { payslipLines, registerRow, type RegisterRow, type RegisterTotals, type RunStatus, type PayslipDetails, type PayslipLines } from './payroll.service.js';
+import { employeeInfo, maskedAadhaar, payslipYtd, slipFigures, type EmployeeInfo, type LoanLine, type PayslipYtd } from './payroll-reports.service.js';
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -158,16 +161,21 @@ export interface PayslipDoc {
   data: any;
   /** Company details and the employee's statutory numbers (payroll.service.ts payslipDetailsFor); printed when set. */
   details?: PayslipDetails | null;
+  /** Current employee details (workplace, date of joining, Aadhaar last 4); loaded by sendPayslipPdf when not given. */
+  employee?: EmployeeInfo | null;
+  /** FY-to-date figures by line; loaded by sendPayslipPdf when not given (no YTD column without it). */
+  ytd?: PayslipYtd | null;
+  /** The payslip's lines when already worked out (payslipLines(data) otherwise). */
+  lines?: (PayslipLines & { loans?: LoanLine[] }) | null;
 }
 
 const PAY_TYPE = { MONTHLY: 'Monthly salary', DAILY: 'Daily wage', HOURLY: 'Hourly wage' } as Record<string, string>;
+const PAY_SHORT = { MONTHLY: 'Monthly', DAILY: 'Daily', HOURLY: 'Hourly' } as Record<string, string>;
+const MODE = { BANK: 'Bank transfer', CASH: 'Cash', CHEQUE: 'Cheque' } as Record<string, string>;
 
-/** One payslip as an A4 portrait PDF. */
-export async function renderPayslipPdf(p: PayslipDoc, timezone?: string): Promise<Buffer> {
-  const lines = payslipLines(p.data);
-  const row = registerRow(p.data, (['APPROVED', 'PAID'].includes(p.status) ? p.status : 'DRAFT') as RunStatus, p.id);
-  const e = p.data.employee ?? {};
-  const doc = new PDFDocument({ size: 'A4', layout: 'portrait', margins: { top: 40, bottom: 40, left: 44, right: 44 }, info: { Title: `Payslip ${monthText(p.month)}`, Author: 'GeoAttend', Creator: 'GeoAttend' } });
+/** A new A4 portrait document with the bundled fonts, and a promise of its bytes. */
+function payslipDocument(title: string) {
+  const doc = new PDFDocument({ size: 'A4', layout: 'portrait', margins: { top: 36, bottom: 36, left: 36, right: 36 }, autoFirstPage: false, info: { Title: title, Author: 'GeoAttend', Creator: 'GeoAttend' } });
   doc.registerFont('body', PDF_FONTS.body);
   doc.registerFont('bold', PDF_FONTS.bold);
   const chunks: Buffer[] = [];
@@ -176,131 +184,310 @@ export async function renderPayslipPdf(p: PayslipDoc, timezone?: string): Promis
     doc.on('end', () => resolve(Buffer.concat(chunks)));
     doc.on('error', reject);
   });
-  const L = 44;
-  const W = doc.page.width - 88;
-  let y = 40;
+  return { doc, done };
+}
 
-  doc.font('bold').fontSize(9).fillColor('#1F4E79').text('GeoAttend', L, y, { lineBreak: false });
-  doc.font('body').fontSize(8).fillColor('#555555').text(generatedLine({ format: 'pdf', filename: '', title: '', sections: [], timezone }), L, y, { width: W, align: 'right', lineBreak: false });
-  y += 18;
+const dayText = (iso: string | null | undefined) => (iso ? DateTime.fromISO(iso.slice(0, 10)).toFormat('d LLL yyyy') : null);
+
+/** Draws one payslip from a new page of `doc` (a long payslip continues on further pages). */
+function drawPayslip(doc: PDFKit.PDFDocument, p: PayslipDoc, timezone?: string) {
+  const lines: any = p.lines ?? payslipLines(p.data);
+  const row = registerRow(p.data, (['APPROVED', 'PAID'].includes(p.status) ? p.status : 'DRAFT') as RunStatus, p.id);
+  const e = p.data.employee ?? {};
+  const info = p.employee ?? null;
+  const ytd = p.ytd ?? null;
+  doc.addPage();
+  const L = 36;
+  const W = doc.page.width - 72;
+  const BOTTOM = doc.page.height - 36 - 30; // above the footer
+  const BLUE = '#1F4E79';
+  let y = 36;
+  const ensure = (h: number) => {
+    if (y + h <= BOTTOM) return;
+    footer();
+    doc.addPage();
+    y = 36;
+    doc.font('body').fontSize(8).fillColor('#555555').text(`Payslip for ${monthText(p.month)} — ${e.fullName ?? ''} (continued)`, L, y, { width: W, lineBreak: false });
+    y += 16;
+  };
+  const footer = () => {
+    const fy = doc.page.height - 36 - 18;
+    doc.moveTo(L, fy).lineTo(L + W, fy).lineWidth(0.4).strokeColor('#999999').stroke();
+    doc.font('body').fontSize(7.5).fillColor('#666666').text('This is a computer-generated payslip and does not require a signature.', L, fy + 5, { width: W, align: 'center', lineBreak: false });
+  };
+
+  // ── header: company on the left, the payslip's month and status on the right ──
+  doc.font('bold').fontSize(8).fillColor(BLUE).text('GeoAttend', L, y, { lineBreak: false });
+  doc.font('body').fontSize(7.5).fillColor('#555555').text(generatedLine({ format: 'pdf', filename: '', title: '', sections: [], timezone }), L, y, { width: W, align: 'right', lineBreak: false });
+  y += 16;
   const co = p.details?.company;
-  doc.font('bold').fontSize(15).fillColor('#000000').text(co?.legalName || p.companyName || p.data.companyName || '', L, y, { width: W });
-  y = doc.y + 2;
-  const codes = [co?.pfEstablishmentCode && `PF code ${co.pfEstablishmentCode}`, co?.esiEmployerCode && `ESI code ${co.esiEmployerCode}`, co?.tan && `TAN ${co.tan}`, co?.companyPan && `PAN ${co.companyPan}`].filter(Boolean).join('   ·   ');
-  for (const extra of [co?.registeredAddress, codes]) {
-    if (!extra) continue;
-    doc.font('body').fontSize(8.5).fillColor('#333333').text(extra, L, y, { width: W });
+  const leftW = W * 0.64;
+  const rightX = L + leftW + 8;
+  const rightW = W - leftW - 8;
+  const top = y;
+  doc.font('bold').fontSize(14).fillColor('#000000').text(co?.legalName || p.companyName || p.data.companyName || '', L, y, { width: leftW });
+  y = doc.y + 1;
+  if (co?.registeredAddress) {
+    doc.font('body').fontSize(8.5).fillColor('#333333').text(co.registeredAddress, L, y, { width: leftW });
     y = doc.y + 2;
   }
-  doc.font('bold').fontSize(12).text(`Payslip for ${monthText(p.month)}`, L, y, { width: W });
-  y = doc.y + 2;
-  const state = p.superseded ? 'Superseded (the month was reopened; a later payslip replaces this one)' : p.status === 'PAID' ? `Paid${p.paidAt ? ` on ${DateTime.fromJSDate(new Date(p.paidAt), { zone: timezone ?? 'Asia/Kolkata' }).toFormat('d LLL yyyy')}` : ''}` : 'Approved';
-  doc.font('body').fontSize(9).fillColor('#333333').text(`Status: ${state}`, L, y, { width: W });
-  y = doc.y + 8;
-  doc.moveTo(L, y).lineTo(L + W, y).lineWidth(0.8).strokeColor('#1F4E79').stroke();
-  y += 10;
-
-  // Employee details: two columns of label / value.
-  const att = p.data.attendance ?? {};
-  const details: Array<[string, string]> = [
-    ['Employee', e.fullName ?? '—'],
-    ['Employee ID', e.employeeCode ?? '—'],
-    ['Department', e.department ?? '—'],
-    ['Designation', e.designation ?? '—'],
-    ['Pay type', PAY_TYPE[row.payType] ?? row.payType],
-    ['Rate', `${rupee(row.rate)}${row.payType === 'DAILY' ? ' / day' : row.payType === 'HOURLY' ? ' / hour' : ' / month'}`],
-    ['Days in month', String(row.daysInMonth ?? '—')],
-    ['Payable days', row.daysPayable == null ? '—' : String(row.daysPayable)],
-    ['Present days', String(att.present ?? '—')],
-    ['Loss-of-pay days', String(row.lossOfPayDays)],
-    ['Hours worked', row.hoursWorked.toFixed(2)],
-    ['Overtime hours', String(row.overtimeHours ?? 0)],
-  ];
-  // Statutory numbers and (when the company shows them) bank details, account masked; only what is recorded.
-  const pi = p.details?.employee;
-  const MODE = { BANK: 'Bank transfer', CASH: 'Cash', CHEQUE: 'Cheque' } as Record<string, string>;
-  for (const [label, value] of [['PAN', pi?.pan], ['UAN', pi?.uan], ['PF number', pi?.pfNumber], ['ESI number', pi?.esiNumber], ['Paid by', pi?.paymentMode && MODE[pi.paymentMode]], ['Bank', pi?.bankName], ['IFSC', pi?.bankIfsc], ['Account', pi?.bankAccountMasked]] as Array<[string, string | null | undefined]>) {
-    if (value) details.push([label, value]);
-  }
-  const colW = W / 2;
-  for (let i = 0; i < details.length; i += 2) {
-    let h = 0;
-    for (const [j, [label, value]] of details.slice(i, i + 2).entries()) {
-      const x = L + j * colW;
-      doc.font('body').fontSize(8.5).fillColor('#555555').text(label, x, y, { width: 95 });
-      doc.font('bold').fontSize(9).fillColor('#000000').text(value, x + 98, y, { width: colW - 104 });
-      h = Math.max(h, doc.y - y);
+  const codes: Array<[string, string | null | undefined]> = [['PF establishment code', co?.pfEstablishmentCode], ['ESI employer code', co?.esiEmployerCode], ['TAN', co?.tan], ['PAN', co?.companyPan]];
+  // Two codes a line ("PF establishment code: …   ESI employer code: …", then TAN and PAN), each pair kept whole.
+  const set = codes.filter(([, v]) => v) as Array<[string, string]>;
+  for (let i = 0; i < set.length; i += 2) {
+    let x = L;
+    for (const [label, value] of set.slice(i, i + 2)) {
+      doc.font('body').fontSize(8);
+      const lw = doc.widthOfString(`${label}: `);
+      doc.font('bold');
+      const vw = doc.widthOfString(value);
+      if (x > L && x + lw + vw > L + leftW) {
+        x = L;
+        y += 11;
+      }
+      doc.font('body').fillColor('#555555').text(`${label}: `, x, y, { lineBreak: false });
+      doc.font('bold').fillColor('#222222').text(value, x + lw, y, { lineBreak: false });
+      x += lw + vw + 16;
     }
-    y += Math.max(h, 12) + 3;
+    y += 11;
   }
+  let ry = top;
+  doc.font('bold').fontSize(16).fillColor(BLUE).text('PAYSLIP', rightX, ry, { width: rightW, align: 'right' });
+  ry = doc.y;
+  doc.font('bold').fontSize(11).fillColor('#000000').text(monthText(p.month), rightX, ry, { width: rightW, align: 'right' });
+  ry = doc.y + 1;
+  const state = p.superseded
+    ? 'Superseded: the month was reopened and a later payslip replaces this one'
+    : p.status === 'PAID'
+      ? `Paid${p.paidAt ? ` on ${DateTime.fromJSDate(new Date(p.paidAt), { zone: timezone ?? 'Asia/Kolkata' }).toFormat('d LLL yyyy')}` : ''}`
+      : p.status === 'APPROVED' ? 'Approved' : p.status.charAt(0) + p.status.slice(1).toLowerCase().replace(/_/g, ' ');
+  doc.font('body').fontSize(8.5).fillColor(p.superseded ? '#8A1F11' : '#333333').text(state, rightX, ry, { width: rightW, align: 'right' });
+  y = Math.max(y, doc.y) + 8;
+  doc.moveTo(L, y).lineTo(L + W, y).lineWidth(1).strokeColor(BLUE).stroke();
   y += 8;
 
-  // Earnings and deductions side by side.
-  const tableW = (W - 16) / 2;
-  const table = (x: number, title: string, items: Array<{ label: string; amount: number; note?: string }>, totalLabel: string, total: number) => {
-    let ty = y;
-    doc.rect(x, ty, tableW, 18).fill('#E8EEF5');
-    doc.font('bold').fontSize(9.5).fillColor('#000000').text(title, x + 6, ty + 5, { width: tableW / 2 });
-    doc.text('Amount', x + tableW / 2, ty + 5, { width: tableW / 2 - 6, align: 'right' });
-    ty += 18;
+  // ── employee: two columns of label / value ──
+  const pi = p.details?.employee;
+  const aadhaar = maskedAadhaar(info?.aadhaarLast4);
+  const left: Array<[string, string]> = [
+    ['Employee name', e.fullName ?? info?.fullName ?? '—'],
+    ['Employee code', e.employeeCode ?? info?.employeeCode ?? '—'],
+    ['Designation', e.designation ?? info?.designation ?? '—'],
+    ['Department', e.department ?? info?.department ?? '—'],
+    ['Workplace', info?.workplaceName ?? '—'],
+    ['Date of joining', dayText(info?.joinedOn) ?? '—'],
+    ['Pay', `${PAY_SHORT[row.payType] ?? row.payType} · ${rupee(row.rate)}${row.payType === 'DAILY' ? ' / day' : row.payType === 'HOURLY' ? ' / hour' : ' / month'}`],
+  ];
+  const right: Array<[string, string]> = [
+    ['PAN', pi?.pan ?? info?.pan ?? '—'],
+    ['UAN', pi?.uan ?? info?.uan ?? '—'],
+    ['PF number', pi?.pfNumber ?? info?.pfNumber ?? '—'],
+    ['ESI number', pi?.esiNumber ?? info?.esiNumber ?? '—'],
+    ['Aadhaar', aadhaar ?? '—'],
+  ];
+  // Bank details only when the company prints them (account masked); otherwise how the employee is paid.
+  if (pi?.paymentMode && pi.paymentMode !== 'BANK') right.push(['Paid by', MODE[pi.paymentMode] ?? pi.paymentMode]);
+  else if (p.details?.showBankOnPayslip && (pi?.bankName || pi?.bankIfsc || pi?.bankAccountMasked)) {
+    right.push(['Bank', pi?.bankName ?? '—'], ['IFSC', pi?.bankIfsc ?? '—'], ['Account', pi?.bankAccountMasked ?? '—']);
+  }
+  const colW = (W - 16) / 2;
+  const boxTop = y;
+  const column = (x: number, items: Array<[string, string]>) => {
+    let cy = boxTop + 7;
+    for (const [label, value] of items) {
+      doc.font('body').fontSize(8).fillColor('#555555').text(label, x + 8, cy, { width: 86 });
+      doc.font('bold').fontSize(8.5).fillColor('#000000').text(value, x + 96, cy, { width: colW - 104 });
+      cy = Math.max(doc.y, cy + 11) + 2.5;
+    }
+    return cy;
+  };
+  const endL = column(L, left);
+  const endR = column(L + colW + 16, right);
+  const boxBottom = Math.max(endL, endR) + 4;
+  doc.rect(L, boxTop, W, boxBottom - boxTop).lineWidth(0.6).strokeColor('#B7C4D4').stroke();
+  doc.moveTo(L + colW + 8, boxTop + 6).lineTo(L + colW + 8, boxBottom - 6).lineWidth(0.4).strokeColor('#D5DDE7').stroke();
+  y = boxBottom + 8;
+
+  // ── pay period and days ──
+  const att = p.data.attendance ?? {};
+  const first = DateTime.fromISO(`${p.month}-01`);
+  const cells: Array<[string, string]> = [
+    ['Pay period', `${first.toFormat('d LLL')} – ${first.endOf('month').toFormat('d LLL yyyy')}`],
+    ['Days in month', String(row.daysInMonth ?? '—')],
+    ['Paid days', row.daysPayable == null ? (row.payType === 'HOURLY' ? `${row.hoursWorked.toFixed(2)} h` : '—') : String(row.daysPayable)],
+    ['LOP days', String(row.lossOfPayDays ?? 0)],
+    ['Present days', String(att.present ?? '—')],
+    ['Overtime hours', String(row.overtimeHours ?? 0)],
+  ];
+  const widths = [1.7, 1, 1, 1, 1, 1];
+  const unit = W / widths.reduce((a, b) => a + b, 0);
+  let cx = L;
+  doc.rect(L, y, W, 30).fill('#F3F6FA');
+  cells.forEach(([label, value], i) => {
+    const w = widths[i]! * unit;
+    doc.font('body').fontSize(7.5).fillColor('#555555').text(label, cx + 8, y + 5, { width: w - 12, lineBreak: false });
+    doc.font('bold').fontSize(9.5).fillColor('#000000').text(value, cx + 8, y + 15, { width: w - 12, lineBreak: false });
+    cx += w;
+  });
+  y += 38;
+
+  // ── earnings and deductions side by side: this month and FY to date ──
+  type Item = { label: string; amount: number; note?: string; ytd?: number | null };
+  const earnings: Item[] = (lines?.earnings ?? []).map((it: any) => ({ ...it, ytd: ytd ? ytd.earnings[it.code] ?? null : null }));
+  const deductions: Item[] = (lines?.deductions ?? []).map((it: any) => ({ ...it, ytd: ytd ? ytd.deductions[it.code] ?? null : null }));
+  // Loan EMIs (`lines.loans`, from the loans module): "Personal loan EMI (3/12)", principal and interest below.
+  for (const l of (lines?.loans ?? []) as LoanLine[]) {
+    const n = l.instalmentNo && l.instalments ? ` (${l.instalmentNo}/${l.instalments})` : '';
+    const short = (n: number) => (Number.isInteger(n) ? `₹${inr.format(n).replace(/\.00$/, '')}` : rupee(n));
+    const split = [l.principal != null ? `principal ${short(Number(l.principal))}` : '', l.interest ? `interest ${short(Number(l.interest))}` : ''].filter(Boolean).join(' · ');
+    deductions.push({ label: `${l.label || 'Loan EMI'}${n}`, amount: Number(l.amount), note: split || undefined, ytd: ytd ? ytd.loans[l.loanId] ?? null : null });
+  }
+  const tableW = (W - 12) / 2;
+  const amountW = 68;
+  const labelW = tableW - amountW * (ytd ? 2 : 1) - 10;
+  const head = (x: number, title: string) => {
+    doc.rect(x, y, tableW, 18).fill('#E8EEF5');
+    doc.font('bold').fontSize(9).fillColor('#000000').text(title, x + 6, y + 5, { width: labelW, lineBreak: false });
+    doc.font('bold').fontSize(7.5).fillColor('#333333').text('This month', x + 6 + labelW, y + 6, { width: amountW, align: 'right', lineBreak: false });
+    if (ytd) doc.text('YTD', x + 6 + labelW + amountW, y + 6, { width: amountW - 2, align: 'right', lineBreak: false });
+  };
+  const itemHeight = (it: Item) => {
+    doc.font('body').fontSize(8.5);
+    let h = doc.heightOfString(it.label, { width: labelW });
+    if (it.note) h += doc.fontSize(7).heightOfString(it.note, { width: labelW });
+    return h + 6;
+  };
+  const body = (x: number, items: Item[], from: number) => {
+    let ty = from;
     if (!items.length) {
-      doc.font('body').fontSize(9).fillColor('#555555').text('None', x + 6, ty + 5, { width: tableW - 12 });
-      ty = doc.y + 4;
+      doc.font('body').fontSize(8.5).fillColor('#777777').text('None', x + 6, ty + 4, { width: labelW });
+      return ty + 18;
     }
     for (const it of items) {
-      const top = ty + 4;
-      doc.font('body').fontSize(9).fillColor('#000000').text(it.label, x + 6, top, { width: tableW * 0.62 });
-      let bottom = doc.y;
-      if (it.note) {
-        doc.fontSize(7.5).fillColor('#666666').text(it.note, x + 6, bottom, { width: tableW * 0.62 });
-        bottom = doc.y;
-      }
-      doc.font('body').fontSize(9).fillColor('#000000').text(rupee(it.amount), x + tableW * 0.6, top, { width: tableW * 0.4 - 6, align: 'right' });
-      ty = Math.max(bottom, doc.y) + 3;
-      doc.moveTo(x, ty).lineTo(x + tableW, ty).lineWidth(0.3).strokeColor('#CCCCCC').stroke();
+      const top = ty + 3;
+      doc.font('body').fontSize(8.5).fillColor('#000000').text(it.label, x + 6, top, { width: labelW });
+      if (it.note) doc.fontSize(7).fillColor('#666666').text(it.note, x + 6, doc.y, { width: labelW });
+      doc.font('body').fontSize(8.5).fillColor('#000000').text(rupee(it.amount), x + 6 + labelW, top, { width: amountW, align: 'right', lineBreak: false });
+      if (ytd) doc.fillColor('#444444').text(it.ytd == null ? '—' : rupee(it.ytd), x + 6 + labelW + amountW, top, { width: amountW - 2, align: 'right', lineBreak: false });
+      ty += itemHeight(it);
+      doc.moveTo(x, ty).lineTo(x + tableW, ty).lineWidth(0.3).strokeColor('#D5D5D5').stroke();
     }
-    doc.rect(x, ty + 2, tableW, 18).fill('#EEF2E6');
-    doc.font('bold').fontSize(9.5).fillColor('#000000').text(totalLabel, x + 6, ty + 7, { width: tableW / 2 });
-    doc.text(rupee(total), x + tableW / 2, ty + 7, { width: tableW / 2 - 6, align: 'right' });
-    return ty + 20;
+    return ty;
   };
-  const endA = table(L, 'Earnings', lines?.earnings ?? [], 'Gross earnings', lines?.gross ?? row.earnings.gross);
-  const endB = table(L + tableW + 16, 'Deductions', lines?.deductions ?? [], 'Total deductions', lines?.totalDeductions ?? row.deductions.total);
-  y = Math.max(endA, endB) + 14;
-  // Reimbursements are paid on top of earnings less deductions (not earnings: no PF / ESI / PT / TDS on them).
-  for (const it of lines?.reimbursements ?? []) {
-    doc.font('body').fontSize(9).fillColor('#000000').text(`${it.label}${it.note ? ` (${it.note})` : ''}: added to net pay`, L, y, { width: W * 0.7 });
-    doc.text(rupee(it.amount), L + W * 0.7, y, { width: W * 0.3, align: 'right' });
-    y = doc.y + 6;
+  const totalRow = (x: number, label: string, amount: number, ytdAmount: number | null, at: number) => {
+    doc.rect(x, at, tableW, 18).fill('#EEF2E6');
+    doc.font('bold').fontSize(9).fillColor('#000000').text(label, x + 6, at + 5, { width: labelW, lineBreak: false });
+    doc.fontSize(8.5).text(rupee(amount), x + 6 + labelW, at + 5.5, { width: amountW, align: 'right', lineBreak: false });
+    if (ytd) doc.font('bold').fontSize(8.5).fillColor('#333333').text(ytdAmount == null ? '—' : rupee(ytdAmount), x + 6 + labelW + amountW, at + 5.5, { width: amountW - 2, align: 'right', lineBreak: false });
+  };
+  const xA = L;
+  const xB = L + tableW + 12;
+  const needed = Math.max(earnings.reduce((n, it) => n + itemHeight(it), 0), deductions.reduce((n, it) => n + itemHeight(it), 0)) + 40;
+  ensure(Math.min(needed, BOTTOM - 36 - 40));
+  head(xA, 'Earnings');
+  head(xB, 'Deductions');
+  y += 18;
+  const endA = body(xA, earnings, y);
+  const endB = body(xB, deductions, y);
+  y = Math.max(endA, endB) + 2;
+  if (y > BOTTOM - 20) ensure(40);
+  totalRow(xA, 'Gross earnings', lines?.gross ?? row.earnings.gross, ytd?.gross ?? null, y);
+  totalRow(xB, 'Total deductions', lines?.totalDeductions ?? row.deductions.total, ytd?.totalDeductions ?? null, y);
+  y += 28;
+
+  // ── reimbursements: paid with salary, not earnings (no PF / ESI / PT / TDS) ──
+  const reimb: any[] = lines?.reimbursements ?? [];
+  if (reimb.length) {
+    ensure(36 + reimb.length * 14);
+    const rw = W;
+    doc.rect(L, y, rw, 18).fill('#F6F1E6');
+    doc.font('bold').fontSize(9).fillColor('#000000').text('Reimbursements', L + 6, y + 5, { continued: true }).font('body').fontSize(8).fillColor('#555555').text('  (not taxed: paid with salary, not part of gross earnings)', { lineBreak: false });
+    doc.font('bold').fontSize(7.5).fillColor('#333333').text('This month', L + rw - 6 - amountW * (ytd ? 2 : 1), y + 6, { width: amountW, align: 'right', lineBreak: false });
+    if (ytd) doc.text('YTD', L + rw - 6 - amountW, y + 6, { width: amountW, align: 'right', lineBreak: false });
+    y += 18;
+    reimb.forEach((it, i) => {
+      doc.font('body').fontSize(8.5).fillColor('#000000').text(`${it.label}${it.note ? ` — ${it.note}` : ''}`, L + 6, y + 3, { width: rw - 12 - amountW * 2, lineBreak: false, ellipsis: true });
+      doc.text(rupee(it.amount), L + rw - 6 - amountW * (ytd ? 2 : 1), y + 3, { width: amountW, align: 'right', lineBreak: false });
+      if (ytd && i === reimb.length - 1) doc.fillColor('#444444').text(rupee(ytd.reimbursements), L + rw - 6 - amountW, y + 3, { width: amountW, align: 'right', lineBreak: false });
+      y += 14;
+      doc.moveTo(L, y).lineTo(L + rw, y).lineWidth(0.3).strokeColor('#D5D5D5').stroke();
+    });
+    y += 8;
   }
 
+  // ── summary and net pay ──
   const net = lines?.netPay ?? row.netPay;
-  doc.rect(L, y, W, 40).lineWidth(0.8).strokeColor('#1F4E79').stroke();
-  doc.font('bold').fontSize(12).fillColor('#000000').text('Net pay', L + 10, y + 8, { width: W / 2 });
-  doc.text(rupee(net), L + W / 2, y + 8, { width: W / 2 - 10, align: 'right' });
-  doc.font('body').fontSize(8.5).fillColor('#333333').text(rupeesInWords(net), L + 10, y + 25, { width: W - 20 });
-  y += 50;
+  const reimbTotal = reimb.reduce((n: number, it: any) => n + it.amount, 0);
+  const summary: Array<[string, string]> = [
+    ['Gross earnings', rupee(lines?.gross ?? row.earnings.gross)],
+    ['Less: total deductions', rupee(-(lines?.totalDeductions ?? row.deductions.total))],
+    ...(reimbTotal ? ([['Add: reimbursements', rupee(reimbTotal)]] as Array<[string, string]>) : []),
+  ];
+  ensure(summary.length * 13 + 62);
+  const sx = L + W * 0.5;
+  for (const [label, value] of summary) {
+    doc.font('body').fontSize(8.5).fillColor('#333333').text(label, sx, y, { width: W * 0.3, lineBreak: false });
+    doc.text(value, sx + W * 0.3, y, { width: W * 0.2 - 10, align: 'right', lineBreak: false });
+    y += 13;
+  }
+  y += 3;
+  doc.rect(L, y, W, 44).fill('#1F4E79');
+  doc.font('bold').fontSize(12).fillColor('#FFFFFF').text('NET PAY', L + 10, y + 8, { width: W / 2, lineBreak: false });
+  doc.fontSize(14).text(rupee(net), L + W / 2, y + 7, { width: W / 2 - 10, align: 'right', lineBreak: false });
+  doc.font('body').fontSize(8.5).fillColor('#E8EEF5').text(rupeesInWords(net), L + 10, y + 27, { width: W - 20, lineBreak: false, ellipsis: true });
+  y += 52;
   const carry = lines?.carryForwardToNextMonth ?? row.carryForwardToNextMonth;
   if (carry > 0) {
+    ensure(20);
     doc.font('body').fontSize(8.5).fillColor('#8A4B00').text(`${rupee(carry)} of this month's deductions could not be recovered and is carried into next month.`, L, y, { width: W });
-    y = doc.y + 6;
+    y = doc.y + 4;
   }
+  if (ytd) {
+    ensure(14);
+    doc.font('body').fontSize(7.5).fillColor('#666666').text(`YTD: financial year ${ytd.fy.replace('-', '–')} to date (April to this month, approved months).`, L, y, { width: W });
+  }
+  footer();
+}
 
-  const footY = doc.page.height - 40 - 24;
-  doc.moveTo(L, footY).lineTo(L + W, footY).lineWidth(0.4).strokeColor('#999999').stroke();
-  doc.font('body').fontSize(7.5).fillColor('#666666').text('This is a computer-generated payslip and does not require a signature.', L, footY + 6, { width: W, align: 'center', lineBreak: false });
+/** One payslip as an A4 portrait PDF. */
+export async function renderPayslipPdf(p: PayslipDoc, timezone?: string): Promise<Buffer> {
+  const { doc, done } = payslipDocument(`Payslip ${monthText(p.month)}`);
+  drawPayslip(doc, p, timezone);
   doc.end();
   return done;
 }
 
+/** Several payslips in one PDF, each starting on a new page. */
+export async function renderPayslipsPdf(slips: PayslipDoc[], title: string, timezone?: string): Promise<Buffer> {
+  const { doc, done } = payslipDocument(title);
+  for (const p of slips) drawPayslip(doc, p, timezone);
+  if (!slips.length) doc.addPage();
+  doc.end();
+  return done;
+}
+
+/** Fills in the employee details and the YTD figures a payslip prints (when the caller has not). */
+export async function completePayslipDoc(orgId: string, p: PayslipDoc): Promise<PayslipDoc> {
+  const employeeId = p.data?.employee?.id as string | undefined;
+  if (!employeeId) return p;
+  const own = slipFigures(p.data, p.month, p.status, p.id, p.lines ?? undefined);
+  const [info, ytd] = await Promise.all([
+    p.employee !== undefined ? p.employee : employeeInfo(orgId, [employeeId]).then((m) => m.get(employeeId) ?? null),
+    p.ytd !== undefined || !own ? p.ytd ?? null : payslipYtd(orgId, employeeId, p.month, own),
+  ]);
+  return { ...p, employee: info, ytd };
+}
+
+export const payslipFileName = (p: Pick<PayslipDoc, 'data' | 'month'>) =>
+  `payslip_${String(p.data?.employee?.employeeCode ?? p.data?.employee?.fullName ?? 'employee').replace(/[^A-Za-z0-9_-]+/g, '_')}_${p.month}.pdf`;
+
 /** Sends a payslip PDF with its audit entry (the entry first: a download never completes unaudited). */
 export async function sendPayslipPdf({ user, req, res }: Ctx, p: PayslipDoc) {
   const timezone = await orgTimezone(user.orgId).catch(() => undefined);
-  const pdf = await renderPayslipPdf(p, timezone);
+  const pdf = await renderPayslipPdf(await completePayslipDoc(user.orgId, p), timezone);
   await audit({ actor: user, action: 'report.export', resourceType: 'payslip_pdf', resourceId: p.id, after: { month: p.month, employeeId: p.data?.employee?.id ?? null, format: 'pdf' }, req });
-  const who = String(p.data?.employee?.employeeCode ?? p.data?.employee?.fullName ?? 'employee').replace(/[^A-Za-z0-9_-]+/g, '_');
   res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', `attachment; filename="payslip_${who}_${p.month}.pdf"`);
+  res.setHeader('Content-Disposition', `attachment; filename="${payslipFileName(p)}"`);
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Content-Length', pdf.length);
   res.end(pdf);

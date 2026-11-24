@@ -35,6 +35,7 @@ import {
   UserCog,
   Users,
   Wallet,
+  FileStack,
   X,
 } from 'lucide-react';
 import { ApiError, get, post } from '@/lib/api';
@@ -88,6 +89,7 @@ const NAV: NavGroup[] = [
       { href: '/reports/employee-month', label: 'Employee monthly report', icon: CalendarDays },
       { href: '/accountant', label: 'Accountant dashboard', icon: Calculator },
       { href: '/payroll', label: 'Payroll', icon: Wallet },
+      { href: '/payroll/reports', label: 'Payroll reports', icon: FileStack },
     ],
   },
   {
@@ -108,7 +110,7 @@ const NAV: NavGroup[] = [
 ];
 
 /** Pages of an optional module are shown only when the company's plan includes it (the API refuses them otherwise). */
-const MODULE_PAGES: Record<string, 'payroll' | 'announcements' | 'overtime'> = { '/payroll': 'payroll', '/accountant': 'payroll', '/announcements': 'announcements', '/overtime': 'overtime' };
+const MODULE_PAGES: Record<string, 'payroll' | 'announcements' | 'overtime'> = { '/payroll': 'payroll', '/payroll/reports': 'payroll', '/accountant': 'payroll', '/announcements': 'announcements', '/overtime': 'overtime' };
 const moduleOn = (href: string, me: Me) => {
   const m = MODULE_PAGES[href];
   if (!m) return true;

@@ -68,6 +68,9 @@ Every download writes `audit_logs.action = 'report.export'` with `resource_type 
 `salary_xlsx`, …) and the filters, `format` and row count in `after_data`. As for the streamed CSVs, the entry is written
 once the rows are known and before the file completes, so a download never finishes without its entry.
 
+Payroll reports (YTD pay, reimbursements, PF and IT statements, bulk payslips) use the same scheme; see
+docs/PAYROLL-REPORTS.md.
+
 ## Monthly statement per employee (`modules/reports/statement.ts`)
 
 One row per calendar day: date, weekday, shift name and times, status, check-in, check-out (local time at the shift's

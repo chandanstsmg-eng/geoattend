@@ -1,0 +1,116 @@
+# Payroll reports and the payslip template
+
+Server side: `apps/api/src/modules/payroll/`
+
+| File | What |
+|---|---|
+| `payroll-reports.service.ts` | Figures: financial years, the official payslips, YTD / reimbursement / PF / IT report data, the payslip's YTD |
+| `payroll-reports-files.ts` | The same data as PDF, Excel and CSV; bulk payslips (one PDF, or a zip) |
+| `payroll-reports.routes.ts` | `/api/v1/payroll/reports/*` (owner, accountant) and `/api/v1/me/reports/*` (the employee's own) |
+| `payroll-files.ts` | The payslip PDF template (`drawPayslip`, `renderPayslipPdf`, `renderPayslipsPdf`) |
+| `lib/zip.ts` | A small ZIP writer for the bulk payslips (node:zlib, no dependency) |
+
+No migration: everything is read from the frozen payslips (`payslips.data`), the payslip details and pay identity of
+migration 036, and the current PF rate.
+
+## Which months count
+
+Only **official** months: the month's current run (`payroll_runs.superseded_at IS NULL`) has a status in
+`OFFICIAL_RUN_STATUSES` (`APPROVED`, `PAID`). A month that is still live (draft), or whose run was reopened (superseded),
+never appears in a report. When the approval workflow adds statuses after approval, they are added to that constant
+(one place). Every report and file says which months it includes ("Approved months included: Apr 2026, May 2026").
+
+Each payslip is read through `payslipLines` / `registerRow` (the code the payslip and the register use), so a report can
+never disagree with the payslips it adds up. Loan EMIs (`lines.loans`, from the loans module, present only when
+non-empty and already in `totalDeductions`) are read generically: on a payslip as their own deduction lines
+(`<label> (3/12)`, principal and interest under it), in the YTD statement as one `LOAN_EMI` deduction column.
+
+## Financial year
+
+April to March, written `fy=2026-27`. Default: the year containing the company's today. `fyMonths`, `fyOf` in the service.
+
+## Access
+
+| Route | OWNER | ACCOUNTANT | SUPERVISOR / MANAGER | Employee |
+|---|---|---|---|---|
+| `/payroll/reports/*` | ✓ company-wide | ✓ company-wide | 403 `OWNER_ONLY` | 403 |
+| `/me/reports/ytd`, `/me/reports/it-statement` | — (403) | — (403) | — (403) | own only |
+| `/payroll/payslips/:id?format=pdf` | ✓ | ✓ | 403 | 403 |
+| `/me/payslips/:id?format=pdf` | — | — | — | own only |
+
+Payroll off on the server: 403 `PAYROLL_DISABLED`. Not in the plan: 403 `FEATURE_NOT_IN_PLAN` (admin) or 404 (employee).
+Every route uses the per-user export limiter (`report-files.ts exportLimiter`, 60 a minute) and every file is audited
+(`report.export`; `payroll_ytd_<format>`, `payroll_reimbursements_<format>`, `payroll_pf_statement_<format>`,
+`payroll_it_statement_<format>`, `payslips_bulk_pdf|zip`, `payslip_pdf`). An `employeeId` of another company is 404.
+
+## Masking
+
+No document holds a full Aadhaar or bank account number: only the last 4 digits of either are ever stored or read.
+Aadhaar prints as `XXXX XXXX 1234`, an account as `XXXXXX1234`, and bank details only when the company's
+`showBankOnPayslip` is on and the employee is paid by bank. Reports never include bank details at all. PAN, UAN, PF and
+ESI numbers print as saved. `test/payroll-reports.test.ts` scans the text written into every PDF, every Excel cell and
+every CSV for the full numbers.
+
+## 1. Payslip (A4 portrait)
+
+Header: company legal name (else the company name), registered address, PF establishment code, ESI employer code, TAN,
+PAN; on the right "PAYSLIP", the month and its status (Approved, Paid on …, Superseded).
+Employee block: name, code, designation, department, workplace (current), date of joining, pay type and rate | PAN, UAN,
+PF number, ESI number, Aadhaar (masked), bank / IFSC / account (masked) or how they are paid.
+Strip: pay period, days in month, paid days, LOP days, present days, overtime hours.
+Earnings | Deductions side by side, each line with **This month** and **YTD**; then reimbursements (not taxed),
+gross, total deductions, reimbursements, **NET PAY** with the amount in words (Indian numbering: lakh, crore), and the
+footer "This is a computer-generated payslip and does not require a signature."
+
+YTD = the official payslips of the same financial year before this month, plus this payslip itself (a superseded or
+reprinted payslip counts its own figures, never another revision's). Loan lines are summed by loan id.
+
+Bulk: `GET /payroll/reports/payslips/2026-10.pdf` (one PDF, a payslip per page, by name) or `.zip` (one PDF per
+employee, `payslip_<code>_<month>.pdf`); `?employeeIds=a,b` for some of them. 404 `NOT_APPROVED` when the month has no
+official run.
+
+## 2. YTD pay statement — `/payroll/reports/ytd`, `/me/reports/ytd`
+
+Month by month: paid days, LOP days, each earning (loss of pay negative), gross, each deduction, total deductions,
+reimbursements (not taxed), net pay; FY total per employee and for everyone. Only codes that occur in the year are
+columns. PDF: a summary row per employee first (several employees), then each employee's months; Excel / CSV: one flat
+table (Employee ID, Employee, Month, …) with an `FY total` row per employee and a `Total / All employees` row.
+
+## 3. Reimbursement report — `/payroll/reports/reimbursements?from&to`
+
+Each reimbursement of an approved month (its note as the label), with totals by employee and by month. `from`/`to`
+(YYYY-MM; a date YYYY-MM-DD counts as its month) default to this FY's April and the current month. CSV holds the items; PDF and Excel add
+the two summaries (Excel as their own sheets).
+
+## 4. PF statement — `/payroll/reports/pf-statement`
+
+Per employee (UAN and PF number shown): month, PF wages, employee share, employer EPF, employer EPS, employer total,
+total; FY totals. PF wages and the employee share are the payslip's (what was withheld). The employer shares are worked
+out **for the statement only** (pay is not changed): employer total = PF wages × the company's PF rate
+(`pfEmployeeRate`, normally 12%); EPS = 8.33% of PF wages up to ₹15,000 (at most ₹1,250); EPF = the rest
+(3.67% under the ceiling). EDLI and administration charges are not included, nor the EPS age limit (58). The PDF says:
+"Statement of PF contributions for information. It is not an ECR or a challan; employer shares are worked out for this
+statement from the PF rate in payroll settings." The rate used is today's setting, not the one of each month.
+
+## 5. IT statement — `/payroll/reports/it-statement`, `/me/reports/it-statement`
+
+Per employee (PAN shown): month, taxable gross salary (the payslip's gross: reimbursements are never part of it),
+professional tax, TDS deducted, reimbursements (excluded); FY totals. The PDF says it is a salary and TDS statement for
+information and not Form 16 / Form 16A. Exemptions, deductions under chapter VI-A and the tax itself are not computed.
+
+## Formats
+
+`format=json` (default) `| pdf | xlsx | csv`. PDF and Excel are `lib/export.ts` (₹ columns, header with the company's
+legal name, filters, generated time; 2,000-row PDF limit, 422 `PDF_TOO_MANY_ROWS`). CSV is `lib/csv.ts` as every other
+export: UTF-8 with BOM, CRLF, formula-injection protection; months as `YYYY-MM`, money as plain numbers.
+
+## Samples
+
+`REPORT_SAMPLES_DIR=<folder> npx vitest run test/payroll-reports.test.ts` writes a sample of every PDF / Excel file
+from the test data. Render a PDF to PNG with `python -I -c "import pymupdf; ..."` to look at it.
+
+## Open points
+
+- The PF employer rate is the current setting; a statement for a past year uses today's rate.
+- Workplace and date of joining on a payslip are the current values (as the payslip details of migration 036).
+- No Form 16, ECR or challan files.
