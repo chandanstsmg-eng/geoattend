@@ -61,12 +61,34 @@ every CSV for the full numbers.
 
 Header: company legal name (else the company name), registered address, PF establishment code, ESI employer code, TAN,
 PAN; on the right "PAYSLIP", the month and its status (Approved, Paid on …, Superseded).
-Employee block: name, code, designation, department, workplace (current), date of joining, pay type and rate | PAN, UAN,
-PF number, ESI number, Aadhaar (masked), bank / IFSC / account (masked) or how they are paid.
+Employee block: name, code, designation, department, workplace (current), date of joining | PAN, UAN,
+PF number, ESI number, Aadhaar (masked), bank / IFSC / account (masked) or how they are paid. The salary rate ("Pay:
+Monthly · ₹33,000 / month") is **not** printed (client requirement, Nov 2026); the earnings show what was paid. The
+dashboard payslip no longer adds the rate to the basic line either.
 Strip: pay period, days in month, paid days, LOP days, present days, overtime hours.
-Earnings | Deductions side by side, each line with **This month** and **YTD**; then reimbursements (not taxed),
+Earnings | Deductions side by side, each line with **This month** and **YTD**; then **How deductions were calculated**
+(below); then reimbursements (not taxed),
 gross, total deductions, reimbursements, **NET PAY** with the amount in words (Indian numbering: lakh, crore), and the
 footer "This is a computer-generated payslip and does not require a signature."
+
+### How deductions were calculated
+
+`statutoryBasis(data)` (payroll.service.ts) turns what the calculation recorded (`result.statutory`, calc.ts) into one
+line per statutory deduction. The PDF, the dashboard payslip and the phone show the same text; the API sends it as
+`basis` next to `lines` (`GET /payroll/payslips/:id`, `GET /payroll/:month` rows, `GET /me/payslips/:id`, the
+`/me/earnings` estimate). A deduction the company has off is left out, as is TDS in manual mode when none is set.
+
+| Deduction | Applied | Not applied |
+|---|---|---|
+| PF | `PF wages ₹15,000 (basic share 50% of ₹33,000 earned, capped at ₹15,000) × 12% = ₹1,800`; with a separate basic: `PF wages ₹12,000 (basic) × 12% = ₹1,440` | `PF not applied: opted out` / `no earnings this month` |
+| ESI | `ESI wages ₹18,000 (gross) × 0.75% = ₹135` | `ESI not applicable: gross ₹33,000 above ₹21,000` |
+| PT | `Gross ₹33,000 above ₹25,000 → ₹200` (threshold 0: `Fixed monthly amount → ₹200`) | `PT not applied: gross ₹24,000 not above ₹25,000` / `opted out` |
+| TDS (automatic) | `New regime, FY 2026-27: projected annual taxable income ₹17,25,000 (after standard deduction ₹75,000) → annual tax ₹1,50,800, deducted so far ₹87,969, this month ₹12,566 (5 months left)` | `No TDS: projected annual taxable income ₹90,000 (after standard deduction ₹75,000) is not above ₹12,00,000`; `No TDS this month: … already deducted` |
+| TDS (manual) | `Manual TDS ₹2,500 a month` (`, set for this employee` for an override in automatic mode) | — |
+
+A capped line adds `; ₹X withheld (capped at this month's earnings)`. Payslips frozen before Nov 2026 lack the new basis
+fields and are explained as far as their data goes (PF wages × rate; PT as a fixed amount; TDS as manual). Approved
+payslips are never recalculated: their basis is the one frozen at approval.
 
 YTD = the official payslips of the same financial year before this month, plus this payslip itself (a superseded or
 reprinted payslip counts its own figures, never another revision's); on the employee's own copy, processed months only.

@@ -139,7 +139,7 @@ Done (API, with tests):
 Worked example (`payroll-calc.test.ts`): ₹20,000/month, 30-day month, 2 days loss of pay, 4 h overtime at 1.5×, ₹1,000 bonus, ₹2,000 advance, ₹500 TDS, PF/ESI/PT on with defaults: base 18,666.67 + overtime 500 + bonus 1,000 = gross 20,166.67; PF 1,120 (12% of 9,333.33), ESI 151, PT 200, TDS 500, advance 2,000; deductions 3,971; net ₹16,196.
 
 Not done / limits:
-- No filed returns, challans, ECR/ESI files, Form 16 or employer contributions (PF/ESI employer share is not computed or shown). TDS is entered by the owner; income tax is not computed. Professional Tax is one fixed amount, not state slabs.
+- No filed returns, challans, ECR/ESI files, Form 16 or employer contributions (PF/ESI employer share is not computed or shown). TDS is entered by the owner (since Nov 2026 it can also be computed automatically: see "Statutory deduction rules" above). Professional Tax is one fixed amount above an optional gross threshold, not state slabs.
 - PF wages exclude overtime, bonus and allowances (allowances here are ad-hoc adjustments); ESI eligibility is judged on this month's gross including overtime and bonus, with no contribution-period rule; ESI is rounded to the nearest rupee, not up.
 - A leaver's shortfall is posted into the month after they leave, where they no longer appear: it is recorded but not recovered (no full-and-final settlement).
 - Pay setup and settings changes are not under the month lock; `expectedTotalNet` catches a change between review and approval.
@@ -246,6 +246,28 @@ Branch `phase-f-jobs-monitoring`, stacked on `phase-e-dates-isolation`; neither 
 - Fixed: the failure record itself failed after 31 failures in a row; shutdown cut jobs off mid-way; one stuck outside call could stop every job; photo deletion failures showed as a good run; pending attendance records were never raised to owners.
 - New: job time limit, clean shutdown, separate worker, delivery claims, missing check-out and pending alerts, weekly summaries and reminders before a shift (both off by default), health check of every part, operational alerts, backup manifests with verification and pruning.
 - Real alert delivery, an outside monitor, and browser checks of the new page remain open. See [BACKGROUND-JOBS.md](BACKGROUND-JOBS.md) and [PENDING-VERIFICATION.md](PENDING-VERIFICATION.md).
+
+## Statutory deduction rules (client, 25 Nov 2026)
+
+Branch `ts-stat` (from `live` @ be32366), not merged or deployed. Migration 039.
+
+| Rule | As implemented | Evidence |
+|---|---|---|
+| Professional Tax | ₹`ptMonthlyAmount` (default ₹200) only when the month's **gross** is above `ptGrossThreshold` (₹25,000 for new companies; 0 = everyone with earnings, kept for companies that had saved settings). Reason `BELOW_THRESHOLD`. Per-employee opt-out kept ("PT applies") | `payroll-calc.test.ts`, `payroll-statutory-rules.test.ts` |
+| PF | Unchanged calculation; shown as "PF applies" in the company settings and in Set pay | same |
+| TDS | `tdsMode` `AUTO` (new companies) or `MANUAL` (exactly as before). AUTO, new regime FY 2025-26: projected taxable = gross of the FY's approved months + this month's gross × months left (April–March, including this one) − standard deduction (₹75,000); nil up to ₹12,00,000 (87A); slabs 0/5/10/15/20/25/30% at 4/8/12/16/20/24 L with marginal relief above 12 L; surcharge above ₹50 L / 1 Cr / 2 Cr (10/15/25%) with marginal relief; 4% cess. Monthly = max(0, (annual tax − TDS withheld in approved months) ÷ months left), to the rupee, then capped at gross like every statutory line. An employee's "manual amount" override keeps the typed TDS | `payroll-tax.test.ts`, `payroll-calc.test.ts`, `payroll-statutory-rules.test.ts` |
+| Defaults | New companies (sign-up, platform console, demo provisioning, sample seed): PF on, PT on (₹200 above ₹25,000), TDS AUTO. Existing companies keep their saved settings; one that never saved keeps everything off and TDS manual | `payroll-statutory-rules.test.ts`, `migration-039.test.ts` |
+| Payslip | Salary rate no longer printed; "How deductions were calculated" on the PDF, dashboard and phone (see PAYROLL-REPORTS.md) | `payslip-template.test.ts` |
+| Register | "PF wages" (`pfWages`, only when PF was taken) in the register JSON/Excel/PDF and at the end of the salary sheet | `payroll-statutory-rules.test.ts` |
+| Freeze | Approved payslips keep their figures and basis; drafts use the current rules; the approval fingerprint covers the new settings and the TDS basis | `payroll-statutory-rules.test.ts` |
+
+Worked examples: ₹33,000/month → PF ₹1,800 (wages ₹16,500 capped at ₹15,000 × 12%), PT ₹200, TDS 0, net ₹31,000.
+₹1,50,000/month from April → projected taxable ₹17,25,000 → tax ₹1,45,000 + cess ₹5,800 = ₹1,50,800 → ₹12,567 a month
+(November after seven such months: (1,50,800 − 87,969) ÷ 5 = ₹12,566).
+
+Not modelled: other income, a previous employer's salary, declarations and exemptions, the old regime, rounding of
+income and tax to the nearest ₹10 (section 288A/B), and Form 16. The projection multiplies this month's gross (bonus
+months included) over the months left; months not yet approved count as nothing earned so far.
 
 ## Phase G: UI/UX and performance
 

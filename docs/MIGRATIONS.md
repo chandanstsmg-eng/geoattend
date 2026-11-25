@@ -4,6 +4,20 @@ Migrations are the numbered files in `apps/api/src/db/migrations`. Each runs onc
 
 Before applying one to a database that matters, follow "Before any risky migration" in [RUNBOOK.md](RUNBOOK.md).
 
+## 039_statutory_rules
+
+- Adds `payroll_settings.pt_gross_threshold` (PT only when the month's gross is above it), `tds_mode` (`AUTO` |
+  `MANUAL`) and `tds_standard_deduction` (₹75,000), and `employee_pay.tds_manual` (a manual-TDS override in AUTO mode).
+- **No saved setting changes meaning**: existing rows get threshold 0 (PT on everyone with earnings, as before) and
+  `MANUAL`; employees with a typed `tds_monthly` get `tds_manual = true`. Rows written later default to threshold
+  ₹25,000 and `MANUAL`. New companies get PF and PT on, threshold ₹25,000 and `AUTO` written at creation
+  (`payroll/defaults.ts`), not by the migration. A company that wants the client's ₹25,000 PT rule sets it in Deduction
+  settings.
+- Approval fingerprints now include the new settings and the TDS basis, so a request sent before the upgrade shows
+  "changed since request" once and is simply sent again.
+- Rollback: [migrations/039_rollback.sql](migrations/039_rollback.sql) (drops the four columns; typed TDS stays).
+  Rehearsed by `apps/api/test/migration-039.test.ts` (roll back, write settings as the earlier release did, apply, roll back, apply).
+
 ## 038_advances_and_loans
 
 Salary advances and loans with an approval chain and EMI ([LOANS.md](LOANS.md)). Additive: no existing row or pay figure changes.
