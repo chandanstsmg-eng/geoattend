@@ -7,7 +7,7 @@ import { Badge, Button, Card, ErrorState, H2, Loading, Muted, Row, Screen } from
 import { api, errorMessage } from '../../lib/api/client';
 import type { Payslip } from '../../lib/api/types';
 import { inr, monthName } from '../../lib/money';
-import { payLines, statutoryTotal } from '../../lib/pay-lines';
+import { basisLines, payLines, statutoryTotal } from '../../lib/pay-lines';
 import { colors, space } from '../../lib/theme';
 import { openPdf } from '../../lib/open-pdf';
 
@@ -20,6 +20,7 @@ export default function PayslipScreen() {
   const p = q.data;
   const { attendance: a, result: r } = p.data;
   const lines = payLines(r, p.data.adjustments, p.lines);
+  const basis = basisLines(p.basis);
   const signed = (n: number) => `${n < 0 ? '−' : '+'}${inr(Math.abs(n))}`;
 
   const share = () => {
@@ -74,12 +75,29 @@ export default function PayslipScreen() {
         ))}
         <Row label="Net pay" value={inr(r.net)} strong />
         {r.carryForward > 0 ? <Muted>{inr(r.carryForward)} of your deductions could not be taken from this month’s pay and will be recovered next month.</Muted> : null}
-        {statutoryTotal(r) > 0 ? <Muted>PF, ESI, professional tax and TDS are deducted as set up by your employer.</Muted> : null}
+        {statutoryTotal(r) > 0 && !basis.length ? <Muted>PF, ESI, professional tax and TDS are deducted as set up by your employer.</Muted> : null}
       </Card>
+      {basis.length ? (
+        <Card>
+          <H2>How deductions were calculated</H2>
+          {basis.map((b) => (
+            <View key={b.code} style={st.basis}>
+              <Text style={[st.basisLabel, !b.applied && st.basisOff]}>{b.label}</Text>
+              <Text style={[st.basisText, !b.applied && st.basisOff]}>{b.text}</Text>
+            </View>
+          ))}
+        </Card>
+      ) : null}
       <Button title="Download PDF" onPress={() => void download()} loading={saving} accessibilityHint="Opens your payslip as a PDF that you can save or share" />
       <Button title="Share payslip" variant="secondary" onPress={share} />
     </Screen>
   );
 }
 
-const st = StyleSheet.create({ net: { fontSize: 34, fontWeight: '800', color: colors.navy, marginTop: space.sm } });
+const st = StyleSheet.create({
+  net: { fontSize: 34, fontWeight: '800', color: colors.navy, marginTop: space.sm },
+  basis: { marginTop: space.sm },
+  basisLabel: { fontSize: 14, fontWeight: '700', color: colors.navy },
+  basisText: { fontSize: 14, lineHeight: 20, color: colors.navy },
+  basisOff: { opacity: 0.65 },
+});

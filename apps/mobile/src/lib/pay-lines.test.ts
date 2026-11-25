@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { payLines, statutoryTotal } from './pay-lines.ts';
+import { basisLines, payLines, statutoryTotal } from './pay-lines.ts';
 
 test('statutory and carried-forward deductions are lines of their own', () => {
   const lines = payLines(
@@ -71,5 +71,12 @@ test('loan instalments are taken after the statutory lines, interest shown', () 
     ['Loan EMI 3/12 (incl. ₹1,000 interest)', -8884.88],
     ['Salary advance 1/1', -5000],
     ['Deduction', -100],
+  ]);
+});
+
+test('basis lines: the API’s explanations, malformed ones and older APIs left out', () => {
+  assert.deepEqual(basisLines(undefined), []);
+  assert.deepEqual(basisLines([{ code: 'PF', label: 'Provident Fund', applied: true, amount: 1800, text: 'PF wages ₹15,000 × 12% = ₹1,800' }, { code: 'X' }, null]), [
+    { code: 'PF', label: 'Provident Fund', applied: true, amount: 1800, text: 'PF wages ₹15,000 × 12% = ₹1,800' },
   ]);
 });

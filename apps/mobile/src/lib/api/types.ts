@@ -251,6 +251,8 @@ export interface Payslip {
   status: 'APPROVED' | 'PAID';
   company_name: string;
   lines?: PayLines | null;
+  /** How each statutory deduction was worked out (missing from an older API). */
+  basis?: Array<import('../pay-lines').ServerBasisLine> | null;
   data: { employee: { fullName: string; employeeCode: string }; pay: { payType: string; amount: number; otMultiplier: number }; attendance: PayAttendance; adjustments: PayAdjustment[]; result: PayResult };
 }
 

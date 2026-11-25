@@ -90,3 +90,14 @@ export const statutoryTotal = (result: object | null | undefined) => {
   const r = (result ?? {}) as Record<string, unknown>;
   return num(r.pf) + num(r.esi) + num(r.professionalTax) + num(r.tds);
 };
+
+/** One line of "How deductions were calculated" as the API sends it (`basis`, payroll.service.ts statutoryBasis). */
+export interface ServerBasisLine { code: string; label: string; applied: boolean; amount: number; text: string }
+
+/** The API's basis lines, well-formed ones only (an older API sends none: nothing is shown). */
+export function basisLines(basis: unknown): ServerBasisLine[] {
+  if (!Array.isArray(basis)) return [];
+  return basis
+    .filter((b): b is ServerBasisLine => !!b && typeof b === 'object' && typeof (b as any).label === 'string' && typeof (b as any).text === 'string')
+    .map((b) => ({ code: String(b.code), label: b.label, applied: !!b.applied, amount: num(b.amount), text: b.text }));
+}
