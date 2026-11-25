@@ -87,7 +87,7 @@ async function assertMonthEnded(orgId: string, month: string, what: string) {
 }
 
 const payColumns = `pay_type, amount::float AS amount, ot_multiplier::float AS ot_multiplier, hours_per_day::float AS hours_per_day,
-  pf_opt_out, esi_opt_out, pt_opt_out, tds_monthly::float AS tds_monthly, basic_monthly::float AS basic_monthly, updated_at`;
+  pf_opt_out, esi_opt_out, pt_opt_out, tds_monthly::float AS tds_monthly, tds_manual, basic_monthly::float AS basic_monthly, updated_at`;
 
 const payslipSelect = `
   SELECT p.*, r.status AS run_status, r.approved_at, r.paid_at, r.superseded_at, o.name AS company_name, o.phone AS company_phone
@@ -99,7 +99,7 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
   route({
     method: 'get',
     path: '/settings',
-    summary: 'Statutory deduction settings (PF, ESI, Professional Tax); all off until the owner turns them on',
+    summary: 'Statutory deduction settings (PF, ESI, Professional Tax and its gross threshold, TDS mode); a new company starts with PF and PT on and TDS automatic',
     access: 'admin',
     ownerOnly: true,
     allow: PAY_ADMINS,
@@ -126,6 +126,12 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
       esiGrossThreshold: money.optional(),
       ptEnabled: z.boolean().optional(),
       ptMonthlyAmount: z.number().min(0).max(100_000).optional(),
+      /** PT only when the month's gross is above this (₹); 0 = everyone with earnings. */
+      ptGrossThreshold: money.optional(),
+      /** AUTO: income tax worked out under the new regime (tax.ts); MANUAL: the monthly TDS typed per employee. */
+      tdsMode: z.enum(['AUTO', 'MANUAL']).optional(),
+      /** Standard deduction taken off the projected annual salary in AUTO mode (₹ a year). */
+      tdsStandardDeduction: z.number().min(0).max(1_000_000).optional(),
     }),
     handler: async ({ body, user, req }) => {
       assertPayrollEnabled();
@@ -203,7 +209,7 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
   route({
     method: 'put',
     path: '/pay/:id',
-    summary: 'Set how an employee is paid, their statutory opt-outs and monthly TDS',
+    summary: 'Set how an employee is paid, their statutory opt-outs and monthly TDS (tdsManual: in automatic TDS mode, deduct tdsMonthly instead)',
     access: 'admin',
     ownerOnly: true,
     allow: PAY_ADMINS,
@@ -220,6 +226,8 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
       esiOptOut: z.boolean().optional(),
       ptOptOut: z.boolean().optional(),
       tdsMonthly: money.optional(),
+      /** In the company's automatic TDS mode: deduct tdsMonthly instead of the computed TDS. Ignored in manual mode. */
+      tdsManual: z.boolean().optional(),
       /** Separate monthly basic for PF wages (monthly salaries only); null clears it. */
       basicMonthly: money.nullable().optional(),
     }),
@@ -234,12 +242,12 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
       // The basic that will be saved (sent now or kept from before) against the new salary.
       if (basic != null && Number(basic) > body.amount) throw badRequest('BASIC_ABOVE_SALARY', 'The basic cannot be more than the monthly salary.');
       await q(
-        `INSERT INTO employee_pay (employee_id, pay_type, amount, ot_multiplier, hours_per_day, updated_by, pf_opt_out, esi_opt_out, pt_opt_out, tds_monthly, basic_monthly)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+        `INSERT INTO employee_pay (employee_id, pay_type, amount, ot_multiplier, hours_per_day, updated_by, pf_opt_out, esi_opt_out, pt_opt_out, tds_monthly, basic_monthly, tds_manual)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
          ON CONFLICT (employee_id) DO UPDATE SET pay_type = EXCLUDED.pay_type, amount = EXCLUDED.amount, ot_multiplier = EXCLUDED.ot_multiplier,
            hours_per_day = EXCLUDED.hours_per_day, updated_by = EXCLUDED.updated_by, pf_opt_out = EXCLUDED.pf_opt_out, esi_opt_out = EXCLUDED.esi_opt_out,
-           pt_opt_out = EXCLUDED.pt_opt_out, tds_monthly = EXCLUDED.tds_monthly, basic_monthly = EXCLUDED.basic_monthly, updated_at = now()`,
-        [params.id, body.payType, body.amount, otMultiplier, body.hoursPerDay, user.id, keep(body.pfOptOut, 'pf_opt_out', false), keep(body.esiOptOut, 'esi_opt_out', false), keep(body.ptOptOut, 'pt_opt_out', false), keep(body.tdsMonthly, 'tds_monthly', 0), basic],
+           pt_opt_out = EXCLUDED.pt_opt_out, tds_monthly = EXCLUDED.tds_monthly, basic_monthly = EXCLUDED.basic_monthly, tds_manual = EXCLUDED.tds_manual, updated_at = now()`,
+        [params.id, body.payType, body.amount, otMultiplier, body.hoursPerDay, user.id, keep(body.pfOptOut, 'pf_opt_out', false), keep(body.esiOptOut, 'esi_opt_out', false), keep(body.ptOptOut, 'pt_opt_out', false), keep(body.tdsMonthly, 'tds_monthly', 0), basic, keep(body.tdsManual, 'tds_manual', false)],
       );
       await audit({ actor: user, action: 'payroll.set_pay', resourceType: 'user', resourceId: params.id, before, after: body, req });
       return one(`SELECT ${payColumns} FROM employee_pay WHERE employee_id = $1`, [params.id]);

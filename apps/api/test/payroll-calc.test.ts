@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calculatePay, daysIn, rupee, STATUTORY_OFF, EMPLOYEE_STATUTORY_DEFAULT, type StatutorySettings } from '../src/modules/payroll/calc.js';
+import { calculatePay, daysIn, rupee, NEW_COMPANY_SETTINGS, SETTINGS_NOT_SAVED, STATUTORY_OFF, EMPLOYEE_STATUTORY_DEFAULT, type StatutorySettings } from '../src/modules/payroll/calc.js';
 
 const none = { advance: 0, bonus: 0, allowance: 0, deduction: 0 };
 const month = (o: Partial<Parameters<typeof calculatePay>[1]> = {}) => ({
@@ -72,8 +72,10 @@ describe('statutory deductions (configurable; not filed returns)', () => {
     expect(STATUTORY_OFF).toEqual({
       pfEnabled: false, pfEmployeeRate: 12, pfApplyWageCeiling: true, pfWageCeiling: 15000, pfBasicSharePercent: 50,
       esiEnabled: false, esiEmployeeRate: 0.75, esiGrossThreshold: 21000, ptEnabled: false, ptMonthlyAmount: 200,
+      // As before the client's rules: PT on everyone with earnings when turned on, TDS typed per employee.
+      ptGrossThreshold: 0, tdsMode: 'MANUAL', tdsStandardDeduction: 75000,
     });
-    expect(EMPLOYEE_STATUTORY_DEFAULT).toEqual({ pfOptOut: false, esiOptOut: false, ptOptOut: false, tdsMonthly: 0, basicMonthly: null });
+    expect(EMPLOYEE_STATUTORY_DEFAULT).toEqual({ pfOptOut: false, esiOptOut: false, ptOptOut: false, tdsMonthly: 0, tdsManual: false, basicMonthly: null });
   });
 
   it('change nothing while off: the same result as before statutory deductions existed', () => {
@@ -227,5 +229,83 @@ describe('statutory deductions (configurable; not filed returns)', () => {
       pf: 1120, esi: 151, professionalTax: 200, tds: 500, statutoryTotal: 1971, deductions: 3971, net: 16196, carryForward: 0,
     });
     expect(p.statutory.pf).toMatchObject({ applied: true, wages: 9333.33, rate: 12, ceiling: 15000 });
+  });
+});
+
+describe("the client's statutory rules (PT above ₹25,000, automatic TDS above ₹12 lakh)", () => {
+  const emp = (o: Partial<typeof EMPLOYEE_STATUTORY_DEFAULT> = {}) => ({ ...EMPLOYEE_STATUTORY_DEFAULT, ...o });
+  const monthly = (amount: number) => ({ payType: 'MONTHLY' as const, amount, otMultiplier: 1, hoursPerDay: 8 });
+  const NEW = NEW_COMPANY_SETTINGS;
+
+  it('gives a new company PF and PT (₹200 above ₹25,000) on and TDS automatic', () => {
+    expect(NEW).toEqual({ ...STATUTORY_OFF, pfEnabled: true, ptEnabled: true, ptGrossThreshold: 25000, tdsMode: 'AUTO' });
+    expect(SETTINGS_NOT_SAVED).toEqual({ ...STATUTORY_OFF, ptGrossThreshold: 25000 });
+  });
+
+  it('takes PT only when the month’s gross is above the threshold', () => {
+    const at = calculatePay(monthly(25000), month(), none, NEW, emp(), { month: '2026-11' });
+    expect(at.professionalTax).toBe(0);
+    expect(at.statutory.professionalTax).toMatchObject({ applied: false, reason: 'BELOW_THRESHOLD', threshold: 25000, amount: 200 });
+    expect(calculatePay(monthly(25001), month(), none, NEW, emp(), { month: '2026-11' }).professionalTax).toBe(200);
+    // Gross, not the salary rate: overtime or a bonus can lift a month above it, loss of pay below it.
+    expect(calculatePay(monthly(24000), month(), { ...none, bonus: 2000 }, NEW, emp(), { month: '2026-11' }).professionalTax).toBe(200);
+    expect(calculatePay(monthly(26000), month({ absent: 3 }), none, NEW, emp(), { month: '2026-11' }).professionalTax).toBe(0); // 23,400
+    // Reimbursements are not gross.
+    expect(calculatePay(monthly(25000), month(), { ...none, reimbursement: 5000 }, NEW, emp(), { month: '2026-11' }).professionalTax).toBe(0);
+    // Threshold 0 (settings saved before the rule): everyone with earnings, as before.
+    expect(calculatePay(monthly(10000), month(), none, { ...STATUTORY_OFF, ptEnabled: true }, emp()).professionalTax).toBe(200);
+    expect(calculatePay(monthly(33000), month(), none, NEW, emp({ ptOptOut: true }), { month: '2026-11' }).statutory.professionalTax.reason).toBe('OPTED_OUT');
+  });
+
+  it('works the ₹33,000 example: PF on ₹15,000 (capped), PT ₹200, no TDS', () => {
+    const p = calculatePay(monthly(33000), month(), none, NEW, emp(), { month: '2026-11' });
+    expect(p).toMatchObject({ gross: 33000, pf: 1800, esi: 0, professionalTax: 200, tds: 0, net: 31000 });
+    expect(p.statutory.pf).toMatchObject({ applied: true, source: 'BASIC_SHARE', basicShare: 50, wagesBeforeCeiling: 16500, wages: 15000, ceilingApplied: true, rate: 12 });
+    // 33,000 × 5 months − 75,000 = 90,000 (no approved months yet this year): far below ₹12 lakh.
+    expect(p.statutory.tds).toMatchObject({ applied: false, reason: 'BELOW_THRESHOLD', mode: 'AUTO' });
+    expect(p.statutory.tds.basis).toMatchObject({ monthsLeft: 5, projectedGross: 165000, projectedTaxable: 90000, monthly: 0 });
+    // With a separate basic of ₹12,000: PF wages 12,000, no ceiling.
+    expect(calculatePay(monthly(33000), month(), none, NEW, emp({ basicMonthly: 12000 }), { month: '2026-11' }).statutory.pf).toMatchObject({ source: 'BASIC', wages: 12000, ceilingApplied: false });
+    expect(calculatePay(monthly(33000), month(), none, NEW, emp({ pfOptOut: true }), { month: '2026-11' }).statutory.pf).toMatchObject({ applied: false, reason: 'OPTED_OUT', source: null });
+  });
+
+  it('works out TDS from the projected year: ₹1,50,000 a month', () => {
+    // April, nothing approved yet: 18,00,000 − 75,000 = 17,25,000 → 1,45,000 + cess 5,800 = 1,50,800; ÷ 12 = 12,567.
+    const april = calculatePay(monthly(150000), month(), none, NEW, emp(), { month: '2026-04' });
+    expect(april.tds).toBe(12567);
+    expect(april.statutory.tds).toMatchObject({ applied: true, mode: 'AUTO', due: 12567 });
+    // November after seven approved months of the same pay with 12,567 withheld each: (1,50,800 − 87,969) ÷ 5 = 12,566.
+    const nov = calculatePay(monthly(150000), month(), none, NEW, emp(), { month: '2026-11', ytd: { taxableGross: 1_050_000, tds: 87_969, months: 7 } });
+    expect(nov.tds).toBe(12566);
+    expect(nov.statutory.tds.basis).toMatchObject({ grossToDate: 1_050_000, tdsToDate: 87_969, projectedTaxable: 1_725_000, annual: { total: 150_800 } });
+    expect(nov).toMatchObject({ pf: 1800, professionalTax: 200, net: 150000 - 1800 - 200 - 12566 });
+  });
+
+  it('takes no TDS up to ₹12 lakh taxable, and nothing more once the year is withheld', () => {
+    // ₹1,06,250 a month all year: 12,75,000 − 75,000 = 12,00,000 → rebate, no TDS.
+    expect(calculatePay(monthly(106250), month(), none, NEW, emp(), { month: '2026-04' }).statutory.tds).toMatchObject({ applied: false, reason: 'BELOW_THRESHOLD' });
+    const done = calculatePay(monthly(150000), month(), none, NEW, emp(), { month: '2027-03', ytd: { taxableGross: 1_650_000, tds: 150_800, months: 11 } });
+    expect(done.statutory.tds).toMatchObject({ applied: false, reason: 'ALREADY_DEDUCTED' });
+    expect(calculatePay({ payType: 'DAILY', amount: 600, otMultiplier: 1, hoursPerDay: 8 }, month({ present: 0 }), none, NEW, emp(), { month: '2026-11' }).statutory.tds.reason).toBe('NO_EARNINGS');
+  });
+
+  it('keeps an employee’s manual TDS in automatic mode, and MANUAL mode exactly as before', () => {
+    const manual = calculatePay(monthly(150000), month(), none, NEW, emp({ tdsManual: true, tdsMonthly: 5000 }), { month: '2026-11' });
+    expect(manual.tds).toBe(5000);
+    expect(manual.statutory.tds).toMatchObject({ mode: 'EMPLOYEE_MANUAL', basis: null });
+    // A typed amount without the override flag is ignored in AUTO mode.
+    expect(calculatePay(monthly(33000), month(), none, NEW, emp({ tdsMonthly: 5000 }), { month: '2026-11' }).tds).toBe(0);
+    const old = calculatePay(monthly(150000), month(), none, { ...NEW, tdsMode: 'MANUAL' }, emp({ tdsMonthly: 2500 }));
+    expect(old.tds).toBe(2500);
+    expect(old.statutory.tds).toMatchObject({ mode: 'MANUAL', basis: null });
+    expect(() => calculatePay(monthly(150000), month(), none, NEW, emp())).toThrow(/needs the month/);
+  });
+
+  it('caps automatic TDS at gross after PF and PT, never carried', () => {
+    // A ₹30,00,000 projection from one big bonus month in March: tax far above the month's pay.
+    const p = calculatePay(monthly(30000), month(), { ...none, bonus: 50000 }, NEW, emp(), { month: '2027-03', ytd: { taxableGross: 2_900_000, tds: 0, months: 11 } });
+    expect(p.gross).toBe(80000);
+    expect(p.statutory.tds.capped).toBe(true);
+    expect(p).toMatchObject({ pf: 1800, professionalTax: 200, tds: 78000, net: 0, carryForward: 0 });
   });
 });

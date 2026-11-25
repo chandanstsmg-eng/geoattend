@@ -8,7 +8,8 @@
 import pg from 'pg';
 import { one, onClient, q, type Queryable } from '../../db/pool.js';
 import { monthlySummary } from '../reports/reports.routes.js';
-import { calculatePay, daysIn, EMPLOYEE_STATUTORY_DEFAULT, STATUTORY_OFF, type EmployeeStatutory, type LoanLine, type PayType, type StatutorySettings } from './calc.js';
+import { calculatePay, daysIn, EMPLOYEE_STATUTORY_DEFAULT, SETTINGS_NOT_SAVED, type EmployeeStatutory, type LoanLine, type PayType, type StatutorySettings, type TdsMode } from './calc.js';
+import { fyStartMonth, NO_TAX_YEAR_TO_DATE, type TaxYearToDate } from './tax.js';
 import { loanDuesForMonth } from '../loans/loans.service.js';
 import { assertPayrollEnabled } from './guard.js';
 
@@ -16,7 +17,8 @@ import { assertPayrollEnabled } from './guard.js';
 
 const SETTINGS_COLUMNS = `pf_enabled, pf_employee_rate::float AS pf_employee_rate, pf_apply_wage_ceiling, pf_wage_ceiling::float AS pf_wage_ceiling,
   pf_basic_share_percent::float AS pf_basic_share_percent, esi_enabled, esi_employee_rate::float AS esi_employee_rate,
-  esi_gross_threshold::float AS esi_gross_threshold, pt_enabled, pt_monthly_amount::float AS pt_monthly_amount, updated_at`;
+  esi_gross_threshold::float AS esi_gross_threshold, pt_enabled, pt_monthly_amount::float AS pt_monthly_amount,
+  pt_gross_threshold::float AS pt_gross_threshold, tds_mode, tds_standard_deduction::float AS tds_standard_deduction, updated_at`;
 
 const fromRow = (r: any): StatutorySettings => ({
   pfEnabled: r.pf_enabled,
@@ -29,25 +31,33 @@ const fromRow = (r: any): StatutorySettings => ({
   esiGrossThreshold: r.esi_gross_threshold,
   ptEnabled: r.pt_enabled,
   ptMonthlyAmount: r.pt_monthly_amount,
+  ptGrossThreshold: r.pt_gross_threshold,
+  tdsMode: r.tds_mode as TdsMode,
+  tdsStandardDeduction: r.tds_standard_deduction,
 });
 
-/** The company's statutory settings; every deduction off (with the documented defaults) when never saved. */
+/**
+ * The company's statutory settings. A company that never saved them (one from before the client's rules: new companies
+ * get theirs written at creation, payroll/defaults.ts) has every deduction off and TDS typed per employee (SETTINGS_NOT_SAVED).
+ */
 export async function getPayrollSettings(orgId: string, db?: Queryable): Promise<StatutorySettings & { updatedAt: string | null }> {
   const r = await one(`SELECT ${SETTINGS_COLUMNS} FROM payroll_settings WHERE org_id = $1`, [orgId], db);
-  return r ? { ...fromRow(r), updatedAt: r.updated_at } : { ...STATUTORY_OFF, updatedAt: null };
+  return r ? { ...fromRow(r), updatedAt: r.updated_at } : { ...SETTINGS_NOT_SAVED, updatedAt: null };
 }
 
 export async function savePayrollSettings(orgId: string, s: StatutorySettings, userId: string, db?: Queryable) {
   await q(
     `INSERT INTO payroll_settings (org_id, pf_enabled, pf_employee_rate, pf_apply_wage_ceiling, pf_wage_ceiling, pf_basic_share_percent,
-       esi_enabled, esi_employee_rate, esi_gross_threshold, pt_enabled, pt_monthly_amount, updated_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+       esi_enabled, esi_employee_rate, esi_gross_threshold, pt_enabled, pt_monthly_amount, updated_by, pt_gross_threshold, tds_mode, tds_standard_deduction)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
      ON CONFLICT (org_id) DO UPDATE SET pf_enabled = EXCLUDED.pf_enabled, pf_employee_rate = EXCLUDED.pf_employee_rate,
        pf_apply_wage_ceiling = EXCLUDED.pf_apply_wage_ceiling, pf_wage_ceiling = EXCLUDED.pf_wage_ceiling,
        pf_basic_share_percent = EXCLUDED.pf_basic_share_percent, esi_enabled = EXCLUDED.esi_enabled,
        esi_employee_rate = EXCLUDED.esi_employee_rate, esi_gross_threshold = EXCLUDED.esi_gross_threshold,
-       pt_enabled = EXCLUDED.pt_enabled, pt_monthly_amount = EXCLUDED.pt_monthly_amount, updated_by = EXCLUDED.updated_by, updated_at = now()`,
-    [orgId, s.pfEnabled, s.pfEmployeeRate, s.pfApplyWageCeiling, s.pfWageCeiling, s.pfBasicSharePercent, s.esiEnabled, s.esiEmployeeRate, s.esiGrossThreshold, s.ptEnabled, s.ptMonthlyAmount, userId],
+       pt_enabled = EXCLUDED.pt_enabled, pt_monthly_amount = EXCLUDED.pt_monthly_amount, pt_gross_threshold = EXCLUDED.pt_gross_threshold,
+       tds_mode = EXCLUDED.tds_mode, tds_standard_deduction = EXCLUDED.tds_standard_deduction, updated_by = EXCLUDED.updated_by, updated_at = now()`,
+    [orgId, s.pfEnabled, s.pfEmployeeRate, s.pfApplyWageCeiling, s.pfWageCeiling, s.pfBasicSharePercent, s.esiEnabled, s.esiEmployeeRate, s.esiGrossThreshold, s.ptEnabled, s.ptMonthlyAmount, userId,
+     s.ptGrossThreshold, s.tdsMode, s.tdsStandardDeduction],
     db,
   );
   return getPayrollSettings(orgId, db);
@@ -75,6 +85,22 @@ export const nextMonth = (month: string) => {
 };
 
 /**
+ * What each employee was paid and had withheld in the approved months of `month`'s financial year before it (the frozen
+ * payslips of current APPROVED / PAID runs): the year so far for automatic TDS. Reimbursements are never in gross.
+ */
+export async function taxYearToDate(orgId: string, month: string, db?: Queryable, employeeId?: string): Promise<Map<string, TaxYearToDate>> {
+  const rows = await q(
+    `SELECT p.employee_id, sum(COALESCE((p.data->'result'->>'gross')::numeric, 0))::float AS gross, sum(COALESCE((p.data->'result'->>'tds')::numeric, 0))::float AS tds, count(*)::int AS months
+     FROM payslips p JOIN payroll_runs r ON r.id = p.run_id
+     WHERE r.org_id = $1 AND r.superseded_at IS NULL AND r.status IN ('APPROVED', 'PAID') AND p.month >= $2 AND p.month < $3 AND ($4::uuid IS NULL OR p.employee_id = $4)
+     GROUP BY p.employee_id`,
+    [orgId, fyStartMonth(month), month, employeeId ?? null],
+    db,
+  );
+  return new Map(rows.map((r) => [r.employee_id as string, { taxableGross: Math.round(r.gross * 100) / 100, tds: Math.round(r.tds * 100) / 100, months: r.months }]));
+}
+
+/**
  * Live payroll for a month: everyone employed during it with a pay setup or a scheduled shift.
  * `db`: a transaction to read pay setup, adjustments and settings through (approval passes its own).
  */
@@ -85,7 +111,7 @@ export async function computeMonth(orgId: string, month: string, employeeId?: st
   const summary = await (db && !(db instanceof pg.Pool) ? onClient(db, summarise) : summarise());
   const people = await q(
     `SELECT u.id, u.full_name, ep.employee_code, ep.department, ep.designation, p.pay_type, p.amount::float AS amount, p.ot_multiplier::float AS ot_multiplier, p.hours_per_day::float AS hours_per_day,
-            p.pf_opt_out, p.esi_opt_out, p.pt_opt_out, p.tds_monthly::float AS tds_monthly, p.basic_monthly::float AS basic_monthly, ep.joined_on, ep.left_on
+            p.pf_opt_out, p.esi_opt_out, p.pt_opt_out, p.tds_monthly::float AS tds_monthly, p.tds_manual, p.basic_monthly::float AS basic_monthly, ep.joined_on, ep.left_on
      FROM users u JOIN employee_profiles ep ON ep.user_id = u.id LEFT JOIN employee_pay p ON p.employee_id = u.id
      WHERE u.org_id = $1 AND u.role = 'EMPLOYEE' AND NOT u.is_demo AND ($2::uuid IS NULL OR u.id = $2)
        AND (ep.joined_on IS NULL OR to_char(ep.joined_on, 'YYYY-MM') <= $3)
@@ -104,6 +130,8 @@ export async function computeMonth(orgId: string, month: string, employeeId?: st
   const statutory: StatutorySettings = fromSettings(company);
   // Loan and advance instalments due this month (modules/loans), collected after statutory deductions.
   const loanDues = await loanDuesForMonth(orgId, month, db, employeeId);
+  // Automatic TDS projects the financial year from its approved months (frozen payslips; this month's draft is live).
+  const taxYtd = statutory.tdsMode === 'AUTO' ? await taxYearToDate(orgId, month, db, employeeId) : new Map<string, TaxYearToDate>();
   const byEmp = new Map(summary.rows.map((r: any) => [r.employee_id, r]));
   const days = daysIn(month);
   return people
@@ -118,7 +146,7 @@ export async function computeMonth(orgId: string, month: string, employeeId?: st
       };
       const pay = p.pay_type ? { payType: p.pay_type as PayType, amount: p.amount, otMultiplier: p.ot_multiplier, hoursPerDay: p.hours_per_day } : null;
       const employeeStatutory: EmployeeStatutory = p.pay_type
-        ? { pfOptOut: p.pf_opt_out, esiOptOut: p.esi_opt_out, ptOptOut: p.pt_opt_out, tdsMonthly: p.tds_monthly, basicMonthly: p.basic_monthly }
+        ? { pfOptOut: p.pf_opt_out, esiOptOut: p.esi_opt_out, ptOptOut: p.pt_opt_out, tdsMonthly: p.tds_monthly, tdsManual: p.tds_manual, basicMonthly: p.basic_monthly }
         : EMPLOYEE_STATUTORY_DEFAULT;
       return {
         employee: { id: p.id, fullName: p.full_name, employeeCode: p.employee_code, department: p.department, designation: p.designation },
@@ -128,7 +156,7 @@ export async function computeMonth(orgId: string, month: string, employeeId?: st
         statutorySettings: statutory,
         employeeStatutory,
         result: pay
-          ? calculatePay(pay, attendance, { advance: sum('ADVANCE'), bonus: sum('BONUS'), allowance: sum('ALLOWANCE'), deduction: sum('DEDUCTION'), carriedForward: sum('DEDUCTION', 'CARRY_FORWARD'), reimbursement: sum('REIMBURSEMENT'), ...(loanDues.has(p.id) ? { loans: loanDues.get(p.id) } : {}) }, statutory, employeeStatutory)
+          ? calculatePay(pay, attendance, { advance: sum('ADVANCE'), bonus: sum('BONUS'), allowance: sum('ALLOWANCE'), deduction: sum('DEDUCTION'), carriedForward: sum('DEDUCTION', 'CARRY_FORWARD'), reimbursement: sum('REIMBURSEMENT'), ...(loanDues.has(p.id) ? { loans: loanDues.get(p.id) } : {}) }, statutory, employeeStatutory, { month, ytd: taxYtd.get(p.id) ?? NO_TAX_YEAR_TO_DATE })
           : null,
       };
     });

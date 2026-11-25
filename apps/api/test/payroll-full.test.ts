@@ -44,7 +44,9 @@ const get = (path: string) => owner.agent.get(`/api/v1${path}`);
 
 const monthsAgo = (n: number) => DateTime.utc().startOf('month').minus({ months: n });
 const ym = (d: DateTime) => d.toFormat('yyyy-MM');
-const OFF = { pfEnabled: false, esiEnabled: false, ptEnabled: false };
+// ptGrossThreshold 0: PT on everyone with earnings when on, as these tests were written (the client's ₹25,000 rule is
+// tested in payroll-statutory-rules.test.ts).
+const OFF = { pfEnabled: false, esiEnabled: false, ptEnabled: false, ptGrossThreshold: 0 };
 const ALL_ON = { pfEnabled: true, esiEnabled: true, ptEnabled: true };
 
 async function newShift() {
@@ -86,7 +88,9 @@ describe('statutory settings', () => {
   it('start with every deduction off and the documented defaults', async () => {
     expect((await get('/payroll/settings').expect(200)).body).toEqual({
       pfEnabled: false, pfEmployeeRate: 12, pfApplyWageCeiling: true, pfWageCeiling: 15000, pfBasicSharePercent: 50,
-      esiEnabled: false, esiEmployeeRate: 0.75, esiGrossThreshold: 21000, ptEnabled: false, ptMonthlyAmount: 200, updatedAt: null,
+      esiEnabled: false, esiEmployeeRate: 0.75, esiGrossThreshold: 21000, ptEnabled: false, ptMonthlyAmount: 200,
+      // Never saved (a company from before the client's rules): TDS typed per employee; PT, once on, above ₹25,000.
+      ptGrossThreshold: 25000, tdsMode: 'MANUAL', tdsStandardDeduction: 75000, updatedAt: null,
     });
   });
 
@@ -156,7 +160,8 @@ describe('statutory deductions through the API', () => {
 
   it('leave existing numbers unchanged while off (regression)', async () => {
     const a = before.plain.attendance;
-    const expected = calculatePay({ payType: 'MONTHLY', amount: 20000, otMultiplier: 1, hoursPerDay: 8 }, a, { advance: 0, bonus: 0, allowance: 0, deduction: 0 });
+    // With the company's settings as saved (all off): the result records their thresholds too.
+    const expected = calculatePay({ payType: 'MONTHLY', amount: 20000, otMultiplier: 1, hoursPerDay: 8 }, a, { advance: 0, bonus: 0, allowance: 0, deduction: 0 }, before.plain.statutorySettings, EMPLOYEE_STATUTORY_DEFAULT, { month });
     expect(before.plain.result).toEqual(expected);
     expect(before.plain.result).toMatchObject({ net: 20000, deductions: 0, pf: 0, esi: 0, professionalTax: 0, tds: 0 });
     expect(before.optedOut.result.net).toBe(20000);

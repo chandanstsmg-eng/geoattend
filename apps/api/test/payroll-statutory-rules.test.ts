@@ -1,0 +1,141 @@
+/**
+ * The client's statutory rules through the API: the PT gross threshold and TDS mode settings, an employee's manual-TDS
+ * override, automatic TDS projected from the financial year's approved months, payslips frozen at approval, and the
+ * approval fingerprint covering the new settings. Payroll is on here (vitest.config.ts).
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Express } from 'express';
+import { one, q } from '../src/db/pool.js';
+import { createApp } from '../src/app.js';
+import { DEFAULT_ORG_ID } from '../src/lib/tenancy.js';
+import { adminAgent, createEmployee, createTestDatabase, seedBase } from './helpers.js';
+
+let app: Express;
+let db: Awaited<ReturnType<typeof createTestDatabase>>;
+let base: Awaited<ReturnType<typeof seedBase>>;
+let owner: Awaited<ReturnType<typeof adminAgent>>;
+
+beforeAll(async () => {
+  db = await createTestDatabase();
+  base = await seedBase();
+  app = createApp();
+  owner = await adminAgent(app);
+});
+afterAll(async () => {
+  await db.drop();
+});
+
+const post = (path: string, body: object = {}) => owner.agent.post(`/api/v1${path}`).set('X-CSRF-Token', owner.csrf).send(body);
+const put = (path: string, body: object) => owner.agent.put(`/api/v1${path}`).set('X-CSRF-Token', owner.csrf).send(body);
+const get = (path: string) => owner.agent.get(`/api/v1${path}`);
+const closeMonth = (month: string) =>
+  q(
+    `INSERT INTO day_closes (org_id, close_date, closed_by, summary) SELECT $1, d::date, $2, '{"test":true}'
+     FROM generate_series($3::date, ($3::date + interval '1 month' - interval '1 day')::date, interval '1 day') d ON CONFLICT DO NOTHING`,
+    [DEFAULT_ORG_ID, base.adminId, `${month}-01`],
+  );
+const rowOf = async (month: string, employeeId: string) => (await get(`/payroll/${month}`).expect(200)).body.rows.find((r: any) => r.employee.id === employeeId);
+
+describe('settings', () => {
+  it('a company that never saved them: every deduction off, TDS manual, PT threshold ₹25,000 ready for when PT is turned on', async () => {
+    expect((await get('/payroll/settings').expect(200)).body).toMatchObject({ pfEnabled: false, ptEnabled: false, ptGrossThreshold: 25000, tdsMode: 'MANUAL', tdsStandardDeduction: 75000, updatedAt: null });
+  });
+
+  it('saves the PT threshold, TDS mode and standard deduction, validated and audited', async () => {
+    await put('/payroll/settings', { tdsMode: 'SOMETIMES' }).expect(400);
+    await put('/payroll/settings', { ptGrossThreshold: -1 }).expect(400);
+    await put('/payroll/settings', { tdsStandardDeduction: 2_000_000 }).expect(400);
+    const s = (await put('/payroll/settings', { pfEnabled: true, ptEnabled: true, ptGrossThreshold: 25000, tdsMode: 'AUTO', tdsStandardDeduction: 75000 }).expect(200)).body;
+    expect(s).toMatchObject({ pfEnabled: true, ptEnabled: true, ptGrossThreshold: 25000, tdsMode: 'AUTO', tdsStandardDeduction: 75000 });
+    // A save that leaves them out keeps them.
+    expect((await put('/payroll/settings', { ptMonthlyAmount: 200 }).expect(200)).body).toMatchObject({ ptGrossThreshold: 25000, tdsMode: 'AUTO' });
+    const last = await one(`SELECT after_data FROM audit_logs WHERE action = 'payroll.settings' ORDER BY created_at DESC LIMIT 1`);
+    expect(last.after_data).toMatchObject({ ptGrossThreshold: 25000, tdsMode: 'AUTO', tdsStandardDeduction: 75000 });
+  });
+
+  it('saves an employee’s manual-TDS override and keeps it when a form leaves it out', async () => {
+    const emp = await createEmployee({ workplaceId: base.workplaceId });
+    expect((await put(`/payroll/pay/${emp.id}`, { payType: 'MONTHLY', amount: 50000 }).expect(200)).body).toMatchObject({ tds_manual: false, tds_monthly: 0 });
+    expect((await put(`/payroll/pay/${emp.id}`, { payType: 'MONTHLY', amount: 50000, tdsManual: true, tdsMonthly: 3000 }).expect(200)).body).toMatchObject({ tds_manual: true, tds_monthly: 3000 });
+    expect((await put(`/payroll/pay/${emp.id}`, { payType: 'MONTHLY', amount: 52000 }).expect(200)).body).toMatchObject({ tds_manual: true, tds_monthly: 3000 });
+    expect((await get(`/payroll/pay/${emp.id}`).expect(200)).body.tds_manual).toBe(true);
+  });
+});
+
+describe('the rules on live months (FY 2025-26, PF + PT on, TDS automatic)', () => {
+  let low: { id: string };
+  let high: { id: string };
+  let override: { id: string };
+  beforeAll(async () => {
+    await put('/payroll/settings', { pfEnabled: true, esiEnabled: false, ptEnabled: true, ptGrossThreshold: 25000, ptMonthlyAmount: 200, tdsMode: 'AUTO', tdsStandardDeduction: 75000 }).expect(200);
+    low = await createEmployee({ workplaceId: base.workplaceId });
+    high = await createEmployee({ workplaceId: base.workplaceId });
+    override = await createEmployee({ workplaceId: base.workplaceId });
+    await put(`/payroll/pay/${low.id}`, { payType: 'MONTHLY', amount: 24000 }).expect(200);
+    await put(`/payroll/pay/${high.id}`, { payType: 'MONTHLY', amount: 150000 }).expect(200);
+    await put(`/payroll/pay/${override.id}`, { payType: 'MONTHLY', amount: 150000, tdsManual: true, tdsMonthly: 4000 }).expect(200);
+  });
+
+  it('takes PT only above ₹25,000 gross', async () => {
+    const r = await rowOf('2025-04', low.id);
+    expect(r.result).toMatchObject({ gross: 24000, professionalTax: 0, pf: 1440, tds: 0 });
+    expect(r.result.statutory.professionalTax).toMatchObject({ reason: 'BELOW_THRESHOLD', threshold: 25000 });
+    // A bonus lifts the month above the threshold.
+    const bonus = (await post('/payroll/adjustments', { employeeId: low.id, month: '2025-04', kind: 'BONUS', amount: 1500 }).expect(201)).body;
+    expect((await rowOf('2025-04', low.id)).result).toMatchObject({ gross: 25500, professionalTax: 200 });
+    await owner.agent.delete(`/api/v1/payroll/adjustments/${bonus.id}`).set('X-CSRF-Token', owner.csrf).expect(204);
+  });
+
+  it('projects TDS over the year, then from the approved months', async () => {
+    const april = await rowOf('2025-04', high.id);
+    // 1,50,000 × 12 − 75,000 = 17,25,000 → 1,50,800 for the year → 12,567 a month.
+    expect(april.result.tds).toBe(12567);
+    expect(april.result.statutory.tds).toMatchObject({ mode: 'AUTO', basis: { fy: '2025-26', monthsLeft: 12, grossToDate: 0, projectedTaxable: 1_725_000, annual: { total: 150_800 } } });
+    expect((await rowOf('2025-04', override.id)).result).toMatchObject({ tds: 4000, statutory: { tds: { mode: 'EMPLOYEE_MANUAL', basis: null } } });
+
+    await closeMonth('2025-04');
+    await post('/payroll/2025-04/approve').expect(200);
+    // May: April's frozen gross and TDS count; the rest of the year is projected at May's pay.
+    const may = await rowOf('2025-05', high.id);
+    expect(may.result.statutory.tds.basis).toMatchObject({ monthsLeft: 11, grossToDate: 150000, tdsToDate: 12567, projectedGross: 1_800_000 });
+    expect(may.result.tds).toBe(Math.round((150_800 - 12_567) / 11));
+    // A raise from May: the projection and the monthly amount follow.
+    await put(`/payroll/pay/${high.id}`, { payType: 'MONTHLY', amount: 200000 }).expect(200);
+    const raised = await rowOf('2025-05', high.id);
+    expect(raised.result.statutory.tds.basis).toMatchObject({ projectedGross: 150000 + 200000 * 11, projectedTaxable: 2_275_000 });
+  });
+
+  it('keeps an approved month’s payslips frozen when the settings change', async () => {
+    const before = (await q(`SELECT data FROM payslips p JOIN payroll_runs r ON r.id = p.run_id WHERE r.month = '2025-04' AND r.superseded_at IS NULL AND p.employee_id = $1`, [high.id]))[0]!.data;
+    await put('/payroll/settings', { tdsStandardDeduction: 50000, ptGrossThreshold: 10000 }).expect(200);
+    const slip = (await get('/payroll/2025-04').expect(200)).body.rows.find((r: any) => r.employee.id === high.id);
+    expect(slip.result).toEqual(before.result);
+    expect(slip.statutorySettings).toMatchObject({ tdsStandardDeduction: 75000, ptGrossThreshold: 25000 });
+    // The draft month follows the new settings.
+    expect((await rowOf('2025-05', low.id)).result.professionalTax).toBe(200);
+    await put('/payroll/settings', { tdsStandardDeduction: 75000, ptGrossThreshold: 25000 }).expect(200);
+  });
+
+  it('includes the new settings in the approval fingerprint', async () => {
+    await closeMonth('2025-05');
+    await post('/payroll/2025-05/request-approval', {}).expect(201);
+    await put('/payroll/settings', { tdsStandardDeduction: 70000 }).expect(200);
+    expect((await post('/payroll/2025-05/approve').expect(409)).body.error.code).toBe('CHANGED_SINCE_REQUEST');
+    await put('/payroll/settings', { tdsStandardDeduction: 75000 }).expect(200);
+    await post('/payroll/2025-05/approve').expect(200);
+    // Switching only the PT threshold changes the fingerprint too (it decides PT).
+    await closeMonth('2025-06');
+    await post('/payroll/2025-06/request-approval', {}).expect(201);
+    await put('/payroll/settings', { ptGrossThreshold: 30000 }).expect(200);
+    expect((await post('/payroll/2025-06/approve').expect(409)).body.error.code).toBe('CHANGED_SINCE_REQUEST');
+    await put('/payroll/settings', { ptGrossThreshold: 25000 }).expect(200);
+  });
+
+  it('MANUAL mode keeps the typed amounts exactly as before', async () => {
+    await put('/payroll/settings', { tdsMode: 'MANUAL' }).expect(200);
+    await put(`/payroll/pay/${high.id}`, { payType: 'MONTHLY', amount: 150000, tdsMonthly: 2500 }).expect(200);
+    const r = await rowOf('2025-06', high.id);
+    expect(r.result).toMatchObject({ tds: 2500, statutory: { tds: { mode: 'MANUAL', basis: null } } });
+    await put('/payroll/settings', { tdsMode: 'AUTO' }).expect(200);
+  });
+});
