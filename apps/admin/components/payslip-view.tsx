@@ -3,7 +3,7 @@ import { amountInWords } from '@/lib/amount-words';
 import { fyLabel, fyOf } from '@/lib/financial-year';
 import { ytdByLine, type YtdFigures } from '@/lib/payroll-reports';
 import { fmtDate } from '@/lib/format';
-import { inr, PAY_TYPE_LABEL } from './pay-form';
+import { inr } from './pay-form';
 
 const monthName = (m: string) => new Date(`${m}-15T12:00:00`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
 const lastDay = (m: string) => new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0).getDate();
@@ -39,13 +39,16 @@ function Facts({ items }: { items: Array<[string, string | number | null | undef
  * the month was approved; `slip.lines` are the API's lines (rebuilt from the snapshot when missing).
  */
 export function PayslipView({ slip, extras = {} }: { slip: any; extras?: PayslipExtras }) {
-  const { employee: e, pay, attendance: a, result: r, adjustments = [] } = slip;
+  const { employee: e, attendance: a, result: r, adjustments = [] } = slip;
   // The company's payslip details and the employee's statutory numbers (API-CONTRACT-CORE.md § 3), when sent.
   const co = slip.payslipDetails?.company ?? null;
   const id = slip.payslipDetails?.employee ?? null;
   const aadhaar = id?.aadhaarLast4 ?? extras.aadhaarLast4 ?? null;
   const bank = id && (id.paymentMode ?? 'BANK') === 'BANK' ? [id.bankName, id.bankIfsc && `IFSC ${id.bankIfsc}`, id.bankAccountMasked && `A/c ${id.bankAccountMasked}`].filter(Boolean).join(' · ') : '';
-  const lines = payslipLines(r, adjustments, `${inr(pay.amount)} ${PAY_TYPE_LABEL[pay.payType as keyof typeof PAY_TYPE_LABEL]}`, slip.lines);
+  // The salary rate is not printed on a payslip (client requirement): the earnings show what was paid.
+  const lines = payslipLines(r, adjustments, undefined, slip.lines);
+  // How each statutory deduction was worked out (API `basis`, payroll.service.ts statutoryBasis); absent from older APIs.
+  const basis: Array<{ code: string; label: string; applied: boolean; amount: number; text: string }> = Array.isArray(slip.basis) ? slip.basis : [];
   const ytd = extras.ytd ?? null;
   const fy = fyOf(slip.month);
   const columns: Array<{ title: string; list: Line[]; ytd: Array<number | null>; totalLabel: string; total: number; totalYtd: number | null }> = [
@@ -149,6 +152,20 @@ export function PayslipView({ slip, extras = {} }: { slip: any; extras?: Payslip
           </div>
         ))}
       </section>
+
+      {basis.length > 0 && (
+        <section className="border-t border-gray-200 py-3" aria-labelledby="slip-basis">
+          <h2 id="slip-basis" className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">How deductions were calculated</h2>
+          <dl className="space-y-1 text-xs">
+            {basis.map((b) => (
+              <div key={b.code} className="grid gap-x-3 min-[420px]:grid-cols-[9rem_1fr]">
+                <dt className={`font-medium ${b.applied ? 'text-gray-900' : 'text-gray-500'}`}>{b.label}</dt>
+                <dd className={`tabular ${b.applied ? 'text-gray-800' : 'text-gray-500'}`}>{b.text}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      )}
 
       {lines.reimbursements.length > 0 && (
         <section className="border-t border-gray-200 py-4">

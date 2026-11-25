@@ -136,3 +136,16 @@ test('loan instalments are deductions after the statutory lines, with principal 
   assert.equal(l.totalDeductions, 1800 + 8884.88 + 4000 + 100);
   assert.equal(payslipLines(null, [], undefined, { earnings: [], deductions: [{ code: 'TDS', label: 'TDS', amount: 5 }] }).deductions.length, 1);
 });
+
+test("the client's rules: PT threshold and TDS mode round-trip, checked only when they apply, and are described", () => {
+  const s = { ...STATUTORY_DEFAULTS, pfEnabled: true, ptEnabled: true, ptGrossThreshold: 25000, tdsMode: 'AUTO' as const, tdsStandardDeduction: 75000 };
+  assert.deepEqual(formToSettings(settingsToForm(s)), { value: s, errors: {} });
+  assert.equal(settingsToForm(null).ptGrossThreshold, '25000');
+  assert.ok(formToSettings({ ...settingsToForm(s), ptGrossThreshold: '-5' }).errors.ptGrossThreshold);
+  assert.ok(formToSettings({ ...settingsToForm(s), tdsStandardDeduction: 'x' }).errors.tdsStandardDeduction);
+  assert.deepEqual(formToSettings({ ...settingsToForm({ ...s, tdsMode: 'MANUAL' }), tdsStandardDeduction: 'x' }).errors, {});
+  const lines = describeSettings(s);
+  assert.match(lines[1]!, /Professional tax ₹200 a month when gross is above ₹25,000/);
+  assert.match(lines[2]!, /TDS worked out automatically/);
+  assert.match(describeSettings({ ...s, ptGrossThreshold: 0 })[1]!, /for everyone with earnings/);
+});

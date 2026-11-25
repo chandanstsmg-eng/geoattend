@@ -15,16 +15,26 @@ export interface StatutorySettings {
   esiGrossThreshold: number;
   ptEnabled: boolean;
   ptMonthlyAmount: number;
+  /** PT only when the month's gross is above this (₹); 0 = everyone with earnings. */
+  ptGrossThreshold: number;
+  /** AUTO: income tax worked out under the new regime; MANUAL: the monthly TDS typed per employee. */
+  tdsMode: 'AUTO' | 'MANUAL';
+  /** Taken off the projected annual salary before tax (AUTO). */
+  tdsStandardDeduction: number;
 }
 
-/** The documented defaults, all off (the API answers these for a company that never saved). */
+/**
+ * What the API answers for a company that never saved (one from before the client's rules): all off, TDS manual, PT
+ * threshold ₹25,000 for when PT is turned on. A new company gets PF and PT on and TDS automatic, saved at creation.
+ */
 export const STATUTORY_DEFAULTS: StatutorySettings = {
   pfEnabled: false, pfEmployeeRate: 12, pfApplyWageCeiling: true, pfWageCeiling: 15000, pfBasicSharePercent: 50,
   esiEnabled: false, esiEmployeeRate: 0.75, esiGrossThreshold: 21000,
-  ptEnabled: false, ptMonthlyAmount: 200,
+  ptEnabled: false, ptMonthlyAmount: 200, ptGrossThreshold: 25000,
+  tdsMode: 'MANUAL', tdsStandardDeduction: 75000,
 };
 
-type NumberKey = 'pfEmployeeRate' | 'pfWageCeiling' | 'pfBasicSharePercent' | 'esiEmployeeRate' | 'esiGrossThreshold' | 'ptMonthlyAmount';
+type NumberKey = 'pfEmployeeRate' | 'pfWageCeiling' | 'pfBasicSharePercent' | 'esiEmployeeRate' | 'esiGrossThreshold' | 'ptMonthlyAmount' | 'ptGrossThreshold' | 'tdsStandardDeduction';
 /** The form keeps numbers as typed text, so a half-typed "0." is not rewritten. */
 export type SettingsForm = Omit<StatutorySettings, NumberKey> & Record<NumberKey, string>;
 
@@ -35,6 +45,8 @@ const LIMITS: Record<NumberKey, { min: number; max: number; aboveMin?: boolean; 
   esiEmployeeRate: { min: 0, max: 100, label: 'ESI rate' },
   esiGrossThreshold: { min: 0, max: 10_000_000, label: 'ESI threshold' },
   ptMonthlyAmount: { min: 0, max: 100_000, label: 'Professional tax' },
+  ptGrossThreshold: { min: 0, max: 10_000_000, label: 'PT threshold' },
+  tdsStandardDeduction: { min: 0, max: 1_000_000, label: 'Standard deduction' },
 };
 
 export function settingsToForm(s: Partial<StatutorySettings> | null | undefined): SettingsForm {
@@ -59,6 +71,8 @@ export function formToSettings(f: SettingsForm): { value: StatutorySettings | nu
     esiEmployeeRate: f.esiEnabled,
     esiGrossThreshold: f.esiEnabled,
     ptMonthlyAmount: f.ptEnabled,
+    ptGrossThreshold: f.ptEnabled,
+    tdsStandardDeduction: f.tdsMode === 'AUTO',
   };
   for (const k of Object.keys(LIMITS) as NumberKey[]) {
     const { min, max, aboveMin, label } = LIMITS[k];
@@ -79,7 +93,10 @@ export function describeSettings(s: StatutorySettings): string[] {
     out.push(`PF ${s.pfEmployeeRate}% of PF wages (${s.pfBasicSharePercent}% of earned basic unless an employee has a separate basic)${s.pfApplyWageCeiling ? `, wages capped at ₹${s.pfWageCeiling.toLocaleString('en-IN')}` : ', no wage ceiling'}`);
   }
   if (s.esiEnabled) out.push(`ESI ${s.esiEmployeeRate}% of gross when gross is ₹${s.esiGrossThreshold.toLocaleString('en-IN')} or less`);
-  if (s.ptEnabled) out.push(`Professional tax ₹${s.ptMonthlyAmount.toLocaleString('en-IN')} a month`);
+  if (s.ptEnabled) {
+    out.push(`Professional tax ₹${s.ptMonthlyAmount.toLocaleString('en-IN')} a month${s.ptGrossThreshold > 0 ? ` when gross is above ₹${s.ptGrossThreshold.toLocaleString('en-IN')}` : ' for everyone with earnings'}`);
+  }
+  if (s.tdsMode === 'AUTO') out.push(`TDS worked out automatically (new regime, standard deduction ₹${s.tdsStandardDeduction.toLocaleString('en-IN')}); none when taxable income is up to ₹12 lakh a year`);
   return out;
 }
 

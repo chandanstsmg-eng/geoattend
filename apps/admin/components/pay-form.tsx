@@ -10,11 +10,12 @@ export const inr = (n: number | null | undefined) =>
 
 export const PAY_TYPE_LABEL = { MONTHLY: 'per month', DAILY: 'per day', HOURLY: 'per hour' } as const;
 
-const EMPTY = { payType: 'MONTHLY', amount: '', otMultiplier: '1', hoursPerDay: '8', pfOptOut: false, esiOptOut: false, ptOptOut: false, tdsMonthly: '', basicMonthly: '' };
+const EMPTY = { payType: 'MONTHLY', amount: '', otMultiplier: '1', hoursPerDay: '8', pfOptOut: false, esiOptOut: false, ptOptOut: false, tdsManual: false, tdsMonthly: '', basicMonthly: '' };
 
 /**
  * How an employee is paid: monthly salary, daily wage or hourly rate, plus overtime rate, and their
- * statutory choices: PF / ESI / professional tax opt-outs, monthly TDS and an optional separate basic for PF.
+ * statutory choices: whether PF, ESI and professional tax apply, TDS (automatic or a manual monthly amount) and an
+ * optional separate basic for PF.
  */
 export function PayForm({ employeeId, onSaved }: { employeeId: string; onSaved?: () => void }) {
   const qc = useQueryClient();
@@ -28,7 +29,7 @@ export function PayForm({ employeeId, onSaved }: { employeeId: string; onSaved?:
     if (p)
       setF({
         payType: p.pay_type, amount: String(p.amount), otMultiplier: String(p.ot_multiplier), hoursPerDay: String(p.hours_per_day),
-        pfOptOut: !!p.pf_opt_out, esiOptOut: !!p.esi_opt_out, ptOptOut: !!p.pt_opt_out,
+        pfOptOut: !!p.pf_opt_out, esiOptOut: !!p.esi_opt_out, ptOptOut: !!p.pt_opt_out, tdsManual: !!p.tds_manual,
         tdsMonthly: p.tds_monthly ? String(p.tds_monthly) : '', basicMonthly: p.basic_monthly != null ? String(p.basic_monthly) : '',
       });
   }, [current.data]);
@@ -50,12 +51,14 @@ export function PayForm({ employeeId, onSaved }: { employeeId: string; onSaved?:
     setProblem(null);
     save.mutate({
       payType: f.payType, amount: Number(f.amount), otMultiplier: Number(f.otMultiplier), hoursPerDay: Number(f.hoursPerDay),
-      pfOptOut: f.pfOptOut, esiOptOut: f.esiOptOut, ptOptOut: f.ptOptOut, tdsMonthly: tds,
+      pfOptOut: f.pfOptOut, esiOptOut: f.esiOptOut, ptOptOut: f.ptOptOut, tdsMonthly: tds, tdsManual: f.tdsManual,
       ...(monthly ? { basicMonthly: basic } : {}),
     });
   };
   const c = company.data;
   const off = (on: boolean | undefined) => (c && !on ? ' (off for the company at the moment)' : '');
+  const autoTds = c?.tdsMode === 'AUTO';
+  const showTdsAmount = !autoTds || f.tdsManual;
   return (
     <form className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); submit(); }}>
       <Field label="Paid">
@@ -82,20 +85,30 @@ export function PayForm({ employeeId, onSaved }: { employeeId: string; onSaved?:
         <p className="text-xs text-gray-500">Rates are set for the whole company under Payroll › Deduction settings. Untick to leave this employee out.</p>
         <label className="flex items-start gap-2 text-sm text-gray-700">
           <input type="checkbox" className="mt-0.5" checked={!f.pfOptOut} onChange={(e) => setF({ ...f, pfOptOut: !e.target.checked })} />
-          <span>Deduct PF (provident fund){off(c?.pfEnabled)}</span>
+          <span>PF applies (provident fund, {c ? `${c.pfEmployeeRate}% of PF wages${c.pfApplyWageCeiling ? `, wages capped at ₹${Number(c.pfWageCeiling).toLocaleString('en-IN')}` : ''}` : 'employee share'}){off(c?.pfEnabled)}</span>
         </label>
         <label className="flex items-start gap-2 text-sm text-gray-700">
           <input type="checkbox" className="mt-0.5" checked={!f.esiOptOut} onChange={(e) => setF({ ...f, esiOptOut: !e.target.checked })} />
-          <span>Deduct ESI{off(c?.esiEnabled)}</span>
+          <span>ESI applies{off(c?.esiEnabled)}</span>
         </label>
         <label className="flex items-start gap-2 text-sm text-gray-700">
           <input type="checkbox" className="mt-0.5" checked={!f.ptOptOut} onChange={(e) => setF({ ...f, ptOptOut: !e.target.checked })} />
-          <span>Deduct professional tax{off(c?.ptEnabled)}</span>
+          <span>PT applies (professional tax{c && c.ptGrossThreshold > 0 ? `, when the month’s gross is above ₹${Number(c.ptGrossThreshold).toLocaleString('en-IN')}` : ''}){off(c?.ptEnabled)}</span>
         </label>
       </fieldset>
-      <Field label="TDS per month (₹)" hint="Income tax to deduct each month, as worked out by you or your accountant. Empty or 0 = none.">
-        <Input type="number" min={0} step="any" inputMode="decimal" value={f.tdsMonthly} onChange={(e) => setF({ ...f, tdsMonthly: e.target.value })} />
-      </Field>
+      {autoTds && (
+        <Field label="TDS (income tax)" hint="Automatic: worked out each month under the new regime (none when taxable income is up to ₹12 lakh a year).">
+          <Select value={f.tdsManual ? 'MANUAL' : 'AUTO'} onChange={(e) => setF({ ...f, tdsManual: e.target.value === 'MANUAL' })}>
+            <option value="AUTO">Automatic</option>
+            <option value="MANUAL">Manual amount</option>
+          </Select>
+        </Field>
+      )}
+      {showTdsAmount && (
+        <Field label="TDS per month (₹)" hint={autoTds ? 'Deducted instead of the automatic TDS. Empty or 0 = none.' : 'Income tax to deduct each month, as worked out by you or your accountant. Empty or 0 = none.'}>
+          <Input type="number" min={0} step="any" inputMode="decimal" value={f.tdsMonthly} onChange={(e) => setF({ ...f, tdsMonthly: e.target.value })} />
+        </Field>
+      )}
       {monthly && (
         <Field label="Basic for PF (₹ per month, optional)" hint="Empty: PF uses the company’s basic share of the salary.">
           <Input type="number" min={0} step="any" inputMode="decimal" value={f.basicMonthly} onChange={(e) => setF({ ...f, basicMonthly: e.target.value })} />

@@ -294,7 +294,7 @@ function Payroll() {
       </Card>
       <p className="mt-3 text-xs text-gray-500">
         Monthly salary: one day’s pay (salary ÷ days in the month) is cut for each absent or unpaid-leave day; weekly offs, holidays and paid leave are paid. Daily wage: paid per day present plus paid leave. Overtime: hourly equivalent × overtime rate.
-        PF, ESI and professional tax are deducted only when turned on in Deduction settings; TDS is the monthly amount set per employee. Deductions above a month’s pay are carried into the next month at approval.
+        PF, ESI and professional tax are deducted only when turned on in Deduction settings (professional tax only when the month’s gross is above its threshold); TDS is worked out automatically or is the monthly amount set per employee, as chosen there. Each payslip shows how its deductions were calculated. Deductions above a month’s pay are carried into the next month at approval.
       </p>
 
       <div className="mt-6"><WorkflowHistory month={month} /></div>
@@ -358,7 +358,7 @@ function SettingsEditor({ initial, onClose }: { initial: StatutorySettings; onCl
         {on.length ? (
           <ul className="list-disc space-y-1 pl-5 text-sm text-gray-700">{on.map((l) => <li key={l}>{l}</li>)}</ul>
         ) : (
-          <p className="text-sm text-gray-700">PF, ESI and professional tax all off.</p>
+          <p className="text-sm text-gray-700">PF, ESI and professional tax all off; TDS typed per employee.</p>
         )}
         <Callout tone="info">Applies to every month not yet approved, including the current draft. Approved months keep their payslips; reopen a month to recalculate it.</Callout>
         <InlineError error={save.error} />
@@ -375,7 +375,7 @@ function SettingsEditor({ initial, onClose }: { initial: StatutorySettings; onCl
       <fieldset className="space-y-3">
         <legend className="float-left mb-2 w-full text-sm font-semibold text-gray-900">Provident fund (PF)</legend>
         <label className="flex items-center gap-2 text-sm text-gray-700">
-          <input type="checkbox" checked={f.pfEnabled} onChange={(e) => set({ pfEnabled: e.target.checked })} /> Deduct the employee’s PF share
+          <input type="checkbox" checked={f.pfEnabled} onChange={(e) => set({ pfEnabled: e.target.checked })} /> PF applies (deduct the employee’s PF share)
         </label>
         <div className="grid gap-3 sm:grid-cols-3">
           {num('pfEmployeeRate', 'Employee rate (%)', 'Of PF wages. Usually 12.', !f.pfEnabled)}
@@ -405,10 +405,31 @@ function SettingsEditor({ initial, onClose }: { initial: StatutorySettings; onCl
         </label>
         <div className="grid gap-3 sm:grid-cols-3">
           {num('ptMonthlyAmount', 'Amount (₹ a month)', 'The same for everyone; state slabs are not applied.', !f.ptEnabled)}
+          {num('ptGrossThreshold', 'Only when gross is above (₹ a month)', 'PT is deducted when the month’s gross earnings are above this. 0 = everyone with earnings.', !f.ptEnabled)}
         </div>
       </fieldset>
 
-      <p className="text-xs text-gray-500">TDS (income tax) is a monthly amount set per employee under Set pay. Any employee can be left out of PF, ESI or professional tax there.</p>
+      <fieldset className="space-y-3 border-t border-gray-100 pt-4">
+        <legend className="float-left mb-2 w-full text-sm font-semibold text-gray-900">Income tax (TDS)</legend>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label="TDS" hint={f.tdsMode === 'AUTO' ? 'Worked out each month under the new tax regime.' : 'The monthly amount typed for each employee under Set pay.'}>
+            <Select value={f.tdsMode} onChange={(e) => set({ tdsMode: e.target.value as SettingsForm['tdsMode'] })}>
+              <option value="AUTO">Automatic – new regime</option>
+              <option value="MANUAL">Manual amount per employee</option>
+            </Select>
+          </Field>
+          {num('tdsStandardDeduction', 'Standard deduction (₹ a year)', 'Taken off the projected salary before tax. ₹75,000 under the new regime.', f.tdsMode !== 'AUTO')}
+        </div>
+        {f.tdsMode === 'AUTO' && (
+          <p className="text-xs text-gray-500">
+            Each month: projected taxable income = salary already paid in approved months of the financial year (April–March) + this month’s gross × months left − standard deduction.
+            Up to ₹12,00,000 there is no tax (section 87A rebate). Above it: 5% from ₹4 L, 10% from ₹8 L, 15% from ₹12 L, 20% from ₹16 L, 25% from ₹20 L, 30% above ₹24 L, with marginal relief just above ₹12 L, plus 4% cess.
+            This month’s TDS = (the year’s tax − TDS already deducted) ÷ months left. Reimbursements are never taxed. An employee can be given a manual TDS amount instead under Set pay.
+          </p>
+        )}
+      </fieldset>
+
+      <p className="text-xs text-gray-500">Any employee can be left out of PF, ESI or professional tax under Set pay. Changes apply to months not yet approved; approved payslips keep their figures.</p>
       {Object.keys(errors).length > 0 && <InlineError error={new Error('Some values need correcting. See the fields above.')} />}
       <div className="flex justify-end gap-2">
         <Button type="button" onClick={onClose}>Cancel</Button>
