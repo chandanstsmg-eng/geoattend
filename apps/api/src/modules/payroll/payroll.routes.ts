@@ -30,7 +30,7 @@ import { assertPayrollEnabled, assertPayrollMonthOpen, lockPayrollMonth } from '
 import { exportFormat, exportLimiter, sendReportFile } from '../reports/report-files.js';
 import { salarySheet, sendPayslipPdf, sendRegisterFile } from './payroll-files.js';
 import { assertReopenKeepsLoans, postPayrollRepayments, voidPayrollRepayments } from '../loans/loans.service.js';
-import { buildRegister, carryNote, computeMonth, currentRun, getPayrollSettings, getPayslipDetails, nextMonth, payslipDetailsFor, payslipLines, savePayrollSettings, savePayslipDetails } from './payroll.service.js';
+import { buildRegister, carryNote, computeMonth, currentRun, getPayrollSettings, getPayslipDetails, nextMonth, payslipDetailsFor, payslipLines, savePayrollSettings, savePayslipDetails, statutoryBasis } from './payroll.service.js';
 import { assertMonthApproved, changesSince, hasActiveAccountant, historySteps, monthsUpTo, monthWorkflow, payrollFingerprint, pendingRequest, WORKFLOW_STATES } from './approval.js';
 import { notify } from '../notifications/notify.js';
 import { Outbox } from '../notifications/live-hub.js';
@@ -306,7 +306,7 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
   route({
     method: 'get',
     path: '/payslips/:id',
-    summary: 'One payslip (frozen at approval); format=pdf: the payslip as an A4 PDF',
+    summary: 'One payslip (frozen at approval) with its lines and `basis` (how each statutory deduction was worked out); format=pdf: the payslip as an A4 PDF',
     access: 'admin',
     afterAuth: [exportLimiter],
     ownerOnly: true,
@@ -322,7 +322,7 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
       if (slip && query.format === 'pdf') {
         return sendPayslipPdf({ user, req, res }, { id: slip.id, month: slip.month, status: slip.run_status, paidAt: slip.paid_at, superseded: !!slip.superseded_at, companyName: slip.company_name, data: slip.data, details: payslipDetails });
       }
-      return slip && { ...slip, lines: payslipLines(slip.data), payslipDetails };
+      return slip && { ...slip, lines: payslipLines(slip.data), basis: statutoryBasis(slip.data), payslipDetails };
     },
   }),
 
@@ -379,11 +379,11 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
       const run = await runFor(user.orgId, params.month);
       if (run) {
         const slips = await q(`SELECT id, employee_id, net_amount::float AS net_amount, data FROM payslips WHERE run_id = $1 ORDER BY data->'employee'->>'fullName'`, [run.id]);
-        return { month: params.month, run, approval: await approvalWindow(user.orgId, params.month), workflow: await monthWorkflow(user.orgId, params.month), rows: slips.map((s) => ({ ...s.data, payslipId: s.id, lines: payslipLines(s.data) })) };
+        return { month: params.month, run, approval: await approvalWindow(user.orgId, params.month), workflow: await monthWorkflow(user.orgId, params.month), rows: slips.map((s) => ({ ...s.data, payslipId: s.id, lines: payslipLines(s.data), basis: statutoryBasis(s.data) })) };
       }
       const rows = await computeMonth(user.orgId, params.month);
       const workflow = await monthWorkflow(user.orgId, params.month, undefined, payrollFingerprint(rows));
-      return { month: params.month, run: null, approval: await approvalWindow(user.orgId, params.month), workflow, rows: rows.map((r) => ({ ...r, lines: r.result ? payslipLines(r) : null })) };
+      return { month: params.month, run: null, approval: await approvalWindow(user.orgId, params.month), workflow, rows: rows.map((r) => ({ ...r, lines: r.result ? payslipLines(r) : null, basis: statutoryBasis(r) })) };
     },
   }),
   route({

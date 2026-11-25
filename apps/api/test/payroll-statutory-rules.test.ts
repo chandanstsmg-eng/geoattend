@@ -140,6 +140,16 @@ describe('the rules on live months (FY 2025-26, PF + PT on, TDS automatic)', () 
     expect(r.result).toMatchObject({ tds: 2500, statutory: { tds: { mode: 'MANUAL', basis: null } } });
     await put('/payroll/settings', { tdsMode: 'AUTO' }).expect(200);
   });
+
+  it('sends the basis of each deduction with payslips and live rows', async () => {
+    const id = (await one(`SELECT p.id FROM payslips p JOIN payroll_runs r ON r.id = p.run_id WHERE r.month = '2025-04' AND r.superseded_at IS NULL AND p.employee_id = $1`, [high.id])).id;
+    const slip = (await get(`/payroll/payslips/${id}`).expect(200)).body;
+    expect(slip.basis.map((b: any) => b.code)).toEqual(['PF', 'PROFESSIONAL_TAX', 'TDS']);
+    expect(slip.basis[2].text).toBe('New regime, FY 2025-26: projected annual taxable income ₹17,25,000 (after standard deduction ₹75,000) → annual tax ₹1,50,800, deducted so far ₹0, this month ₹12,567 (12 months left)');
+    expect((await rowOf('2025-07', low.id)).basis[1].text).toBe('PT not applied: gross ₹24,000 not above ₹25,000');
+    const pdf = await get(`/payroll/payslips/${id}?format=pdf`).buffer(true).parse((res, cb) => { const c: Buffer[] = []; res.on('data', (d: Buffer) => c.push(d)); res.on('end', () => cb(null, Buffer.concat(c))); }).expect(200);
+    expect((pdf.body as Buffer).subarray(0, 5).toString()).toBe('%PDF-');
+  });
 });
 
 describe('a new company', () => {

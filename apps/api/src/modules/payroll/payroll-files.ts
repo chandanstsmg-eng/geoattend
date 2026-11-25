@@ -5,8 +5,9 @@
  *   sendRegisterFile the payroll register as Excel or PDF (GET /payroll/:month/register?format=xlsx|pdf): ₹ money
  *                    columns, a totals row, landscape PDF (lib/export.ts sendTable)
  *   sendPayslipPdf   one payslip, A4 portrait (GET /payroll/payslips/:id?format=pdf, GET /me/payslips/:id?format=pdf):
- *                    company and employee blocks (identity masked), earnings | deductions with FY-to-date, loan EMIs
- *                    (lines.loans), reimbursements, net pay in words; renderPayslipsPdf: many in one PDF (bulk)
+ *                    company and employee blocks (identity masked; the salary rate is not printed), earnings | deductions
+ *                    with FY-to-date, loan EMIs (lines.loans), how each statutory deduction was worked out
+ *                    (statutoryBasis), reimbursements, net pay in words; renderPayslipsPdf: many in one PDF (bulk)
  * Every file is audited as the other exports: action `report.export`, resourceType payroll_register_<format> or payslip_pdf.
  */
 import PDFDocument from 'pdfkit';
@@ -16,7 +17,7 @@ import type { AuthUser } from '../../lib/auth.js';
 import { orgTimezone } from '../../lib/dates.js';
 import { PDF_FONTS, generatedLine, sendTable, type Column } from '../../lib/export.js';
 import { companyName } from '../reports/report-files.js';
-import { payslipLines, registerRow, type RegisterRow, type RegisterTotals, type RunStatus, type PayslipDetails, type PayslipLines } from './payroll.service.js';
+import { payslipLines, registerRow, statutoryBasis, type BasisLine, type RegisterRow, type RegisterTotals, type RunStatus, type PayslipDetails, type PayslipLines } from './payroll.service.js';
 import { EMPLOYEE_SCOPE, employeeInfo, maskedAadhaar, payslipYtd, slipFigures, type EmployeeInfo, type LoanLine, type PayslipYtd, type ReportScope } from './payroll-reports.service.js';
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -179,10 +180,10 @@ export interface PayslipDoc {
   lines?: PayslipLines | null;
   /** The employee's own copy (/me): its YTD counts processed months only, and its footnote says so. */
   ownCopy?: boolean;
+  /** How the statutory deductions were worked out (statutoryBasis(data) otherwise). */
+  basis?: BasisLine[] | null;
 }
 
-const PAY_TYPE = { MONTHLY: 'Monthly salary', DAILY: 'Daily wage', HOURLY: 'Hourly wage' } as Record<string, string>;
-const PAY_SHORT = { MONTHLY: 'Monthly', DAILY: 'Daily', HOURLY: 'Hourly' } as Record<string, string>;
 const MODE = { BANK: 'Bank transfer', CASH: 'Cash', CHEQUE: 'Cheque' } as Record<string, string>;
 
 /** A new A4 portrait document with the bundled fonts, and a promise of its bytes. */
@@ -288,7 +289,7 @@ function drawPayslip(doc: PDFKit.PDFDocument, p: PayslipDoc, timezone?: string) 
     ['Department', e.department ?? info?.department ?? '—'],
     ['Workplace', info?.workplaceName ?? '—'],
     ['Date of joining', dayText(info?.joinedOn) ?? '—'],
-    ['Pay', `${PAY_SHORT[row.payType] ?? row.payType} · ${rupee(row.rate)}${row.payType === 'DAILY' ? ' / day' : row.payType === 'HOURLY' ? ' / hour' : ' / month'}`],
+    // The salary rate is deliberately not printed (client requirement): the earnings show what was paid.
   ];
   const right: Array<[string, string]> = [
     ['PAN', pi?.pan ?? info?.pan ?? '—'],
@@ -414,6 +415,26 @@ function drawPayslip(doc: PDFKit.PDFDocument, p: PayslipDoc, timezone?: string) 
   totalRow(xA, 'Gross earnings', lines?.gross ?? row.earnings.gross, ytd?.gross ?? null, y);
   totalRow(xB, 'Total deductions', lines?.totalDeductions ?? row.deductions.total, ytd?.totalDeductions ?? null, y);
   y += 28;
+
+  // ── how the statutory deductions were worked out: one line each (label | basis) ──
+  const basis = p.basis !== undefined ? p.basis : statutoryBasis(p.data);
+  if (basis?.length) {
+    const labelCol = 92;
+    const textW = W - 12 - labelCol;
+    doc.font('body').fontSize(7.8);
+    const heights = basis.map((b) => Math.max(11, doc.heightOfString(b.text, { width: textW })) + 3);
+    ensure(20 + heights.reduce((a, b) => a + b, 0) + 6);
+    doc.rect(L, y, W, 16).fill('#F3F6FA');
+    doc.font('bold').fontSize(8.5).fillColor('#000000').text('How deductions were calculated', L + 6, y + 4.5, { width: W - 12, lineBreak: false });
+    y += 19;
+    basis.forEach((b, i) => {
+      doc.font('bold').fontSize(7.8).fillColor(b.applied ? '#000000' : '#666666').text(b.label, L + 6, y, { width: labelCol - 6, lineBreak: false });
+      doc.font('body').fontSize(7.8).fillColor(b.applied ? '#222222' : '#666666').text(b.text, L + 6 + labelCol, y, { width: textW });
+      y += heights[i]!;
+    });
+    doc.moveTo(L, y).lineTo(L + W, y).lineWidth(0.3).strokeColor('#D5D5D5').stroke();
+    y += 8;
+  }
 
   // ── reimbursements: paid with salary, not earnings (no PF / ESI / PT / TDS) ──
   const reimb: any[] = lines?.reimbursements ?? [];

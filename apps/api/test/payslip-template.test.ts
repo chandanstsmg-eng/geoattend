@@ -5,7 +5,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import PDFDocument from 'pdfkit';
-import { payslipLines } from '../src/modules/payroll/payroll.service.js';
+import { calculatePay, EMPLOYEE_STATUTORY_DEFAULT, NEW_COMPANY_SETTINGS, STATUTORY_OFF } from '../src/modules/payroll/calc.js';
+import { payslipLines, statutoryBasis } from '../src/modules/payroll/payroll.service.js';
 import { renderPayslipPdf, renderPayslipsPdf, rupeesInWords } from '../src/modules/payroll/payroll-files.js';
 import { slipFigures } from '../src/modules/payroll/payroll-reports.service.js';
 import { FIXTURE_LOANS, fixturePayslipData } from './fixtures/payslip-fixture.js';
@@ -98,5 +99,74 @@ describe('payslip template', () => {
     expect(rupeesInWords(1234567.89)).toBe('Rupees Twelve Lakh Thirty Four Thousand Five Hundred Sixty Seven and Eighty Nine Paise Only');
     expect(rupeesInWords(12_34_56_789)).toBe('Rupees Twelve Crore Thirty Four Lakh Fifty Six Thousand Seven Hundred Eighty Nine Only');
     expect(rupeesInWords(101)).toBe('Rupees One Hundred One Only');
+  });
+});
+
+describe('how deductions were calculated (statutoryBasis) and the employee block', () => {
+  const monthly = (amount: number) => ({ payType: 'MONTHLY' as const, amount, otMultiplier: 1, hoursPerDay: 8 });
+  const att = { daysInMonth: 30, scheduled: 26, present: 26, paidLeave: 0, unpaidLeave: 0, holidays: 0, absent: 0, workedMinutes: 26 * 480, overtimeMinutes: 0 };
+  const none = { advance: 0, bonus: 0, allowance: 0, deduction: 0 };
+  const slip = (amount: number, month: string, emp: Partial<typeof EMPLOYEE_STATUTORY_DEFAULT> = {}, ytd?: { taxableGross: number; tds: number; months: number }, settings = NEW_COMPANY_SETTINGS) => {
+    const employeeStatutory = { ...EMPLOYEE_STATUTORY_DEFAULT, ...emp };
+    const result = calculatePay(monthly(amount), att, none, settings, employeeStatutory, { month, ytd });
+    return { employee: { id: 'e', fullName: 'Asha Rao', employeeCode: 'E-101' }, pay: monthly(amount), attendance: att, adjustments: [], statutorySettings: settings, employeeStatutory, result, month };
+  };
+
+  it('₹33,000 a month: PF on capped wages, PT above ₹25,000, no TDS below ₹12 lakh', () => {
+    expect(statutoryBasis(slip(33000, '2026-11'))).toEqual([
+      { code: 'PF', label: 'Provident Fund', applied: true, amount: 1800, text: 'PF wages ₹15,000 (basic share 50% of ₹33,000 earned, capped at ₹15,000) × 12% = ₹1,800' },
+      { code: 'PROFESSIONAL_TAX', label: 'Professional Tax', applied: true, amount: 200, text: 'Gross ₹33,000 above ₹25,000 → ₹200' },
+      { code: 'TDS', label: 'TDS (income tax)', applied: false, amount: 0, text: 'No TDS: projected annual taxable income ₹90,000 (after standard deduction ₹75,000) is not above ₹12,00,000' },
+    ]);
+    const opted = statutoryBasis(slip(24000, '2026-11', { pfOptOut: true, basicMonthly: 10000 }))!;
+    expect(opted.map((b) => b.text)).toEqual([
+      'PF not applied: opted out',
+      'PT not applied: gross ₹24,000 not above ₹25,000',
+      'No TDS: projected annual taxable income ₹45,000 (after standard deduction ₹75,000) is not above ₹12,00,000',
+    ]);
+    expect(statutoryBasis(slip(33000, '2026-11', { basicMonthly: 12000 }))![0]!.text).toBe('PF wages ₹12,000 (basic) × 12% = ₹1,440');
+  });
+
+  it('₹1,50,000 a month: TDS from the projected year; ESI above its threshold; manual TDS', () => {
+    const b = statutoryBasis(slip(150000, '2026-11', {}, { taxableGross: 1_050_000, tds: 87_969, months: 7 }, { ...NEW_COMPANY_SETTINGS, esiEnabled: true }))!;
+    expect(b.map((x) => x.code)).toEqual(['PF', 'ESI', 'PROFESSIONAL_TAX', 'TDS']);
+    expect(b[1]!.text).toBe('ESI not applicable: gross ₹1,50,000 above ₹21,000');
+    expect(b[3]).toEqual({
+      code: 'TDS', label: 'TDS (income tax)', applied: true, amount: 12566,
+      text: 'New regime, FY 2026-27: projected annual taxable income ₹17,25,000 (after standard deduction ₹75,000) → annual tax ₹1,50,800, deducted so far ₹87,969, this month ₹12,566 (5 months left)',
+    });
+    expect(statutoryBasis(slip(150000, '2026-11', { tdsManual: true, tdsMonthly: 4000 }))!.at(-1)!.text).toBe('Manual TDS ₹4,000 a month, set for this employee');
+    expect(statutoryBasis(slip(150000, '2026-11', { tdsMonthly: 2500 }, undefined, { ...NEW_COMPANY_SETTINGS, tdsMode: 'MANUAL' }))!.at(-1)!.text).toBe('Manual TDS ₹2,500 a month');
+    // Manual mode with no TDS set, and every deduction off: nothing to explain.
+    expect(statutoryBasis(slip(150000, '2026-11', {}, undefined, STATUTORY_OFF))).toBeNull();
+  });
+
+  it('explains a payslip frozen before the basis was recorded as far as it can', () => {
+    const old = fixturePayslipData(); // PF / ESI / PT on, ₹300 TDS: the earlier release's fields only
+    for (const k of ['source', 'basicShare', 'wagesBeforeCeiling', 'ceilingApplied']) delete (old.result.statutory.pf as any)[k];
+    for (const k of ['threshold', 'amount']) delete (old.result.statutory.professionalTax as any)[k];
+    for (const k of ['mode', 'basis']) delete (old.result.statutory.tds as any)[k];
+    const b = statutoryBasis(old)!;
+    expect(b.map((x) => x.text)).toEqual([
+      'PF wages ₹9,677.42 × 12% = ₹1,161',
+      'ESI not applicable: gross ₹21,161.29 above ₹21,000',
+      'Fixed monthly amount → ₹200',
+      'Manual TDS ₹300 a month',
+    ]);
+    expect(statutoryBasis({ result: { net: 100 } })).toBeNull();
+  });
+
+  it('the PDF prints the basis and not the salary rate', async () => {
+    const data = slip(33000, '2026-11');
+    await renderPayslipPdf({ id: 'p', month: '2026-11', status: 'APPROVED', companyName: 'Acme', data, details, employee: info, ytd: null });
+    const text = written.join('\n');
+    expect(text).toContain('How deductions were calculated');
+    expect(text).toContain('PF wages ₹15,000 (basic share 50% of ₹33,000 earned, capped at ₹15,000) × 12% = ₹1,800');
+    expect(text).toContain('Gross ₹33,000 above ₹25,000 → ₹200');
+    expect(text).not.toMatch(/\/ month|Monthly ·|₹33,000\.00 \//);
+    expect(written).not.toContain('Pay');
+    // On one page.
+    const pdf = await renderPayslipPdf({ id: 'p', month: '2026-11', status: 'APPROVED', companyName: 'Acme', data: fixturePayslipData(), details, employee: info, ytd: { fy: '2026-27', earnings: {}, deductions: {}, loans: {}, reimbursements: 0, gross: 0, totalDeductions: 0, netPay: 0 }, lines: withLoans().lines });
+    expect(pdf.toString('latin1').match(/\/Type \/Page\b/g)).toHaveLength(1);
   });
 });

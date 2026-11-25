@@ -340,6 +340,88 @@ export function payslipLines(d: any): PayslipLines | null {
   return { earnings, deductions, ...(reimbursements.length ? { reimbursements } : {}), ...(loans.length ? { loans } : {}), gross: r.earnings.gross, totalDeductions: r.deductions.total, netPay: r.netPay, carryForwardToNextMonth: r.carryForwardToNextMonth };
 }
 
+// ── how each statutory deduction was worked out (printed on the payslip) ──
+
+export type BasisCode = 'PF' | 'ESI' | 'PROFESSIONAL_TAX' | 'TDS';
+/** One line of "How deductions were calculated": `amount` withheld (0 when not applied) and the sentence explaining it. */
+export interface BasisLine { code: BasisCode; label: string; applied: boolean; amount: number; text: string }
+
+const inrText = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
+/** "₹15,000", "₹9,333.33" */
+const rs = (n: number) => `₹${inrText.format(Math.round(Number(n) * 100) / 100)}`;
+const pc = (n: number) => `${inrText.format(Number(n))}%`;
+
+/**
+ * The basis of each statutory deduction of a payslip or live row, from what its calculation recorded (calc.ts
+ * result.statutory): PF wages × rate, ESI wages × rate or why not, PT against its gross threshold, and TDS from the
+ * projected year (or "manual TDS"). A deduction the company has off is left out, as is TDS when none is set in manual
+ * mode. Payslips frozen before the basis was recorded explain what they can (PF wages and rate; PT and TDS as fixed
+ * amounts). Null when nothing statutory applies or the data has no statutory breakdown.
+ */
+export function statutoryBasis(d: any): BasisLine[] | null {
+  const r = d?.result;
+  const st = r?.statutory;
+  if (!st) return null;
+  const out: BasisLine[] = [];
+  const withheld = (k: string, amount: number) => (st[k]?.capped ? `; ${rs(amount)} withheld (capped at this month's earnings)` : '');
+  const off = (k: string) => !st[k] || st[k].reason === 'COMPANY_OFF';
+  const notApplied = (reason: string) => (reason === 'OPTED_OUT' ? 'opted out' : reason === 'NO_EARNINGS' ? 'no earnings this month' : 'off');
+
+  if (!off('pf')) {
+    const pf = st.pf;
+    const amount = Number(r.pf ?? 0);
+    if (pf.applied) {
+      const from = pf.source === 'BASIC' ? 'basic' : pf.source === 'BASIC_SHARE' ? `basic share ${pc(pf.basicShare)} of ${rs(r.baseEarned)} earned` : null;
+      const ceiling = pf.ceilingApplied ? `capped at ${rs(pf.ceiling)}` : null;
+      const why = [from, ceiling].filter(Boolean).join(', ');
+      out.push({ code: 'PF', label: 'Provident Fund', applied: true, amount, text: `PF wages ${rs(pf.wages)}${why ? ` (${why})` : ''} × ${pc(pf.rate)} = ${rs(pf.due)}${withheld('pf', amount)}` });
+    } else out.push({ code: 'PF', label: 'Provident Fund', applied: false, amount: 0, text: `PF not applied: ${notApplied(pf.reason)}` });
+  }
+
+  if (!off('esi')) {
+    const esi = st.esi;
+    const amount = Number(r.esi ?? 0);
+    if (esi.applied) out.push({ code: 'ESI', label: 'ESI', applied: true, amount, text: `ESI wages ${rs(esi.wages)} (gross) × ${pc(esi.rate)} = ${rs(esi.due)}${withheld('esi', amount)}` });
+    else if (esi.reason === 'ABOVE_THRESHOLD') out.push({ code: 'ESI', label: 'ESI', applied: false, amount: 0, text: `ESI not applicable: gross ${rs(r.gross)} above ${rs(esi.threshold)}` });
+    else out.push({ code: 'ESI', label: 'ESI', applied: false, amount: 0, text: `ESI not applied: ${notApplied(esi.reason)}` });
+  }
+
+  if (!off('professionalTax')) {
+    const pt = st.professionalTax;
+    const amount = Number(r.professionalTax ?? 0);
+    const threshold = Number(pt.threshold ?? 0);
+    const label = 'Professional Tax';
+    if (pt.applied) {
+      out.push({ code: 'PROFESSIONAL_TAX', label, applied: true, amount, text: `${threshold > 0 ? `Gross ${rs(r.gross)} above ${rs(threshold)}` : 'Fixed monthly amount'} → ${rs(pt.due)}${withheld('professionalTax', amount)}` });
+    } else if (pt.reason === 'BELOW_THRESHOLD') out.push({ code: 'PROFESSIONAL_TAX', label, applied: false, amount: 0, text: `PT not applied: gross ${rs(r.gross)} not above ${rs(threshold)}` });
+    else out.push({ code: 'PROFESSIONAL_TAX', label, applied: false, amount: 0, text: `PT not applied: ${notApplied(pt.reason)}` });
+  }
+
+  const tds = st.tds;
+  if (tds) {
+    const amount = Number(r.tds ?? 0);
+    const b = tds.basis;
+    const label = 'TDS (income tax)';
+    const projected = b ? `projected annual taxable income ${rs(b.projectedTaxable)} (after standard deduction ${rs(b.standardDeduction)})` : '';
+    if (tds.mode === 'AUTO' && b) {
+      if (tds.applied) {
+        out.push({ code: 'TDS', label, applied: true, amount, text: `New regime, FY ${b.fy}: ${projected} → annual tax ${rs(b.annual.total)}, deducted so far ${rs(b.tdsToDate)}, this month ${rs(tds.due)} (${b.monthsLeft} month${b.monthsLeft === 1 ? '' : 's'} left)${withheld('tds', amount)}` });
+      } else if (tds.reason === 'BELOW_THRESHOLD') {
+        out.push({ code: 'TDS', label, applied: false, amount: 0, text: `No TDS: ${projected} is not above ₹12,00,000` });
+      } else if (tds.reason === 'ALREADY_DEDUCTED') {
+        out.push({ code: 'TDS', label, applied: false, amount: 0, text: `No TDS this month: ${projected} → annual tax ${rs(b.annual.total)}, already deducted (${rs(b.tdsToDate)} so far)` });
+      }
+    } else if (tds.mode === 'AUTO' && tds.reason === 'NO_EARNINGS') {
+      out.push({ code: 'TDS', label, applied: false, amount: 0, text: 'No TDS: no earnings this month' });
+    } else if (tds.applied) {
+      out.push({ code: 'TDS', label, applied: true, amount, text: `Manual TDS ${rs(tds.due)} a month${tds.mode === 'EMPLOYEE_MANUAL' ? ', set for this employee' : ''}${withheld('tds', amount)}` });
+    } else if (tds.mode === 'EMPLOYEE_MANUAL') {
+      out.push({ code: 'TDS', label, applied: false, amount: 0, text: 'No TDS: manual TDS of ₹0 set for this employee' });
+    }
+  }
+  return out.length ? out : null;
+}
+
 export async function currentRun(orgId: string, month: string, db?: Queryable) {
   return one(
     `SELECT r.*, r.total_net::float AS total_net, u.full_name AS approved_by_name FROM payroll_runs r LEFT JOIN users u ON u.id = r.approved_by WHERE r.org_id = $1 AND r.month = $2 AND r.superseded_at IS NULL`,

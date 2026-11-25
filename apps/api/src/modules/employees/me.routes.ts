@@ -14,7 +14,7 @@ import { reportIssue } from '../attendance/attendance.service.js';
 import { workFlags } from '../reports/reports.routes.js';
 import { computeMonth } from '../payroll/payroll.routes.js';
 import { assertPayrollEnabled } from '../payroll/guard.js';
-import { payslipDetailsFor, payslipLines } from '../payroll/payroll.service.js';
+import { payslipDetailsFor, payslipLines, statutoryBasis } from '../payroll/payroll.service.js';
 import { sendPayslipPdf } from '../payroll/payroll-files.js';
 import { exportLimiter } from '../reports/report-files.js';
 import { config } from '../../config.js';
@@ -161,7 +161,7 @@ mount(meRouter, '/api/v1/me', 'me', [
         [user.id],
       );
       const locked = await one(`SELECT 1 FROM payroll_runs WHERE org_id = $1 AND month = $2 AND superseded_at IS NULL`, [user.orgId, month]);
-      return { month, estimate: current?.result && !locked ? { attendance: current.attendance, result: current.result, adjustments: current.adjustments, payType: current.pay!.payType, lines: payslipLines(current) } : null, payslips };
+      return { month, estimate: current?.result && !locked ? { attendance: current.attendance, result: current.result, adjustments: current.adjustments, payType: current.pay!.payType, lines: payslipLines(current), basis: statutoryBasis(current) } : null, payslips };
     },
   }),
   route({
@@ -193,7 +193,7 @@ mount(meRouter, '/api/v1/me', 'me', [
       if (!p) throw notFound('Payslip');
       const payslipDetails = await payslipDetailsFor(user.orgId, user.id);
       if (query.format === 'pdf') return sendPayslipPdf({ user, req, res }, { id: p.id, month: p.month, status: p.status, paidAt: p.paid_at, companyName: p.company_name, data: p.data, details: payslipDetails });
-      return { ...p, lines: payslipLines(p.data), payslipDetails };
+      return { ...p, lines: payslipLines(p.data), basis: statutoryBasis(p.data), payslipDetails };
     },
   }),
   route({
