@@ -197,6 +197,11 @@ export interface RegisterRow {
    * one; read it as `loans ?? 0`.
    */
   loans?: number;
+  /**
+   * PF wages the employee's PF was worked out on (calc.ts result.statutory.pf.wages). Present only when PF was taken;
+   * read it as `pfWages ?? 0`.
+   */
+  pfWages?: number;
   netPay: number;
   /** Shortfall this month could not recover; posted into next month when the month is approved. */
   carryForwardToNextMonth: number;
@@ -211,6 +216,8 @@ export interface RegisterTotals {
   reimbursement: number;
   /** Loan and advance instalments (included in deductions.total). */
   loans: number;
+  /** PF wages of the rows that had PF taken. */
+  pfWages: number;
   netPay: number;
   carryForwardToNextMonth: number;
 }
@@ -232,6 +239,8 @@ export function registerRow(d: any, status: RunStatus, payslipId: string | null 
   const carriedForward = r.carriedForwardIn ?? sumAdj('DEDUCTION', true);
   const reimbursement = r2(r.reimbursement ?? sumAdj('REIMBURSEMENT'));
   const loans = r2(r.loanRecovery ?? 0);
+  const pfSt = r.statutory?.pf;
+  const pfWages = (r.pf ?? 0) > 0 || pfSt?.applied ? r2(Number(pfSt?.wages ?? 0)) : 0;
   return {
     employeeId: d.employee.id,
     employeeCode: d.employee.employeeCode ?? null,
@@ -249,6 +258,7 @@ export function registerRow(d: any, status: RunStatus, payslipId: string | null 
     deductions: { advance: r2(advance), other: r2(other), carriedForward: r2(carriedForward), pf: r.pf ?? 0, esi: r.esi ?? 0, professionalTax: r.professionalTax ?? 0, tds: r.tds ?? 0, total: r.deductions },
     ...(reimbursement ? { reimbursement } : {}),
     ...(loans ? { loans } : {}),
+    ...(pfWages ? { pfWages } : {}),
     netPay: r.net,
     carryForwardToNextMonth: r.carryForward ?? 0,
     status,
@@ -268,6 +278,7 @@ export function registerTotals(rows: RegisterRow[]): RegisterTotals {
     deductions: add((r) => r.deductions),
     reimbursement: r2(rows.reduce((n, r) => n + (r.reimbursement ?? 0), 0)),
     loans: r2(rows.reduce((n, r) => n + (r.loans ?? 0), 0)),
+    pfWages: r2(rows.reduce((n, r) => n + (r.pfWages ?? 0), 0)),
     netPay: r2(rows.reduce((n, r) => n + r.netPay, 0)),
     carryForwardToNextMonth: r2(rows.reduce((n, r) => n + r.carryForwardToNextMonth, 0)),
   };

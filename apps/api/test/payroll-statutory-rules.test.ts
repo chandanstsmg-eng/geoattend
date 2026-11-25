@@ -141,6 +141,22 @@ describe('the rules on live months (FY 2025-26, PF + PT on, TDS automatic)', () 
     await put('/payroll/settings', { tdsMode: 'AUTO' }).expect(200);
   });
 
+  it('adds PF wages to the register, its files and the salary sheet when PF was taken', async () => {
+    const reg = (await get('/payroll/2025-04/register').expect(200)).body;
+    const row = reg.rows.find((r: any) => r.employeeId === high.id);
+    expect(row).toMatchObject({ pfWages: 15000, deductions: { pf: 1800, professionalTax: 200, tds: 12567 } });
+    expect(reg.rows.find((r: any) => r.employeeId === low.id).pfWages).toBe(12000); // 50% of 24,000
+    expect(reg.totals.pfWages).toBe(reg.rows.reduce((n: number, r: any) => n + (r.pfWages ?? 0), 0));
+    const { registerTable, salarySheet } = await import('../src/modules/payroll/payroll-files.js');
+    const keys = registerTable(reg).columns.map((c) => c.key);
+    expect(keys.slice(keys.indexOf('gross'), keys.indexOf('gross') + 3)).toEqual(['gross', 'pfWages', 'pf']);
+    const sheet = salarySheet('2025-04', reg);
+    expect(sheet.head.at(-1)).toBe('PF wages'); // after the statutory breakdown; Reimbursement / Loan EMI follow it when present
+    expect(sheet.head.slice(0, 16)).toEqual(['Month', 'Status', 'Employee ID', 'Employee', 'Pay type', 'Rate', 'Payable days', 'Loss-of-pay days', 'Hours worked', 'Overtime hours', 'Basic', 'Loss of pay', 'Overtime pay', 'Bonus + allowance', 'Advances + deductions', 'Net pay']);
+    const csv = (await get('/payroll/2025-04/salary.csv').expect(200)).text;
+    expect(csv.split(/\r?\n/)[0]).toMatch(/,PF wages$/);
+  });
+
   it('sends the basis of each deduction with payslips and live rows', async () => {
     const id = (await one(`SELECT p.id FROM payslips p JOIN payroll_runs r ON r.id = p.run_id WHERE r.month = '2025-04' AND r.superseded_at IS NULL AND p.employee_id = $1`, [high.id])).id;
     const slip = (await get(`/payroll/payslips/${id}`).expect(200)).body;
