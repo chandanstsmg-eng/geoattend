@@ -3,23 +3,33 @@
 /* TimeSync palette (brand/README.md). Contrast on white: navy-800 11.4:1, accent-600 4.7:1, accent-500 3.3:1 (large text and graphics only). */
 @theme {
   --color-navy-950: #04212f;
-  --color-navy-900: #062f45;
+  --color-navy-900: #062c40;
+  --color-navy-850: #063b53;
   --color-navy-800: #083e5a;
   --color-navy-700: #0b4f72;
   --color-navy-600: #14618a;
+  --color-navy-300: #8fb2c6;
   --color-navy-200: #bcd3e0;
   --color-navy-100: #dde9f0;
   --color-navy-50: #eef4f8;
   --color-accent-700: #994700;
   --color-accent-600: #ba5700;
   --color-accent-500: #e36c00;
-  --color-accent-400: #f59a3d;
+  --color-accent-400: #f47b20;
   --color-accent-100: #ffe6cc;
   --color-accent-50: #fff5eb;
   --color-canvas: #f4f7fa;
-  /* Platform UI font (nothing downloaded, so the strict CSP stays as it is).
-     Devanagari falls back to the platform's Hindi font (Nirmala UI on Windows, Noto on Android). */
-  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', 'Noto Sans Devanagari', 'Nirmala UI', 'Mangal', sans-serif;
+  --color-ink: #0b1f2b;
+  --color-slate: #64748b;
+  --color-silver: #e3e9ef;
+
+  /* Manrope for headings, Inter for text (self-hosted by next/font). Devanagari falls back to Noto Sans
+     Devanagari on /hi, then to the platform's Hindi font. */
+  --font-sans: var(--font-inter), 'Noto Sans Devanagari', system-ui, -apple-system, 'Segoe UI', Roboto, 'Nirmala UI', 'Mangal', sans-serif;
+  --font-display: var(--font-manrope), var(--font-noto-deva), system-ui, -apple-system, 'Segoe UI', 'Nirmala UI', sans-serif;
+
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out-soft: cubic-bezier(0.65, 0, 0.35, 1);
 }
 
 :root {
@@ -28,25 +38,37 @@
 
 html {
   scroll-behavior: smooth;
-  scroll-padding-top: 5rem; /* keeps anchored headings clear of the sticky header */
+  scroll-padding-top: 5.5rem; /* keeps anchored headings clear of the sticky header */
+  -webkit-text-size-adjust: 100%;
 }
 
 body {
   background: var(--color-canvas);
-  color: #1f2937;
+  color: #1e2a35;
+  font-feature-settings: 'cv11', 'ss01';
+  text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3,
+.font-display {
+  font-family: var(--font-display);
+  font-feature-settings: normal;
 }
 
 :where(a, button, summary, [tabindex]):focus-visible {
   outline: 3px solid var(--color-accent-500);
-  outline-offset: 2px;
+  outline-offset: 3px;
   border-radius: 6px;
 }
 
-/* Hindi glyphs sit taller; give headings a little more line height. */
+/* Hindi glyphs sit taller; give headings more line height and no negative tracking. */
 :lang(hi) h1,
 :lang(hi) h2,
 :lang(hi) h3 {
-  line-height: 1.35;
+  line-height: 1.32;
+  letter-spacing: 0;
 }
 
 details > summary {
@@ -56,14 +78,246 @@ details > summary::-webkit-details-marker {
   display: none;
 }
 
-/* Faint dot grid behind the hero and the dark band. */
-.bg-dots {
-  background-image: radial-gradient(rgb(8 62 90 / 0.09) 1px, transparent 1px);
-  background-size: 22px 22px;
+/* Custom classes live in the components layer so Tailwind utilities (absolute, transforms…) still win. */
+@layer components {
+/* ─── Liquid crystal ────────────────────────────────────────────────────────────────────────────
+   A physical material, used only over real content (the product preview, the map). Layers:
+   1. the backdrop, blurred and slightly saturated: light bends through the glass;
+   2. a body tint that is clearer at the bottom, as thick glass is;
+   3. ::before, a hairline rim lit from the top-left and the internal highlight along the top edge;
+   4. ::after, a soft specular band that drifts slowly across the surface.
+   Browsers without backdrop-filter get an opaque, still-legible panel. */
+.crystal {
+  position: relative;
+  isolation: isolate;
+  background:
+    linear-gradient(160deg, rgb(255 255 255 / 0.62) 0%, rgb(255 255 255 / 0.34) 46%, rgb(236 243 248 / 0.42) 100%);
+  -webkit-backdrop-filter: blur(14px) saturate(1.55) contrast(1.04);
+  backdrop-filter: blur(14px) saturate(1.55) contrast(1.04);
+  border-radius: 18px;
+  box-shadow:
+    0 1px 0 0 rgb(255 255 255 / 0.75) inset,
+    0 -1px 0 0 rgb(6 44 64 / 0.06) inset,
+    0 24px 48px -22px rgb(4 33 47 / 0.38),
+    0 2px 6px -2px rgb(4 33 47 / 0.12);
 }
-.bg-dots-light {
-  background-image: radial-gradient(rgb(255 255 255 / 0.07) 1px, transparent 1px);
-  background-size: 22px 22px;
+.crystal::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(140deg, rgb(255 255 255 / 0.95), rgb(255 255 255 / 0.25) 38%, rgb(160 190 210 / 0.35) 70%, rgb(255 255 255 / 0.7));
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  z-index: 1;
+}
+.crystal::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(115deg, transparent 30%, rgb(255 255 255 / 0.38) 46%, rgb(255 255 255 / 0.08) 54%, transparent 66%);
+  background-size: 260% 100%;
+  background-position: var(--sheen, 120%) 0;
+  mix-blend-mode: soft-light;
+  pointer-events: none;
+  z-index: 1;
+  animation: sheen 9s var(--ease-in-out-soft) infinite;
+}
+.crystal > * {
+  position: relative;
+  z-index: 2;
+}
+/* The darker variant, over navy surfaces. */
+.crystal-dark {
+  background: linear-gradient(160deg, rgb(20 60 84 / 0.55), rgb(6 44 64 / 0.42) 55%, rgb(4 33 47 / 0.55));
+  box-shadow:
+    0 1px 0 0 rgb(255 255 255 / 0.18) inset,
+    0 24px 48px -22px rgb(0 0 0 / 0.55);
+}
+.crystal-dark::before {
+  background: linear-gradient(140deg, rgb(255 255 255 / 0.5), rgb(255 255 255 / 0.08) 40%, rgb(143 178 198 / 0.18) 70%, rgb(255 255 255 / 0.3));
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .crystal {
+    background: rgb(255 255 255 / 0.96);
+  }
+  .crystal-dark {
+    background: rgb(8 52 75 / 0.97);
+  }
+}
+@keyframes sheen {
+  0%,
+  18% {
+    background-position: 130% 0;
+  }
+  60%,
+  100% {
+    background-position: -40% 0;
+  }
+}
+
+/* The navigation bar's material once the page scrolls: lighter glass, no sheen. */
+.nav-glass {
+  background: rgb(244 247 250 / 0.72);
+  -webkit-backdrop-filter: blur(18px) saturate(1.6);
+  backdrop-filter: blur(18px) saturate(1.6);
+  box-shadow:
+    0 1px 0 0 rgb(255 255 255 / 0.8) inset,
+    0 1px 0 0 rgb(6 44 64 / 0.08),
+    0 10px 30px -18px rgb(4 33 47 / 0.25);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .nav-glass {
+    background: rgb(244 247 250 / 0.98);
+  }
+}
+
+/* Cool light behind the hero: two soft pools, no hard shapes. */
+.hero-light {
+  background:
+    radial-gradient(60% 55% at 78% 30%, rgb(188 211 224 / 0.55), transparent 70%),
+    radial-gradient(40% 40% at 92% 85%, rgb(244 123 32 / 0.09), transparent 70%),
+    linear-gradient(180deg, #f7f9fb 0%, var(--color-canvas) 100%);
+}
+
+/* Fine grain on navy so large dark areas are not flat. */
+.grain {
+  position: relative;
+}
+.grain::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.06;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* ─── Motion ──────────────────────────────────────────────────────────────────────────────────── */
+/* Reveal on entering the viewport (components/motion.tsx adds .is-in). Without JavaScript nothing is hidden. */
+.js .reveal {
+  opacity: 0;
+  transform: translate3d(0, 22px, 0);
+  transition:
+    opacity 0.9s var(--ease-out-soft),
+    transform 0.9s var(--ease-out-soft);
+  transition-delay: calc(var(--i, 0) * 80ms);
+}
+.js .reveal.is-in {
+  opacity: 1;
+  transform: none;
+}
+/* Images uncover from the bottom edge. */
+.js .reveal-img {
+  clip-path: inset(12% 0 0 0 round 0);
+  transform: scale(1.06);
+  transition:
+    clip-path 1.2s var(--ease-out-soft),
+    transform 1.6s var(--ease-out-soft);
+}
+.js .reveal-img.is-in {
+  clip-path: inset(0 0 0 0 round 0);
+  transform: none;
+}
+
+/* Gentle parallax where the browser supports scroll-driven animations. */
+@supports (animation-timeline: view()) {
+  .parallax {
+    animation: parallax linear both;
+    animation-timeline: view();
+    animation-range: cover 0% cover 100%;
+  }
+  @keyframes parallax {
+    from {
+      transform: translate3d(0, -6%, 0) scale(1.12);
+    }
+    to {
+      transform: translate3d(0, 6%, 0) scale(1.12);
+    }
+  }
+}
+
+@keyframes ping-soft {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale(2);
+    opacity: 0;
+  }
+}
+.ping-soft {
+  animation: ping-soft 2.4s ease-out infinite;
+  transform-origin: center;
+  transform-box: fill-box;
+}
+
+@keyframes drift {
+  0%,
+  100% {
+    transform: translate(0, 0);
+  }
+  35% {
+    transform: translate(var(--dx, 3px), var(--dy, -2px));
+  }
+  70% {
+    transform: translate(calc(var(--dx, 3px) * -0.6), calc(var(--dy, -2px) * -0.8));
+  }
+}
+.drift {
+  animation: drift var(--t, 7s) var(--ease-in-out-soft) infinite;
+  transform-box: fill-box;
+}
+
+/* Chart bars rise once their chart is revealed (.reveal.is-in on an ancestor). */
+.bar {
+  transform-origin: bottom;
+  transition: transform 1s var(--ease-out-soft);
+  transition-delay: calc(var(--i, 0) * 55ms + 150ms);
+}
+.js .reveal:not(.is-in) .bar {
+  transform: scaleY(0.02);
+}
+
+/* Accordion: the answer opens smoothly where ::details-content can be animated. */
+@supports selector(::details-content) {
+  .faq-item::details-content {
+    block-size: 0;
+    overflow: clip;
+    transition:
+      block-size 0.45s var(--ease-out-soft),
+      content-visibility 0.45s allow-discrete;
+  }
+  .faq-item[open]::details-content {
+    block-size: auto;
+  }
+}
+:root {
+  interpolate-size: allow-keywords;
+}
+
+/* Buttons: a short lift and a shadow that follows. */
+.btn {
+  transition:
+    transform 0.25s var(--ease-out-soft),
+    box-shadow 0.25s var(--ease-out-soft),
+    background-color 0.2s ease,
+    color 0.2s ease;
+}
+.btn:hover {
+  transform: translateY(-1px);
+}
+.btn:active {
+  transform: translateY(0) scale(0.985);
+}
+
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -76,20 +330,13 @@ details > summary::-webkit-details-marker {
     animation: none !important;
     transition: none !important;
   }
-}
-
-@keyframes ping-soft {
-  0% {
-    transform: scale(0.6);
-    opacity: 0.7;
+  .js .reveal,
+  .js .reveal-img {
+    opacity: 1;
+    transform: none;
+    clip-path: none;
   }
-  100% {
-    transform: scale(1.8);
-    opacity: 0;
+  .js .reveal:not(.is-in) .bar {
+    transform: none;
   }
-}
-.ping-soft {
-  animation: ping-soft 2.4s ease-out infinite;
-  transform-origin: center;
-  transform-box: fill-box;
 }
