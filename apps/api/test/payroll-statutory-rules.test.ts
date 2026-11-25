@@ -4,11 +4,13 @@
  * approval fingerprint covering the new settings. Payroll is on here (vitest.config.ts).
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import crypto from 'node:crypto';
+import request from 'supertest';
 import type { Express } from 'express';
 import { one, q } from '../src/db/pool.js';
 import { createApp } from '../src/app.js';
 import { DEFAULT_ORG_ID } from '../src/lib/tenancy.js';
-import { adminAgent, createEmployee, createTestDatabase, seedBase } from './helpers.js';
+import { adminAgent, createEmployee, createTestDatabase, PASSWORD, seedBase } from './helpers.js';
 
 let app: Express;
 let db: Awaited<ReturnType<typeof createTestDatabase>>;
@@ -137,5 +139,27 @@ describe('the rules on live months (FY 2025-26, PF + PT on, TDS automatic)', () 
     const r = await rowOf('2025-06', high.id);
     expect(r.result).toMatchObject({ tds: 2500, statutory: { tds: { mode: 'MANUAL', basis: null } } });
     await put('/payroll/settings', { tdsMode: 'AUTO' }).expect(200);
+  });
+});
+
+describe('a new company', () => {
+  it('starts with PF on, PT ₹200 above ₹25,000 and TDS automatic', async () => {
+    const agent = request.agent(app);
+    const signup = await agent.post('/api/v1/auth/signup').send({ companyName: 'New Co', fullName: 'New Owner', email: `n-${crypto.randomUUID()}@new.test`, password: PASSWORD }).expect(201);
+    const s = (await agent.get('/api/v1/payroll/settings').expect(200)).body;
+    expect(s).toMatchObject({ pfEnabled: true, pfEmployeeRate: 12, pfApplyWageCeiling: true, pfWageCeiling: 15000, esiEnabled: false, ptEnabled: true, ptMonthlyAmount: 200, ptGrossThreshold: 25000, tdsMode: 'AUTO', tdsStandardDeduction: 75000 });
+    // The owner changing one setting keeps the rest (a row was written at creation).
+    const changed = (await agent.put('/api/v1/payroll/settings').set('X-CSRF-Token', signup.body.csrfToken).send({ ptMonthlyAmount: 208 }).expect(200)).body;
+    expect(changed).toMatchObject({ pfEnabled: true, ptEnabled: true, ptMonthlyAmount: 208, tdsMode: 'AUTO' });
+  });
+
+  it('the creation step (sign-up, platform console, demo) writes them once and never overwrites; older companies have no row', async () => {
+    const org = (await one(`INSERT INTO organizations (name) VALUES ('Older Co') RETURNING id`)).id as string;
+    expect(await one(`SELECT 1 AS x FROM payroll_settings WHERE org_id = $1`, [org])).toBeNull();
+    const { writeNewCompanyPayrollSettings } = await import('../src/modules/payroll/defaults.js');
+    await writeNewCompanyPayrollSettings(org);
+    await q(`UPDATE payroll_settings SET pt_monthly_amount = 175 WHERE org_id = $1`, [org]);
+    await writeNewCompanyPayrollSettings(org); // never overwrites what is saved
+    expect(await one(`SELECT pf_enabled, pt_enabled, pt_monthly_amount::float AS pt, tds_mode FROM payroll_settings WHERE org_id = $1`, [org])).toEqual({ pf_enabled: true, pt_enabled: true, pt: 175, tds_mode: 'AUTO' });
   });
 });

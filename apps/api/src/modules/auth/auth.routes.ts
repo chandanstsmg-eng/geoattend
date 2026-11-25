@@ -9,6 +9,7 @@ import { DUMMY_HASH, hashPassword, needsRehash, passwordPolicyError, verifyPassw
 import { audit } from '../../lib/audit.js';
 import { checkDeviceAtLogin } from '../devices/devices.routes.js';
 import { getSettings } from '../settings/settings.service.js';
+import { writeNewCompanyPayrollSettings } from '../payroll/defaults.js';
 import { companyUsage, getPlatformSettings, suspendedError } from '../../lib/company.js';
 import { consumeAccountToken, findAccountToken, issueAccountToken, resetText, sendAccountMail } from '../../lib/account-tokens.js';import {
   REFRESH_COOKIE,
@@ -277,6 +278,7 @@ mount(authRouter, '/api/v1/auth', 'auth', [
           db,
         );
         await q('INSERT INTO administrator_profiles (user_id, phone) VALUES ($1, $2)', [user.id, body.phone || null], db);
+        await writeNewCompanyPayrollSettings(org.id, db); // PF and PT on, TDS automatic (the client's rules)
         await audit({ actor: null, orgId: org.id, action: 'organization.signup', resourceType: 'organization', resourceId: org.id, after: { companyName: body.companyName, adminEmail: body.email }, req }, db);
         return user;
       });

@@ -18,6 +18,7 @@ import { idParams, isoDate, mount, route } from '../../lib/http.js';
 import { DUMMY_HASH, hashPassword, needsRehash, passwordPolicyError, verifyPassword } from '../../lib/password.js';
 import { audit } from '../../lib/audit.js';
 import { emailTaken } from '../../lib/tenancy.js';
+import { writeNewCompanyPayrollSettings } from '../payroll/defaults.js';
 import { tempPassword } from '../employees/employees.routes.js';
 import { issueAccountToken, resetText, sendAccountMail, sendInvitation, unusablePassword } from '../../lib/account-tokens.js';
 import { FEATURES, STANDING_COLUMNS, getPlatformSettings, invalidatePlatformSettings, normalizeFeatures, standingFromRow } from '../../lib/company.js';
@@ -511,6 +512,7 @@ mount(platformRouter, '/api/v1/platform', 'platform', [
           db,
         );
         const owner = await addOwner(org.id, body.owner, db);
+        await writeNewCompanyPayrollSettings(org.id, db); // PF and PT on, TDS automatic (the client's rules)
         const company = await loadCompany(org.id, db);
         await record(platform, req, { action: 'platform.company.create', orgId: org.id, targetType: 'organization', targetId: org.id, after: { ...company, owner: { email: body.owner.email, delivery: body.owner.delivery } } }, db);
         return { company, owner };

@@ -21,6 +21,7 @@ import { asSystem, closePool, initPool, one, q, tx } from '../src/db/pool.js';
 import { hashPassword } from '../src/lib/password.js';
 import { audit } from '../src/lib/audit.js';
 import { tempPassword } from '../src/modules/employees/employees.routes.js';
+import { writeNewCompanyPayrollSettings } from '../src/modules/payroll/defaults.js';
 
 const args = new Set(process.argv.slice(2));
 const refuse = (why: string) => {
@@ -80,6 +81,7 @@ const result = await asSystem(() =>
       [COMPANY, JSON.stringify({ legalName: `${COMPANY} (development only)`, city: 'Bengaluru', country: 'India', notes: 'Development demo. Not a real company; every person in it is fictional.' })],
       db,
     );
+    await writeNewCompanyPayrollSettings(org.id, db); // a new company: PF and PT on, TDS automatic
     const ids: Record<string, string> = {};
     for (const p of people) {
       const pw = tempPassword();

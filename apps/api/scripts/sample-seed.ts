@@ -291,7 +291,14 @@ await insert('employee_profiles', EMPS.map((e) => ({
   employment_type: agencyOf(e) ? 'CONTRACT' : 'IN_HOUSE', contractor_agency: agencyOf(e),
 })));
 await insert('workplace_assignments', EMPS.map((e) => ({ id: uuid(), employee_id: e.id, workplace_id: wpOf(e.wp).id, effective_from: iso(e.joined), created_by: ownerId })));
-await insert('employee_pay', EMPS.map((e) => ({ employee_id: e.id, pay_type: 'MONTHLY', amount: e.salary, ot_multiplier: e.wp === 'PE' ? 2 : 1.5, hours_per_day: 8, updated_by: ownerId })));
+// Technicians have a separate basic for PF (40% of salary, whole hundreds); everyone else's PF wages are the company's
+// basic share (50%) of earned pay. Fixed by role (no random draw), so the other figures of the sample stay as they were.
+const basicOf = (e: Emp) => (e.role === 'Technician' ? Math.round((e.salary * 0.4) / 100) * 100 : null);
+await insert('employee_pay', EMPS.map((e) => ({ employee_id: e.id, pay_type: 'MONTHLY', amount: e.salary, ot_multiplier: e.wp === 'PE' ? 2 : 1.5, hours_per_day: 8, basic_monthly: basicOf(e), updated_by: ownerId })));
+// The company's deductions as a new company gets them: PF on (12%, ₹15,000 ceiling), Professional Tax ₹200 above ₹25,000
+// gross, TDS worked out automatically (new regime; nobody here earns above ₹12 lakh a year, so payslips show why there is none).
+const { writeNewCompanyPayrollSettings } = await import('../src/modules/payroll/defaults.js');
+await writeNewCompanyPayrollSettings(ORG);
 // One approved phone each; the newest joiner has just switched phones (waiting for approval).
 const pendingDeviceId = uuid();
 await insert('device_registrations', [
