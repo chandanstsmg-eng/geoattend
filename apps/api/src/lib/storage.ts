@@ -19,7 +19,7 @@ import path from 'node:path';
 import { DeleteObjectCommand, GetObjectCommand, HeadBucketCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { config } from '../config.js';
-import { getPool } from '../db/pool.js';
+import { asSystem, q } from '../db/pool.js';
 import { HttpError } from './errors.js';
 import { logger } from './logger.js';
 
@@ -150,8 +150,8 @@ export async function writeLocalObject(key: string, body: Buffer) {
     if (!type) throw new HttpError(415, 'UNSUPPORTED_MEDIA_TYPE', 'Only JPEG or PNG photos are accepted');
     try {
       // ON CONFLICT DO NOTHING + rowCount: an object key can be written once only, as with the local driver's 'wx'.
-      const r = await getPool().query('INSERT INTO stored_objects (key, content_type, size_bytes, body) VALUES ($1, $2, $3, $4) ON CONFLICT (key) DO NOTHING', [key, type, body.length, body]);
-      if (!r.rowCount) throw Object.assign(new Error('object exists'), { code: 'EEXIST' });
+      const r = await asSystem(() => q('INSERT INTO stored_objects (key, content_type, size_bytes, body) VALUES ($1, $2, $3, $4) ON CONFLICT (key) DO NOTHING RETURNING key', [key, type, body.length, body]));
+      if (!r.length) throw Object.assign(new Error('object exists'), { code: 'EEXIST' });
     } catch (err: any) {
       if (err?.code === 'EEXIST') throw err;
       throw storageFailed(err, 'write');
@@ -168,7 +168,7 @@ export async function readLocalObject(key: string): Promise<Buffer> {
   if (inDatabase()) {
     let rows: Array<{ body: Buffer }>;
     try {
-      rows = (await getPool().query('SELECT body FROM stored_objects WHERE key = $1', [key])).rows;
+      rows = await asSystem(() => q<{ body: Buffer }>('SELECT body FROM stored_objects WHERE key = $1', [key]));
     } catch (err) {
       throw storageFailed(err, 'read');
     }
@@ -222,7 +222,7 @@ export async function deleteObject(key: string) {
   }
   if (inDatabase()) {
     try {
-      await getPool().query('DELETE FROM stored_objects WHERE key = $1', [key]);
+      await asSystem(() => q('DELETE FROM stored_objects WHERE key = $1', [key]));
     } catch (err) {
       throw storageFailed(err, 'delete');
     }
@@ -234,7 +234,7 @@ export async function deleteObject(key: string) {
 /** Throws unless photo storage can be reached: the bucket answers, the table can be read, or the folder can be written. */
 export async function checkStorage() {
   if (inDatabase()) {
-    await getPool().query('SELECT 1 FROM stored_objects LIMIT 1');
+    await asSystem(() => q('SELECT 1 FROM stored_objects LIMIT 1'));
     return;
   }
   if (config.storage.driver === 's3') {
