@@ -30,7 +30,8 @@ export function reportsHref(report?: ReportKey, params: { fy?: string; employeeI
 }
 
 /** File URLs, admin side. */
-export const ytdUrl = (fy: string, employeeId: string, f: ExportFormat) => exportUrl('/payroll/reports/ytd', { fy, employeeId }, f);
+/** `month` (YYYY-MM in the FY): year to date up to that month; empty, the whole FY. */
+export const ytdUrl = (fy: string, employeeId: string, f: ExportFormat, month = '') => exportUrl('/payroll/reports/ytd', { fy, employeeId, month }, f);
 export const pfUrl = (fy: string, employeeId: string, f: ExportFormat) => exportUrl('/payroll/reports/pf-statement', { fy, employeeId }, f);
 export const itUrl = (fy: string, employeeId: string, f: ExportFormat) => exportUrl('/payroll/reports/it-statement', { fy, employeeId }, f);
 export const reimbursementsUrl = (from: string, to: string, employeeId: string, f: ExportFormat) => exportUrl('/payroll/reports/reimbursements', { from, to, employeeId }, f);

@@ -27,8 +27,18 @@ const monthValue = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])(-\d{2})?$/, 'Expecte
 const format = z.enum(['json', 'pdf', 'xlsx', 'csv']).default('json');
 const statementQuery = z.object({ fy, employeeId: z.guid().optional(), format });
 const ownQuery = z.object({ fy, format });
+/** YTD only: `month` (YYYY-MM) ends the statement at that month of the financial year. */
+const ytdQuery = statementQuery.extend({ month: monthValue.optional() });
+const ownYtdQuery = ownQuery.extend({ month: monthValue.optional() });
 
 const currentFy = async (orgId: string) => fyOf(await orgToday(orgId));
+
+/** The FY a YTD statement is for, and the month it runs to (which must be one of that FY's months). */
+async function ytdPeriod(orgId: string, q0: { fy?: string; month?: string }) {
+  const year = q0.fy ?? (q0.month ? fyOf(q0.month) : await currentFy(orgId));
+  if (q0.month && fyOf(q0.month) !== year) throw badRequest('BAD_PERIOD', `${q0.month} is not in financial year ${year} (April to March).`);
+  return { fy: year, month: q0.month };
+}
 
 async function checkEmployee(orgId: string, employeeId: string | undefined) {
   if (employeeId) await assertInOrg('employee', employeeId, orgId);
@@ -72,18 +82,19 @@ mount(payrollReportsRouter, '/api/v1/payroll', 'payroll', [
   route({
     method: 'get',
     path: '/reports/ytd',
-    summary: 'Year-to-date pay statement (approved months): month by month gross, each earning and deduction, reimbursements, net, FY totals',
+    summary: 'Year-to-date pay statement (approved months): month by month gross, each earning and deduction, reimbursements, net, totals; `month` ends it at that month of the FY',
     access: 'admin',
     afterAuth: [exportLimiter],
     ownerOnly: true,
     allow: PAY_ADMINS,
-    query: statementQuery,
+    query: ytdQuery,
     handler: async ({ query, user, req, res }) => {
       assertPayrollEnabled();
       await checkEmployee(user.orgId, query.employeeId);
-      const st = await ytdStatement(user.orgId, query.fy ?? (await currentFy(user.orgId)), query.employeeId);
+      const p = await ytdPeriod(user.orgId, query);
+      const st = await ytdStatement(user.orgId, p.fy, query.employeeId, undefined, {}, p.month);
       if (query.format === 'json') return st;
-      await sendYtdFile({ user, req, res }, query.format, st, { fy: st.fy, employeeId: query.employeeId });
+      await sendYtdFile({ user, req, res }, query.format, st, { fy: st.fy, month: p.month, employeeId: query.employeeId });
     },
   }),
   route({
@@ -153,12 +164,13 @@ mount(meReportsRouter, '/api/v1/me', 'me', [
     summary: 'My year-to-date pay statement (processed months: those whose payslips are published)',
     access: 'employee',
     afterAuth: [exportLimiter],
-    query: ownQuery,
+    query: ownYtdQuery,
     handler: async ({ query, user, req, res }) => {
       assertOwnPayroll(user, 'Statement'); // payroll on and in the company's plan (as /me/payslips), their own id only
-      const st = await ytdStatement(user.orgId, query.fy ?? (await currentFy(user.orgId)), user.id, undefined, EMPLOYEE_SCOPE);
+      const p = await ytdPeriod(user.orgId, query);
+      const st = await ytdStatement(user.orgId, p.fy, user.id, undefined, EMPLOYEE_SCOPE, p.month);
       if (query.format === 'json') return st;
-      await sendYtdFile({ user, req, res }, query.format, st, { fy: st.fy, employeeId: user.id, own: true });
+      await sendYtdFile({ user, req, res }, query.format, st, { fy: st.fy, month: p.month, employeeId: user.id, own: true });
     },
   }),
   route({

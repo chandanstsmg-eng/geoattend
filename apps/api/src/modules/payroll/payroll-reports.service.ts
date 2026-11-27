@@ -275,8 +275,9 @@ function addTotals(t: YtdTotals, f: Pick<YtdTotals, 'earnings' | 'gross' | 'dedu
   t.lopDays = r2(t.lopDays + (f.lopDays ?? 0));
 }
 
-export async function ytdStatement(orgId: string, fy: string, employeeId?: string | null, db?: Queryable, scope: ReportScope = {}) {
-  const months = fyMonths(fy)!;
+/** `throughMonth` (YYYY-MM inside the FY): year to date up to and including that month; absent, the whole FY. */
+export async function ytdStatement(orgId: string, fy: string, employeeId?: string | null, db?: Queryable, scope: ReportScope = {}, throughMonth?: string) {
+  const months = fyMonths(fy)!.filter((m) => !throughMonth || m <= throughMonth);
   const [slips, official] = await Promise.all([officialPayslips(orgId, months, employeeId, db, scope), officialMonths(orgId, months, db, scope)]);
   const groups = groupByEmployee(slips);
   const ids = employeeId ? [employeeId] : groups.map((g) => g.employeeId);
@@ -307,7 +308,7 @@ export async function ytdStatement(orgId: string, fy: string, employeeId?: strin
   });
   const col = (codes: Set<string>, order: string[]) => ordered(codes, order).map((code) => ({ code, label: labels[code] ?? code }));
   return {
-    fy, from: months[0]!, to: months[11]!, months, officialMonths: official,
+    fy, from: months[0]!, to: months[months.length - 1]!, throughMonth: throughMonth ?? null, months, officialMonths: official,
     columns: { earnings: col(earnCodes, EARNING_ORDER), deductions: col(dedCodes, DEDUCTION_ORDER) },
     employees,
     totals: all,

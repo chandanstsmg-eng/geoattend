@@ -14,7 +14,7 @@ import { get } from '@/lib/api';
 import { todayISO } from '@/lib/format';
 import { useMe } from '@/lib/me';
 import { monthLabel, prevMonth } from '@/lib/payroll';
-import { defaultReimbursementPeriod, fyLabel, fyOf, fyOptions, isFy } from '@/lib/financial-year';
+import { defaultReimbursementPeriod, fyLabel, fyMonths, fyOf, fyOptions, isFy, shortMonth } from '@/lib/financial-year';
 import { bulkPayslipsUrl, isReportKey, itUrl, pfUrl, reimbursementsUrl, reportFileName, REPORTS, ytdUrl, type ReportKey } from '@/lib/payroll-reports';
 import { Badge, Callout, Card, cx, EmptyState, Field, Input, PageHeader, Select, Spinner } from '@/components/ui';
 import { useEmployees } from '@/components/filters';
@@ -66,7 +66,7 @@ function Reports() {
       {/* A new deep link while on the page starts the cards again from its filters. */}
       <div key={params.toString()} className="grid gap-5 lg:grid-cols-2">
         <PayslipsCard initialMonth={linkedMonth} initialEmployee={linked === 'payslips' ? linkedEmployee : ''} highlight={linked === 'payslips'} />
-        <FyReportCard report="ytd" fys={fys} initialFy={linkedFy} initialEmployee={linked === 'ytd' ? linkedEmployee : ''} highlight={linked === 'ytd'} url={ytdUrl} />
+        <FyReportCard report="ytd" fys={fys} initialFy={linkedFy} initialEmployee={linked === 'ytd' ? linkedEmployee : ''} highlight={linked === 'ytd'} url={ytdUrl} thisMonth={thisMonth} initialMonth={linked === 'ytd' && params.get('month') && fyMonths(linkedFy).includes(params.get('month')!) ? params.get('month')! : ''} />
         <ReimbursementsCard initialEmployee={linked === 'reimbursements' ? linkedEmployee : ''} highlight={linked === 'reimbursements'} thisMonth={thisMonth} />
         <FyReportCard report="pf" fys={fys} initialFy={linkedFy} initialEmployee={linked === 'pf' ? linkedEmployee : ''} highlight={linked === 'pf'} url={pfUrl} />
         <FyReportCard report="it" fys={fys} initialFy={linkedFy} initialEmployee={linked === 'it' ? linkedEmployee : ''} highlight={linked === 'it'} url={itUrl} />
@@ -125,19 +125,50 @@ function FyPicker({ fys, value, onChange }: { fys: string[]; value: string; onCh
   );
 }
 
-function FyReportCard({ report, fys, initialFy, initialEmployee, highlight, url }: { report: 'ytd' | 'pf' | 'it'; fys: string[]; initialFy: string; initialEmployee: string; highlight: boolean; url: (fy: string, employeeId: string, f: ExportFormat) => string }) {
+/**
+ * YTD only: "Whole year" or a month of the chosen FY, which ends the statement there (April to that month).
+ * In the current FY only the months up to this one are offered: later months have no payroll yet.
+ */
+function MonthInFyPicker({ fy, thisMonth, value, onChange }: { fy: string; thisMonth: string; value: string; onChange: (v: string) => void }) {
+  const months = fyMonths(fy).filter((m) => m <= thisMonth);
+  return (
+    <Field label="Month" hint={value ? `${shortMonth(fyMonths(fy)[0]!)} – ${shortMonth(value)}` : 'Whole financial year'}>
+      <Select value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">Whole year</option>
+        {months.map((m) => (
+          <option key={m} value={m}>{`Up to ${shortMonth(m)}`}</option>
+        ))}
+      </Select>
+    </Field>
+  );
+}
+
+function FyReportCard({ report, fys, initialFy, initialEmployee, highlight, url, thisMonth, initialMonth = '' }: { report: 'ytd' | 'pf' | 'it'; fys: string[]; initialFy: string; initialEmployee: string; highlight: boolean; url: (fy: string, employeeId: string, f: ExportFormat, month?: string) => string; thisMonth?: string; initialMonth?: string }) {
   const [fy, setFy] = useState(initialFy);
+  const [month, setMonth] = useState(initialMonth);
   const [employeeId, setEmployeeId] = useState(initialEmployee);
   const code = useEmployeeCode(employeeId);
   const who = useEmployeeName(employeeId);
-  const files: ReportFile[] = REPORTS[report].formats.map((f) => ({ kind: f, url: url(fy, employeeId, f), name: `${reportFileName(report, fy, code)}.${EXT[f]}` }));
+  const byMonth = report === 'ytd' && !!thisMonth;
+  // A month belongs to one FY: choosing another year goes back to the whole year.
+  const chooseFy = (v: string) => {
+    setFy(v);
+    setMonth('');
+  };
+  const period = month ? `${fy}_to_${month}` : fy;
+  const files: ReportFile[] = REPORTS[report].formats.map((f) => ({ kind: f, url: url(fy, employeeId, f, month), name: `${reportFileName(report, period, code)}.${EXT[f]}` }));
   return (
     <ReportCard report={report} highlight={highlight}>
       <div className="grid gap-3 sm:grid-cols-2">
-        <FyPicker fys={fys} value={fy} onChange={setFy} />
-        <EmployeePicker value={employeeId} onChange={setEmployeeId} />
+        <FyPicker fys={fys} value={fy} onChange={chooseFy} />
+        {byMonth ? <MonthInFyPicker fy={fy} thisMonth={thisMonth!} value={month} onChange={setMonth} /> : <EmployeePicker value={employeeId} onChange={setEmployeeId} />}
+        {byMonth && (
+          <div className="sm:col-span-2">
+            <EmployeePicker value={employeeId} onChange={setEmployeeId} />
+          </div>
+        )}
       </div>
-      <ReportFileButtons what={`${REPORTS[report].title}, ${who}, ${fyLabel(fy, true)}`} files={files} primary="pdf" />
+      <ReportFileButtons what={`${REPORTS[report].title}, ${who}, ${fyLabel(fy, true)}${month ? `, up to ${shortMonth(month)}` : ''}`} files={files} primary="pdf" />
     </ReportCard>
   );
 }

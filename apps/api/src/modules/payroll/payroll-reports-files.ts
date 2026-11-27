@@ -125,18 +125,22 @@ const ytdCells = (st: YtdStatement, t: { earnings: Record<string, number>; gross
 export function sendYtdFile(ctx: Ctx, format: StatementFormat, st: YtdStatement, query: Record<string, unknown>) {
   const mf = fileMonth(format);
   const one = query.employeeId ? st.employees[0]?.employee : undefined;
+  // Up to a chosen month: the period is said in the header, the total row and the file name.
+  const upTo = st.throughMonth;
+  const totalLabel = upTo ? `Total to ${monthLabel(upTo)}` : 'FY total';
+  const periodLines = upTo ? [`Year to date: ${monthLabel(st.from)} – ${monthLabel(upTo)}`] : [];
   const blocks: Block[] = st.employees.map((e) => ({
     title: who(e.employee),
     lines: [[e.employee.designation, e.employee.department].filter(Boolean).join(' · '), `PAN: ${e.employee.pan ?? '—'}   UAN: ${e.employee.uan ?? '—'}`].filter(Boolean),
     employee: { code: e.employee.employeeCode ?? '', name: e.employee.fullName },
     rows: e.months.map((m) => ({ month: mf(m.month), paidDays: m.paidDays ?? '', lopDays: m.lopDays, ...ytdCells(st, m) })),
-    total: { month: 'FY total', paidDays: '', lopDays: e.totals.lopDays, ...ytdCells(st, e.totals) },
+    total: { month: totalLabel, paidDays: '', lopDays: e.totals.lopDays, ...ytdCells(st, e.totals) },
   }));
   return sendStatement(ctx, {
-    base: 'payroll_ytd', format, query, filename: `ytd_pay_${st.fy}${slug(one)}`, title: 'Year-to-date pay statement',
-    lines: [...scopeLines(st.fy, st.officialMonths, query.own === true), ...(one ? [`Employee: ${who(one)}${[one.designation, one.department].filter(Boolean).map((v) => ` · ${v}`).join('')}`, `PAN: ${one.pan ?? '—'}   UAN: ${one.uan ?? '—'}`] : [`Employees: ${st.employees.length}`]), 'Reimbursements are paid with salary and are not part of gross earnings.'],
+    base: 'payroll_ytd', format, query, filename: `ytd_pay_${st.fy}${upTo ? `_to_${upTo}` : ''}${slug(one)}`, title: 'Year-to-date pay statement',
+    lines: [...scopeLines(st.fy, st.officialMonths, query.own === true), ...periodLines, ...(one ? [`Employee: ${who(one)}${[one.designation, one.department].filter(Boolean).map((v) => ` · ${v}`).join('')}`, `PAN: ${one.pan ?? '—'}   UAN: ${one.uan ?? '—'}`] : [`Employees: ${st.employees.length}`]), 'Reimbursements are paid with salary and are not part of gross earnings.'],
     columns: ytdColumns(st), employeeColumns: [text('code', 'Employee ID'), text('name', 'Employee')], blocks, flatEmployee: !one,
-    grand: { month: 'FY total', paidDays: '', lopDays: st.totals.lopDays, ...ytdCells(st, st.totals) },
+    grand: { month: totalLabel, paidDays: '', lopDays: st.totals.lopDays, ...ytdCells(st, st.totals) },
     summary: {
       columns: [text('code', 'Employee ID'), text('name', 'Employee'), num('months', 'Months'), num('lopDays', 'LOP days'), money('gross', 'Gross earnings'), money('totalDeductions', 'Total deductions'), money('reimbursements', 'Reimbursements (not taxed)'), money('netPay', 'Net pay')],
       rows: st.employees.map((e) => ({ code: e.employee.employeeCode ?? '', name: e.employee.fullName, months: e.months.length, lopDays: e.totals.lopDays, gross: e.totals.gross, totalDeductions: e.totals.totalDeductions, reimbursements: e.totals.reimbursements, netPay: e.totals.netPay })),

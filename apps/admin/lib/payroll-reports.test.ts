@@ -34,6 +34,7 @@ test('amounts in words use lakh and crore', () => {
 
 test('report URLs follow the contract; empty employee means all employees', () => {
   assert.equal(ytdUrl('2026-27', '', 'pdf'), '/api/v1/payroll/reports/ytd?fy=2026-27&format=pdf');
+  assert.equal(ytdUrl('2026-27', 'e1', 'xlsx', '2026-11'), '/api/v1/payroll/reports/ytd?fy=2026-27&employeeId=e1&month=2026-11&format=xlsx');
   assert.equal(pfUrl('2026-27', 'e1', 'xlsx'), '/api/v1/payroll/reports/pf-statement?fy=2026-27&employeeId=e1&format=xlsx');
   assert.equal(itUrl('2025-26', '', 'csv'), '/api/v1/payroll/reports/it-statement?fy=2025-26&format=csv');
   assert.equal(reimbursementsUrl('2026-04', '2026-11', '', 'pdf'), '/api/v1/payroll/reports/reimbursements?from=2026-04&to=2026-11&format=pdf');

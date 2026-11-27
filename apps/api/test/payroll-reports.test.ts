@@ -232,6 +232,29 @@ describe('figures match the approved payslips', () => {
     expect(one1.employees[0].employee.id).toBe(ben.id);
   });
 
+  it('YTD up to a chosen month: April to that month only, totals to that month, and the month must be in the FY', async () => {
+    const whole = await json(owner, `/payroll/reports/ytd?fy=${FY}`);
+    const toApr = await json(owner, `/payroll/reports/ytd?fy=${FY}&month=${APR}`);
+    expect(toApr.months).toEqual([APR]);
+    expect(toApr).toMatchObject({ from: APR, to: APR, throughMonth: APR, officialMonths: [APR] });
+    for (const e of toApr.employees) {
+      expect(e.months.map((m: any) => m.month)).toEqual([APR]);
+      const full = whole.employees.find((x: any) => x.employee.id === e.employee.id);
+      expect(e.totals.netPay).toBe(full.months.find((m: any) => m.month === APR).netPay);
+    }
+    // Up to the last month: the same figures as the whole year.
+    const toMar = await json(owner, `/payroll/reports/ytd?fy=${FY}&month=2027-03`);
+    expect(toMar.totals.netPay).toBe(whole.totals.netPay);
+    // Without fy the month's own FY is used; a month of another FY is refused.
+    expect((await json(owner, `/payroll/reports/ytd?month=${MAY}`)).fy).toBe(FY);
+    const bad = await get(owner, `/payroll/reports/ytd?fy=${FY}&month=2026-03`).expect(400);
+    expect(JSON.parse(bad.body.toString()).error.code).toBe('BAD_PERIOD');
+    // The file names the period.
+    const csv = (await get(owner, `/payroll/reports/ytd?fy=${FY}&month=${APR}&format=csv`).expect(200)).body.toString();
+    expect(csv).toContain('Total to Apr 2026');
+    expect(csv).not.toContain(MAY);
+  });
+
   it('PF statement: employee share and wages from the payslip, employer EPF / EPS worked out for the statement', async () => {
     const st = await json(owner, `/payroll/reports/pf-statement?fy=${FY}&employeeId=${asha.id}`);
     expect(st.basis).toEqual({ employerRate: 12, epsRate: 8.33, epsWageCeiling: 15000 });
