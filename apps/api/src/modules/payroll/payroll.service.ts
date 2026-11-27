@@ -359,7 +359,12 @@ export interface BasisLine { code: BasisCode; label: string; applied: boolean; a
 
 const inrText = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
 /** "₹15,000", "₹9,333.33" */
-const rs = (n: number) => `₹${inrText.format(Math.round(Number(n) * 100) / 100)}`;
+const inrPaise = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// Whole rupees print without decimals; anything with paise prints both digits (₹1,47,412.90, never ₹1,47,412.9).
+const rs = (n: number) => {
+  const v = Math.round(Number(n) * 100) / 100;
+  return `₹${Number.isInteger(v) ? inrText.format(v) : inrPaise.format(v)}`;
+};
 const pc = (n: number) => `${inrText.format(Number(n))}%`;
 
 /**

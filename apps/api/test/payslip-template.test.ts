@@ -127,6 +127,13 @@ describe('how deductions were calculated (statutoryBasis) and the employee block
     expect(statutoryBasis(slip(33000, '2026-11', { basicMonthly: 12000 }))![0]!.text).toBe('PF wages ₹12,000 (basic) × 12% = ₹1,440');
   });
 
+  it('amounts with paise always print two decimals', () => {
+    // A year-to-date figure with 90 paise: printed ₹…,…​.90, not ₹…​.9.
+    const b = statutoryBasis(slip(33000, '2026-11', {}, { taxableGross: 100_000.9, tds: 0, months: 7 }))!;
+    expect(b.at(-1)!.text).toMatch(/₹[\d,]+\.90 \(after standard deduction/);
+    expect(b.at(-1)!.text).not.toMatch(/\.9 /);
+  });
+
   it('₹1,50,000 a month: TDS from the projected year; ESI above its threshold; manual TDS', () => {
     const b = statutoryBasis(slip(150000, '2026-11', {}, { taxableGross: 1_050_000, tds: 87_969, months: 7 }, { ...NEW_COMPANY_SETTINGS, esiEnabled: true }))!;
     expect(b.map((x) => x.code)).toEqual(['PF', 'ESI', 'PROFESSIONAL_TAX', 'TDS']);
