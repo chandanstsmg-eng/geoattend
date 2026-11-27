@@ -127,8 +127,7 @@ details > summary::-webkit-details-marker {
   mix-blend-mode: soft-light;
   pointer-events: none;
   z-index: 1;
-  /* One pass of light when the surface appears; afterwards it follows the pointer only (--sheen). */
-  animation: sheen 2.8s var(--ease-in-out-soft) 0.5s 1 both;
+  animation: sheen 9s var(--ease-in-out-soft) infinite;
 }
 .crystal > * {
   position: relative;
@@ -317,95 +316,6 @@ details > summary::-webkit-details-marker {
 }
 .btn:active {
   transform: translateY(0) scale(0.985);
-}
-
-/* ─── Product shots ─────────────────────────────────────────────────────────────────────────────
-   Real dashboard screens sit in a thin pane of glass: a frosted rim, a lit top edge, and two shadows, one
-   close and sharp, one long and soft, so the screen rests on the page instead of floating over it. */
-.shot {
-  position: relative;
-  isolation: isolate;
-  padding: 6px;
-  border-radius: 20px;
-  background: linear-gradient(160deg, rgb(255 255 255 / 0.9), rgb(222 233 241 / 0.62) 48%, rgb(255 255 255 / 0.8));
-  -webkit-backdrop-filter: blur(12px) saturate(1.4);
-  backdrop-filter: blur(12px) saturate(1.4);
-  box-shadow:
-    0 0 0 1px rgb(6 44 64 / 0.07),
-    0 1px 0 0 rgb(255 255 255 / 0.95) inset,
-    0 2px 4px -2px rgb(4 33 47 / 0.12),
-    0 22px 40px -26px rgb(4 33 47 / 0.32),
-    0 60px 110px -50px rgb(4 33 47 / 0.42);
-}
-.shot::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 1px;
-  background: linear-gradient(135deg, rgb(255 255 255 / 1), rgb(255 255 255 / 0.2) 30%, rgb(150 184 205 / 0.45) 62%, rgb(255 255 255 / 0.85));
-  -webkit-mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  pointer-events: none;
-}
-.shot img {
-  display: block;
-  width: 100%;
-  height: auto;
-  border-radius: 14px;
-  box-shadow: 0 0 0 1px rgb(6 44 64 / 0.08);
-}
-/* On navy the rim becomes smoked glass. */
-.shot-dark {
-  background: linear-gradient(160deg, rgb(255 255 255 / 0.16), rgb(255 255 255 / 0.05) 50%, rgb(255 255 255 / 0.12));
-  box-shadow:
-    0 0 0 1px rgb(255 255 255 / 0.1),
-    0 1px 0 0 rgb(255 255 255 / 0.25) inset,
-    0 40px 80px -40px rgb(0 0 0 / 0.7);
-}
-.shot-dark::before {
-  background: linear-gradient(135deg, rgb(255 255 255 / 0.55), rgb(255 255 255 / 0.05) 35%, rgb(143 178 198 / 0.2) 65%, rgb(255 255 255 / 0.35));
-}
-
-/* The hero screen fades into the page at its lower edge instead of ending on a hard line. */
-.fade-bottom {
-  -webkit-mask-image: linear-gradient(to bottom, #000 72%, transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 72%, transparent 100%);
-}
-
-/* Product tour: the screen for the chosen pillar cross-fades and settles. */
-.tour-pane {
-  transition:
-    opacity 0.55s var(--ease-out-soft),
-    transform 0.7s var(--ease-out-soft);
-}
-.tour-pane[data-active='false'] {
-  opacity: 0;
-  transform: translate3d(0, 10px, 0) scale(0.99);
-  pointer-events: none;
-}
-.tour-tab[aria-selected='true'] .tour-rule {
-  transform: scaleX(1);
-}
-.tour-rule {
-  transform: scaleX(0);
-  transform-origin: left;
-  transition: transform 0.6s var(--ease-out-soft);
-}
-
-/* Edition matrix: the Enterprise column is a raised slab of glass. */
-.slab {
-  background: linear-gradient(180deg, rgb(255 255 255 / 0.98), rgb(247 250 252 / 0.96));
-  box-shadow:
-    0 0 0 1px rgb(6 44 64 / 0.06),
-    0 1px 0 0 rgb(255 255 255) inset,
-    0 30px 60px -34px rgb(4 33 47 / 0.35);
 }
 
 }
