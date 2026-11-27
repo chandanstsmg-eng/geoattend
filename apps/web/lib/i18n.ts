@@ -12,6 +12,8 @@ const en = {
       'Staff check in on their own Android phone only when GPS confirms they are at the workplace. Live map, rosters, approvals, overtime, reports in PDF, Excel and CSV, and payroll with PF, ESI, PT, TDS and payslips. Made in India by Dhisha AI.',
   },
   nav: {
+    features: 'Features',
+    editions: 'Editions',
     how: 'How it works',
     attendance: 'Attendance',
     payroll: 'Payroll',
@@ -36,6 +38,34 @@ const en = {
     primary: 'Create your free account',
     secondary: 'Discover TimeSync',
     points: ['No biometric machine to buy', 'Check-in works without signal', 'Tracking only during shifts'],
+    newTag: 'New',
+    news: 'Payroll approval, loans with EMI and automatic TDS',
+  },
+  // The short landing page: three pillars, then the editions.
+  features: {
+    kicker: 'What you get',
+    title: 'One app, from check-in to payslip.',
+    groups: [
+      { t: 'Attendance', d: 'Verified where it happens', items: ['GPS geofenced check-in with a selfie', 'Offline check-in when there is no signal', 'Fake GPS flagged for review', 'Leave, shifts, holidays and late rules'] },
+      { t: 'Workforce', d: 'Every site, live', items: ['Live map of everyone on shift', 'Alert when someone is away too long', 'Rosters, approvals and an audit log', 'Reports in PDF, Excel and CSV'] },
+      { t: 'Payroll', d: 'Pay from verified attendance', items: ['PF, ESI, Professional Tax and TDS', 'Payslips that show how each deduction was worked out', 'Owner approval before any salary list', 'Salary advances and loans with EMI'] },
+    ],
+  },
+  // Mirrors the editions in apps/api migration 032 (limits and modules). No prices: there are none to quote.
+  editions: {
+    kicker: 'Editions',
+    title: 'Pick the edition that fits your team.',
+    lead: 'Every edition has GPS attendance, leave, the live map, SOS, reports and the staff app. Move up any time.',
+    popular: 'Complete',
+    plus: 'Everything above, plus',
+    trial: 'Start 30 days free',
+    upgrade: 'Start free, upgrade later',
+    talk: 'Talk to us',
+    items: [
+      { name: 'Starter', fit: 'For a small team', limit: 'Up to 25 employees · 2 supervisors', items: ['GPS geofenced attendance', 'Leave, shifts and holidays', 'Live map and SOS alerts', 'Reports in PDF, Excel and CSV'] },
+      { name: 'Professional', fit: 'For growing teams', limit: 'Up to 200 employees · 10 supervisors', items: ['Overtime with approvals', 'Tasks for staff', 'Announcements in the staff app'] },
+      { name: 'Enterprise', fit: 'For payroll and many sites', limit: 'No limit on employees or supervisors', items: ['Payroll with PF, ESI, PT and TDS', 'Payslips and owner approval', 'Advances and loans with EMI', 'Accountant role for pay'] },
+    ],
   },
   // Text inside the illustrated product views. Names and figures there are examples.
   mock: {
@@ -226,7 +256,7 @@ const en = {
     ],
   },
   faq: {
-    kicker: '09 — Questions',
+    kicker: 'Questions',
     title: 'Questions owners ask',
     items: [
       { q: 'Do I need to buy a biometric machine?', a: 'No. TimeSync runs on the phones your staff already have. You manage everything from the web dashboard on a laptop or phone.' },
@@ -234,15 +264,11 @@ const en = {
       { q: 'Can staff mark attendance from home?', a: 'No. Check-in opens only when the phone’s location is confirmed inside the workplace radius you set.' },
       { q: 'What if there is no internet at the site?', a: 'If your company allows offline check-in, the app saves it with its location evidence and sends it when the connection returns. A supervisor then approves it.' },
       { q: 'Does it track staff outside working hours?', a: 'No. Tracking runs only during a shift and stops when the shift ends.' },
-      { q: 'Does payroll handle PF, ESI, PT and TDS?', a: 'Yes: PF at 12% of PF wages (the ₹15,000 ceiling is optional), ESI at 0.75% when gross pay is up to ₹21,000, Professional Tax as a fixed monthly amount, and TDS as a monthly amount per employee. Each is off until you turn it on. TimeSync does not file statutory returns.' },
-      { q: 'Can staff take a salary advance or a loan?', a: 'Yes. Staff request it in the app. It goes from their supervisor to the manager to the accountant; any of them can reject it, and the accountant’s approval is final. A loan is repaid in equal monthly instalments (EMI), with interest only if the accountant sets a rate; an advance carries no interest. Instalments are deducted on the payslip, and if a month’s pay falls short, the rest moves to a later month.' },
-      { q: 'Can my accountant run payroll without full access?', a: 'Yes. Give them the accountant role. They handle pay, payslips, payroll reports, and advances and loans, and see attendance without changing it. They send each month to you for approval; only an owner approves it.' },
-      { q: 'Can I keep contract staff separate from my own employees?', a: 'Yes. Mark each employee in-house or contract, record the contractor or agency, and filter or group reports by either.' },
-      { q: 'What if a staff member doesn’t have a smartphone?', a: 'An administrator can add their attendance from the dashboard. The entry and its reason are saved in the audit log.' },
+      { q: 'Does payroll handle PF, ESI, PT and TDS?', a: 'Yes, in the Enterprise edition: PF at 12% of PF wages (capped at ₹15,000 if you choose), ESI at 0.75% when gross pay is up to ₹21,000, Professional Tax when monthly gross is above ₹25,000, and TDS worked out automatically under the new tax regime for income above ₹12 lakh a year. Each payslip shows how every deduction was calculated. TimeSync does not file statutory returns.' },
     ],
   },
   cta: {
-    kicker: '10 — Get started',
+    kicker: 'Get started',
     title: 'Set up your first workplace today',
     lead: 'Create your company account, draw your workplace on the map and add your staff. They can check in from their own phones the same day.',
     primary: 'Create your free account',
@@ -268,6 +294,8 @@ const hi: Copy = {
       'स्टाफ़ अपने Android फ़ोन से तभी चेक-इन करता है जब GPS पक्का करे कि वह कार्यस्थल पर है। लाइव मैप, रोस्टर, मंज़ूरियाँ, ओवरटाइम, PDF, Excel और CSV रिपोर्ट, और PF, ESI, PT, TDS व पेस्लिप के साथ पेरोल। Dhisha AI द्वारा भारत में बना।',
   },
   nav: {
+    features: 'सुविधाएँ',
+    editions: 'एडिशन',
     how: 'कैसे काम करता है',
     attendance: 'हाज़िरी',
     payroll: 'पेरोल',
@@ -292,6 +320,32 @@ const hi: Copy = {
     primary: 'मुफ़्त अकाउंट बनाएँ',
     secondary: 'TimeSync को जानें',
     points: ['बायोमेट्रिक मशीन की ज़रूरत नहीं', 'बिना सिग्नल भी चेक-इन', 'ट्रैकिंग सिर्फ़ शिफ़्ट के दौरान'],
+    newTag: 'नया',
+    news: 'पेरोल मंज़ूरी, EMI के साथ लोन और अपने-आप TDS',
+  },
+  features: {
+    kicker: 'आपको क्या मिलता है',
+    title: 'चेक-इन से पेस्लिप तक, एक ही ऐप।',
+    groups: [
+      { t: 'हाज़िरी', d: 'जहाँ काम होता है, वहीं पक्की', items: ['सेल्फ़ी के साथ GPS दायरे में चेक-इन', 'सिग्नल न हो तो ऑफ़लाइन चेक-इन', 'नकली GPS जाँच के लिए चिह्नित', 'छुट्टी, शिफ़्ट, अवकाश और देरी के नियम'] },
+      { t: 'टीम', d: 'हर साइट, लाइव', items: ['शिफ़्ट पर हर व्यक्ति का लाइव मैप', 'कोई ज़्यादा देर बाहर रहे तो अलर्ट', 'रोस्टर, मंज़ूरियाँ और ऑडिट लॉग', 'PDF, Excel और CSV में रिपोर्ट'] },
+      { t: 'पेरोल', d: 'पक्की हाज़िरी से वेतन', items: ['PF, ESI, प्रोफ़ेशनल टैक्स और TDS', 'पेस्लिप में हर कटौती का हिसाब', 'सैलरी सूची से पहले मालिक की मंज़ूरी', 'EMI के साथ सैलरी एडवांस और लोन'] },
+    ],
+  },
+  editions: {
+    kicker: 'एडिशन',
+    title: 'अपनी टीम के हिसाब से एडिशन चुनें।',
+    lead: 'हर एडिशन में GPS हाज़िरी, छुट्टी, लाइव मैप, SOS, रिपोर्ट और स्टाफ़ ऐप है। कभी भी अगले एडिशन पर जाएँ।',
+    popular: 'पूरा',
+    plus: 'ऊपर का सब कुछ, और',
+    trial: '30 दिन मुफ़्त शुरू करें',
+    upgrade: 'मुफ़्त शुरू करें, बाद में अपग्रेड करें',
+    talk: 'हमसे बात करें',
+    items: [
+      { name: 'Starter', fit: 'छोटी टीम के लिए', limit: '25 कर्मचारी · 2 सुपरवाइज़र तक', items: ['GPS दायरे वाली हाज़िरी', 'छुट्टी, शिफ़्ट और अवकाश', 'लाइव मैप और SOS अलर्ट', 'PDF, Excel और CSV में रिपोर्ट'] },
+      { name: 'Professional', fit: 'बढ़ती टीमों के लिए', limit: '200 कर्मचारी · 10 सुपरवाइज़र तक', items: ['मंज़ूरी के साथ ओवरटाइम', 'स्टाफ़ के लिए टास्क', 'स्टाफ़ ऐप में घोषणाएँ'] },
+      { name: 'Enterprise', fit: 'पेरोल और कई साइटों के लिए', limit: 'कर्मचारियों या सुपरवाइज़र की कोई सीमा नहीं', items: ['PF, ESI, PT और TDS के साथ पेरोल', 'पेस्लिप और मालिक की मंज़ूरी', 'EMI के साथ एडवांस और लोन', 'वेतन के लिए अकाउंटेंट भूमिका'] },
+    ],
   },
   mock: {
     example: 'उदाहरण डेटा के साथ चित्र',
@@ -480,7 +534,7 @@ const hi: Copy = {
     ],
   },
   faq: {
-    kicker: '09 — सवाल',
+    kicker: 'सवाल',
     title: 'मालिकों के आम सवाल',
     items: [
       { q: 'क्या बायोमेट्रिक मशीन खरीदनी होगी?', a: 'नहीं। TimeSync आपके स्टाफ़ के अपने फ़ोन पर चलता है। आप सब कुछ लैपटॉप या फ़ोन पर वेब डैशबोर्ड से संभालते हैं।' },
@@ -488,15 +542,11 @@ const hi: Copy = {
       { q: 'क्या स्टाफ़ घर से हाज़िरी लगा सकता है?', a: 'नहीं। चेक-इन तभी खुलता है जब फ़ोन की लोकेशन आपके तय किए दायरे के अंदर पक्की हो।' },
       { q: 'साइट पर इंटरनेट न हो तो?', a: 'अगर आपकी कंपनी ऑफ़लाइन चेक-इन की अनुमति देती है, तो ऐप उसे लोकेशन के सबूत के साथ सेव करता है और कनेक्शन लौटने पर भेज देता है। फिर सुपरवाइज़र उसे मंज़ूर करता है।' },
       { q: 'क्या काम के समय के बाहर भी ट्रैकिंग होती है?', a: 'नहीं। ट्रैकिंग सिर्फ़ शिफ़्ट के दौरान चलती है और शिफ़्ट खत्म होते ही रुक जाती है।' },
-      { q: 'क्या पेरोल में PF, ESI, PT और TDS हैं?', a: 'हाँ: PF, PF वेतन का 12% (₹15,000 की सीमा वैकल्पिक), कुल वेतन ₹21,000 तक होने पर 0.75% ESI, प्रोफ़ेशनल टैक्स एक तय मासिक राशि, और TDS हर कर्मचारी के लिए मासिक राशि। हर एक तब तक बंद रहता है जब तक आप उसे चालू न करें। TimeSync वैधानिक रिटर्न दाखिल नहीं करता।' },
-      { q: 'क्या स्टाफ़ सैलरी एडवांस या लोन ले सकता है?', a: 'हाँ। स्टाफ़ ऐप से अनुरोध करता है। अनुरोध सुपरवाइज़र से मैनेजर और फिर अकाउंटेंट तक जाता है; इनमें से कोई भी उसे अस्वीकार कर सकता है, और अकाउंटेंट की मंज़ूरी अंतिम होती है। लोन बराबर मासिक किस्तों (EMI) में चुकता होता है, ब्याज सिर्फ़ तब जब अकाउंटेंट दर तय करे; एडवांस पर कोई ब्याज नहीं। किस्तें पेस्लिप में कटती हैं, और किसी महीने वेतन कम पड़े तो बाकी हिस्सा आगे के महीने में चला जाता है।' },
-      { q: 'क्या मेरा अकाउंटेंट पूरी पहुँच के बिना पेरोल चला सकता है?', a: 'हाँ। उन्हें अकाउंटेंट की भूमिका दें। वे वेतन, पेस्लिप, पेरोल रिपोर्ट और एडवांस व लोन संभालते हैं, और हाज़िरी सिर्फ़ देख सकते हैं, बदल नहीं सकते। हर महीना वे आपकी मंज़ूरी के लिए भेजते हैं; मंज़ूरी सिर्फ़ मालिक देता है।' },
-      { q: 'क्या कॉन्ट्रैक्ट स्टाफ़ को अपने कर्मचारियों से अलग रख सकते हैं?', a: 'हाँ। हर कर्मचारी को इन-हाउस या कॉन्ट्रैक्ट चिह्नित करें, ठेकेदार या एजेंसी लिखें, और रिपोर्ट को इनके हिसाब से फ़िल्टर या समूह करें।' },
-      { q: 'अगर किसी के पास स्मार्टफ़ोन नहीं है?', a: 'एडमिन डैशबोर्ड से उनकी हाज़िरी जोड़ सकता है। एंट्री और उसका कारण ऑडिट लॉग में सेव होता है।' },
+      { q: 'क्या पेरोल में PF, ESI, PT और TDS हैं?', a: 'हाँ, Enterprise एडिशन में: PF, PF वेतन का 12% (चाहें तो ₹15,000 की सीमा), कुल वेतन ₹21,000 तक होने पर 0.75% ESI, मासिक कुल वेतन ₹25,000 से ज़्यादा होने पर प्रोफ़ेशनल टैक्स, और साल में ₹12 लाख से ज़्यादा आय पर नई टैक्स व्यवस्था के तहत अपने-आप TDS। हर पेस्लिप बताती है कि हर कटौती कैसे निकली। TimeSync वैधानिक रिटर्न दाखिल नहीं करता।' },
     ],
   },
   cta: {
-    kicker: '10 — शुरू करें',
+    kicker: 'शुरू करें',
     title: 'आज ही अपना पहला कार्यस्थल सेट करें',
     lead: 'कंपनी अकाउंट बनाएँ, मैप पर कार्यस्थल बनाएँ और स्टाफ़ जोड़ें। वे उसी दिन अपने फ़ोन से चेक-इन कर सकते हैं।',
     primary: 'मुफ़्त अकाउंट बनाएँ',
