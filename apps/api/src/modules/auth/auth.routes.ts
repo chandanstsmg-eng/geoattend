@@ -313,11 +313,23 @@ mount(authRouter, '/api/v1/auth', 'auth', [
     pre: [passwordLimiter],
     body: z.object({ currentPassword: z.string().min(1).max(200), newPassword: z.string().max(200) }),
     handler: async ({ body, user, req, res }) => {
-      const u = await one('SELECT password_hash FROM users WHERE id = $1', [user.id]);
-      if (!(await verifyPassword(body.currentPassword, u.password_hash))) throw badRequest('WRONG_PASSWORD', 'Current password is incorrect.');
+      const u = await one('SELECT password_hash, locked_until FROM users WHERE id = $1', [user.id]);
+      // A signed-in session guessing the current password is held to the sign-in lock: while locked the password is
+      // not compared at all, so the answer is the same right or wrong.
+      if (u.locked_until && new Date(u.locked_until) > new Date()) throw new HttpError(423, 'ACCOUNT_LOCKED', 'Too many failed attempts. Try again later.');
+      if (!(await verifyPassword(body.currentPassword, u.password_hash).catch(() => false))) {
+        const r = await one(
+          `UPDATE users SET failed_login_count = CASE WHEN locked_until IS NOT NULL THEN 1 ELSE failed_login_count + 1 END,
+             locked_until = CASE WHEN locked_until IS NULL AND failed_login_count + 1 >= $2 THEN now() + make_interval(mins => $3) END
+           WHERE id = $1 AND (locked_until IS NULL OR locked_until <= now()) RETURNING locked_until`,
+          [user.id, LOCK_AFTER, LOCK_MINUTES],
+        );
+        await audit({ actor: user, action: r?.locked_until ? 'auth.locked' : 'auth.change_password_failed', resourceType: 'user', resourceId: user.id, req });
+        throw badRequest('WRONG_PASSWORD', 'Current password is incorrect.');
+      }
       const policy = passwordPolicyError(body.newPassword);
       if (policy) throw badRequest('WEAK_PASSWORD', policy);
-      await q('UPDATE users SET password_hash = $2, must_change_password = false, updated_at = now() WHERE id = $1', [user.id, await hashPassword(body.newPassword)]);
+      await q('UPDATE users SET password_hash = $2, must_change_password = false, failed_login_count = 0, locked_until = NULL, updated_at = now() WHERE id = $1', [user.id, await hashPassword(body.newPassword)]);
       await revokeAllForUser(user.id);
       await audit({ actor: user, action: 'auth.change_password', resourceType: 'user', resourceId: user.id, req });
       // The dashboard signs in with cookies: give this browser a fresh sign-in, so it is not logged out minutes later.

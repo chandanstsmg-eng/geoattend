@@ -130,6 +130,9 @@ mount(teamRouter, '/api/v1/team', 'team', [
       const access: AdminAccess = body.access ?? before.access;
       const sites = needsSites(access) ? (body.siteIds ?? before.site_ids) : [];
       if (needsSites(access) && !sites.length) throw sitesRequired(access);
+      // Demoting another owner would open their account to the dashboard's reset-password and invitation (refused for
+      // owners): a takeover in two steps. An owner steps down themselves; another owner's role is changed by TimeSync.
+      if (before.access === 'OWNER' && access !== 'OWNER' && params.id !== user.id) throw badRequest('OWNER_ACCOUNT', 'Another owner’s role is changed by TimeSync, not from the dashboard. An owner can step down themselves.');
       if (before.access === 'OWNER' && access !== 'OWNER') await assertAnotherOwner(user.orgId, params.id);
       await checkSites(user.orgId, sites);
       await tx(async (db) => {

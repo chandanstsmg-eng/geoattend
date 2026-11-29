@@ -5,8 +5,8 @@ Audit of 29 Nov 2026 covering Phases 3 and 4 of the production-readiness review.
 Cross-company isolation belongs to the tenant agent. This report covers misuse of objects and roles within one
 company. The full route × role table is in [PERMISSION_MATRIX.md](PERMISSION_MATRIX.md).
 
-**Summary.** No CRITICAL or HIGH finding. Five MEDIUM findings: three are fixed with tests, two are open (one
-recommendation, one handoff). The LOW and INFO findings are listed below. The route guard (`lib/http.ts`), sessions
+**Summary.** No CRITICAL or HIGH finding. Five MEDIUM findings: four are fixed with tests (AUTHZ-02 in the fix round on `au-fix`), one is
+open (AUTH-07, recommendation). The LOW and INFO findings are listed below. The route guard (`lib/http.ts`), sessions
 (`lib/auth.ts`) and platform sign-in were already strong. The new matrix test confirms that the code matches
 ROLES.md on every route.
 
@@ -18,6 +18,9 @@ ROLES.md on every route.
 | 45b3bb9 | Fix AUTH-05: the lockout is no longer a password oracle. Adds testable production rate limits, the refresh limits (AUTH-11), and fix AUTH-12: "sign out everywhere else" keeps the current sign-in |
 | 6d640d8 | Fix HTTP-02: every /api answer is `private, no-store`. Production refuses long token lifetimes (AUTH-16). The platform console's refresh gets the same limits |
 | (this file) | docs/audit/API_SECURITY_REPORT.md and PERMISSION_MATRIX.md |
+| e37add8 | (fix round, branch `au-fix`) Fix AUTHZ-02: an owner can no longer demote a co-owner |
+| 3ea4440 | (au-fix) Fix AUTH-18: the platform console's lockout is no longer a password oracle |
+| 27a3602 | (au-fix) Fix AUTH-10: wrong current passwords on a password change count towards the lock |
 
 New tests: `apps/api/test/audit-permission-matrix.test.ts` (15) and `apps/api/test/audit-auth-hardening.test.ts` (24).
 On the previous code 11 of the 24 hardening tests failed, and the matrix test failed on `GET /workplaces/:id`
@@ -55,7 +58,7 @@ gap is AUTH-17, rated INFO.
 | AUTHZ-01 | `GET /api/v1/workplaces/:id` is open to supervisors and returned `employees`: every person assigned to the site, with name and employee code, including workers outside the supervisor's team. This broke "supervisor strictly team-only" | A supervisor saw names and codes of the whole site | `modules/workplaces/workplaces.routes.ts` (tenant agent's file: a 1-line ownership filter plus import, listed under "Changes in other modules") | `AND ${teamFilter('u.id')}` on that list. It does nothing for owners and managers | `audit-permission-matrix.test.ts` PM-13 (failed before, passes after) | FIXED |
 | HTTP-02 | Authenticated /api answers carried no `Cache-Control` (integrator item 1) | A browser or a misconfigured shared cache or proxy could keep personal data, pay data or tokens | `app.ts` | `Cache-Control: private, no-store` plus `Vary: Authorization, Cookie` on every `/api` response. Downloads and photos keep their own `no-store`, the SSE stream keeps `no-cache`, and CORS keeps `Vary: Origin` | AUTH hardening HTTP-02 (signed-in, sign-in, 401, 404 and CSV download) | FIXED |
 | AUTH-07 | Lockout as denial of service. Anyone who knows an address can lock that account for 15 minutes with 8 wrong passwords, from any network, and repeat. This is by design and shared with the platform console | A targeted worker or admin cannot sign in during an attack. Existing sign-ins are unaffected | `modules/auth/auth.routes.ts` | Recommendation only, no change: keep existing sessions working (already true), alert the owner on `auth.locked`, and consider a CAPTCHA or e-mail unlock link after the first lock | none | OPEN (decision) |
-| AUTHZ-02 | An owner can take over a co-owner's account. `POST /team/:id/reset-password` refuses another owner (`OWNER_ACCOUNT`), but an owner can first `PATCH /team/:id {access:'SUPERVISOR', siteIds:[…]}` on the other owner. That passes, because only "another active owner" is required and the caller is one. The reset is then allowed and returns a temporary password | Impersonation of a co-owner and a misleading audit trail. The power gained is the same, since both are owners | `modules/team/team.routes.ts` | Handoff: refuse changing another OWNER's role from the dashboard (same rule as reset and invitation), or refuse reset/invite for anyone who was an owner in the last N days. More than 5 lines, so not changed here | Code reading (lines 128–170). Not covered by a test yet | HANDOFF |
+| AUTHZ-02 | An owner can take over a co-owner's account. `POST /team/:id/reset-password` refuses another owner (`OWNER_ACCOUNT`), but an owner can first `PATCH /team/:id {access:'SUPERVISOR', siteIds:[…]}` on the other owner. That passes, because only "another active owner" is required and the caller is one. The reset is then allowed and returns a temporary password | Impersonation of a co-owner and a misleading audit trail. The power gained is the same, since both are owners | `modules/team/team.routes.ts` | Fixed in e37add8: `PATCH /team/:id` refuses changing another owner's role away from OWNER (400 `OWNER_ACCOUNT`, the same rule as reset and invitation). An owner can still step down themselves (last-owner rule kept), deactivate a co-owner and change a co-owner's away date. Deactivation was left allowed: it gives no takeover (reset and invitation stay refused for an owner) and is the only dashboard way to remove a departed co-owner | `audit-api-fixes.test.ts` AUTHZ-02: failed before (the demotion answered 200), passes after | FIXED |
 
 ### LOW
 
@@ -67,8 +70,8 @@ gap is AUTH-17, rated INFO.
 | AUTH-02/03 | Sign-in limits were fixed at load time to 1000 under test, so the production numbers were never tested | `lib/rate-limits.ts` | `ceiling(n)` is read per request, and `realLimitsInTests.on` lets a test use the real values | AUTH-02/03: 20 per account+address, 200 per address, 5 reset e-mails per address per hour across networks, 10 link tries per address | FIXED (testability) |
 | AUTH-08 | The reset e-mail limit (5 per hour) is per target address, so anyone can use up a victim's reset e-mails for an hour | `auth.routes.ts` | Accept as is (it protects inboxes), or key it per address and target pair and add a global per-target daily cap | AUTH-02/03 shows the limit | OPEN |
 | AUTH-09 | Company `change-password` accepts the current password as the new one. The platform console refuses this | `auth.routes.ts` | Tried, then reverted: `platform.test.ts:284` deliberately changes a password to itself to show a read-only company can still change passwords. Changing that test is the integrator's call | AUTH-09 covers wrong current password, weak password and other sign-ins ended | OPEN |
-| AUTH-10 | Wrong *current* passwords on `change-password` do not count towards the lock. They are limited only per address, 10 per 15 minutes | `auth.routes.ts` | Count them on `failed_login_count` like sign-in failures | none | OPEN |
-| AUTH-18 | Platform console sign-in has the same 423 oracle as AUTH-05 (lock after 5). Second-factor codes are counted, so with 2FA on (required by default) the impact is small | `modules/platform/platform.routes.ts` | Handoff: same change as AUTH-05 | none | HANDOFF |
+| AUTH-10 | Wrong *current* passwords on `change-password` do not count towards the lock. They are limited only per address, 10 per 15 minutes | `auth.routes.ts` | Fixed in 27a3602: a wrong current password counts on `failed_login_count` like a failed sign-in (8 lock for 15 minutes; audited `auth.change_password_failed` / `auth.locked`). While locked the change answers 423 without comparing the password (no oracle); a successful change clears the count. The same-password rule (AUTH-09) is untouched | `audit-api-fixes.test.ts` AUTH-10 (2 tests): failed before, pass after | FIXED |
+| AUTH-18 | Platform console sign-in has the same 423 oracle as AUTH-05 (lock after 5). Second-factor codes are counted, so with 2FA on (required by default) the impact is small | `modules/platform/platform.routes.ts` | Fixed in 3ea4440, same change as AUTH-05: guesses during the lock are counted (never stretching it); past 10 (`LOCKED_GUESSES`) the right password gets the generic 401, compared against the dummy hash; recorded once as `platform.auth.locked_guessing` | `audit-api-fixes.test.ts` AUTH-18: failed before (423 for the right password), passes after; `platform.test.ts` / `platform-console.test.ts` lock tests unchanged and passing | FIXED |
 | AUTH-19 | Sign-up reveals that an e-mail is registered (409 `EMAIL_TAKEN`), limited to 10 per address per hour. Sign-up is usually off (`platform_settings.signup.enabled`) | `auth.routes.ts` | Accept, or answer 202 and send a "you already have an account" e-mail | none | OPEN (accept) |
 | RES-01 | `POST /employees/import` hashes up to 500 temporary passwords (scrypt, 32 MB each) in one owner request | `modules/employees` | Accept (owner only, 512 kb body). Or hash in a job | none | OPEN (accept) |
 
@@ -103,10 +106,10 @@ gap is AUTH-17, rated INFO.
 | AUTH-15 | CSRF | Double-submit header on cookie writes; JSON-only body so cross-site forms do nothing; Bearer clients unaffected | As expected | PASS | AUTH-15 | `lib/auth.ts`, `app.ts` | — |
 | AUTH-16 | Token lifetimes | Access 15 minutes, refresh 30 days, rotated, bounded in production | No bound | FAIL → PASS | AUTH-16 | `config.ts` | bounds |
 | AUTH-21 | Refresh rotation and reuse detection | Rotate on every use; reuse after the 60 s grace revokes the family and is audited | As expected | PASS | `security.test.ts` refresh tokens | `lib/auth.ts` | — |
-| AUTH-22 | Platform admin: 2FA and session separation | Separate table, key, audience, cookies and paths; TOTP plus recovery codes; codes count towards the lock; 12 h maximum and 2 h idle | As expected; oracle (AUTH-18) | PASS (LOW handoff) | `platform.test.ts`, `platform-console.test.ts`, PM-04 | `lib/platform-auth.ts`, `lib/platform-two-factor.ts` | — |
+| AUTH-22 | Platform admin: 2FA and session separation | Separate table, key, audience, cookies and paths; TOTP plus recovery codes; codes count towards the lock; 12 h maximum and 2 h idle | As expected; oracle (AUTH-18, fixed in 3ea4440) | PASS | `platform.test.ts`, `platform-console.test.ts`, PM-04 | `lib/platform-auth.ts`, `lib/platform-two-factor.ts` | — |
 | AUTHZ-00 | Route × role matrix | As in ROLES.md | As expected on all 269 | PASS | PM-01..09 | `lib/http.ts` | — |
 | AUTHZ-01 | Supervisor team rule on every page | Team only | Workplace details leaked the site's roster | FAIL → PASS | PM-12..14 | `workplaces.routes.ts` | teamFilter |
-| AUTHZ-02 | Owner over co-owner | Takeover refused | Possible through demotion | OPEN | code reading | `team.routes.ts` | handoff |
+| AUTHZ-02 | Owner over co-owner | Takeover refused | Possible through demotion | FAIL → PASS | `audit-api-fixes.test.ts` AUTHZ-02 | `team.routes.ts` | e37add8 |
 | AUTHZ-03 | Worker BOLA (payslip, loan, leave, task, message, session × 19 routes) | 403/404, nothing changes | As expected | PASS | PM-10, PM-11 | modules/* | — |
 | AUTHZ-04 | Function-level: accountant cannot approve, reject or reopen payroll; supervisors and managers no pay; workers no admin route | As expected | As expected | PASS | PM-05..09; `roles.test.ts` | `lib/http.ts` | — |
 | API-01 | SQL injection | No user input in SQL text | All values are bound parameters. The only interpolations are fixed fragments, zod-validated integers (`LIMIT`/`OFFSET` in loans) and enums (overtime `which`). No dynamic `ORDER BY` or column names from input | PASS | grep; `penetration.test.ts` SQL injection | — | — |
@@ -131,10 +134,10 @@ gap is AUTH-17, rated INFO.
 
 ## Handoffs
 
-1. **team.routes.ts (AUTHZ-02, MEDIUM):** refuse changing another OWNER's role from the dashboard (for example
+1. **Done in e37add8.** team.routes.ts (AUTHZ-02, MEDIUM): refuse changing another OWNER's role from the dashboard (for example
    `if (before.access === 'OWNER' && params.id !== user.id && access !== 'OWNER') throw badRequest('OWNER_ACCOUNT', …)`),
    or refuse `/reset-password` and `/invitation` for anyone who was an owner recently. Add a test.
-2. **platform.routes.ts (AUTH-18, LOW):** apply the AUTH-05 guess budget to platform sign-in (`LOCK_AFTER` 5).
+2. **Done in 3ea4440.** platform.routes.ts (AUTH-18, LOW): apply the AUTH-05 guess budget to platform sign-in (`LOCK_AFTER` 5).
 3. **AUTH-09:** if the same-password rule is wanted, change `platform.test.ts:284` to use a new password and add
    `SAME_PASSWORD` to company `change-password`.
 4. **AUTH-17 (optional):** require the `sid` claim in `resolveUser`. Before that, `test/dates.test.ts` and
