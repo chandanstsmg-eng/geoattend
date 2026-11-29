@@ -114,6 +114,27 @@ describe('plans and subscriptions (platform)', () => {
     expect(again.body.error.code).toBe('HAS_CURRENT_SUBSCRIPTION');
   });
 
+  it('every platform billing change is written to the PLATFORM audit log (who, what, which company, reason)', async () => {
+    const since = (await one(`SELECT now() AS t`)).t;
+    const p = await plan({ code: `AUD_${uid().toUpperCase()}`, name: 'Audited', billingType: 'ANNUAL', termMonths: 12, pricePaise: 1_200_000, instalments: 1 });
+    await send(P, 'patch', `/api/v1/platform/billing/plans/${p.id}`, { name: 'Audited (renamed)' }).expect(200);
+    const c = await company();
+    await send(P, 'post', `/api/v1/platform/billing/companies/${c.orgId}/subscriptions`, { planId: p.id, startsOn: today }).expect(201);
+    await send(P, 'post', `/api/v1/platform/billing/companies/${c.orgId}/subscription/extend`, { days: 10, reason: 'Goodwill for the outage' }).expect(200);
+    await send(P, 'post', `/api/v1/platform/billing/companies/${c.orgId}/subscription/suspend`, { reason: 'Audit test suspend' }).expect(200);
+    await send(P, 'post', `/api/v1/platform/billing/companies/${c.orgId}/subscription/reactivate`, { reason: 'Audit test reactivate' }).expect(200);
+    const s = (await P.agent.get('/api/v1/platform/billing/settings').expect(200)).body;
+    await send(P, 'put', '/api/v1/platform/billing/settings/reminders', s.reminders).expect(200);
+
+    const rows = await q(`SELECT action, org_id, target_id, reason, admin_id FROM platform_audit_logs WHERE created_at >= $1 AND action LIKE 'platform.billing.%' ORDER BY created_at`, [since]);
+    const actions = rows.map((r) => r.action);
+    for (const a of ['plan.create', 'plan.update', 'subscription.assign', 'subscription.extend', 'subscription.suspend', 'subscription.reactivate', 'settings.reminders']) expect(actions, a).toContain(`platform.billing.${a}`);
+    expect(rows.every((r) => r.admin_id)).toBe(true);
+    const ext = rows.find((r) => r.action === 'platform.billing.subscription.extend')!;
+    expect(ext).toMatchObject({ org_id: c.orgId, reason: 'Goodwill for the outage' });
+    expect(rows.find((r) => r.action === 'platform.billing.plan.update')!.target_id).toBe(p.id);
+  });
+
   it('a trial: no charge, standing TRIAL on the company, edition and limits from the plan', async () => {
     const p = await plan({ code: `TRIAL_${uid().toUpperCase()}`, name: 'Trial', billingType: 'TRIAL', termMonths: 0, trialDays: 14, pricePaise: 0, employeeLimit: 10 });
     const c = await company();
