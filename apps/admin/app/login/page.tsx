@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Clock, MapPinned, ShieldCheck } from 'lucide-react';
 import { post } from '@/lib/api';
+import { safeNext } from '@/lib/safe-next';
 import { Button, Field, InlineError, Input } from '@/components/ui';
 import { Lockup } from '@/components/brand';
 
@@ -24,8 +25,7 @@ function LoginForm() {
     setError(null);
     try {
       await post('/auth/login', { email, password, client: 'web' });
-      const next = params.get('next');
-      router.replace(next && next.startsWith('/') && !next.startsWith('//') ? next : '/');
+      router.replace(safeNext(params.get('next'), '/'));
     } catch (err) {
       setError(err);
     } finally {
