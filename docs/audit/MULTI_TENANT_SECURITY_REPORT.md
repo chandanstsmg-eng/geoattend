@@ -9,13 +9,13 @@ Every result here comes from tests run on throw-away databases (`test/global-set
 That covers 269 routes, swept automatically from the router and attacked by each of six roles of a second company, and 65 tables.
 
 Inside a company, two role-scope bugs were found and fixed, both caused by the same SQL helper mistake (T-01 and T-02). A latent settings-cache issue was also fixed (T-05).
-One defence-in-depth gap in the pooled connections (T-04) can only be reached through SQL injection, and no route to that is known. It is left as a decision because its fix costs a database round trip per query.
+One defence-in-depth gap in the pooled connections (T-04, reachable only through SQL injection) was fixed in the fix round (branch `au-fix`, 476ea28) without an extra database round trip.
 
 | Severity | Count | Fixed | Open |
 |---|---|---|---|
 | CRITICAL | 0 | – | – |
 | HIGH | 0 | – | – |
-| MEDIUM | 2 | 1 (T-01) | 1 (T-04, decision needed) |
+| MEDIUM | 2 | 2 (T-01, T-04) | 0 |
 | LOW | 3 | 2 (T-02, T-05) | 1 (T-06, migration handoff) |
 | INFO | 7 | 1 (T-03 guard) | 6 (by design, or handed off) |
 
@@ -30,16 +30,23 @@ One defence-in-depth gap in the pooled connections (T-04) can only be reached th
 - Fix: qualify the column (`n.employee_id`).
 - Evidence: `audit-tenant-roles.test.ts › R6` failed (`post /api/v1/notifications/:id/read → 200`). `audit-tenant-fixes.test.ts › T-01` failed before the fix (`expected 200 to be 404`) and passes after.
 
-**T-04: a company setting changed outside a transaction survives on the pooled connection. Open, decision needed.**
-- Where: `apps/api/src/db/pool.ts` `applyCompany()`.
-- Cause: the setting is set at session level (`set_config(..., false)`) and is only re-sent when the process's own record (`applied` WeakMap) says it changed. If SQL running on a company-A connection set `app.org_id` to company B outside a transaction, the next company-A request that got the same pooled connection would run as B.
-- Reachability: only through SQL injection. Every query is parameterised, and `penetration.test.ts` found no injection in any query parameter. This is the "Known limits" item in `docs/COMPANY-ISOLATION.md`, but worse than documented there: the setting carries over to later requests, not only the injected one.
-- Already safe: a change inside a transaction that is rolled back does not survive (`audit-tenant-cross.test.ts › C5b`, passes), and the supervisor setting never carries into an owner request (`C5c`, passes).
-- Evidence: `audit-tenant-cross.test.ts › C5d`, run unskipped during the audit, failed (`expected '<B org id>' to be '<A org id>'`). It stays `it.skip` with this reason.
-- Proposed fix, either of:
-  - (a) always send `set_config` on checkout, dropping the `applied` shortcut. One extra round trip per `q()`: about 0.1 ms locally, 1 to 5 ms against a remote database such as Neon.
-  - (b) run restricted queries inside a transaction with `set_config(..., true)`, so the setting is transaction-local. More invasive.
-- Not applied because of the latency cost, seven days before launch. Owner decision.
+**T-04: a company setting changed outside a transaction survived on the pooled connection. Fixed (476ea28, branch `au-fix`).**
+- Where: `apps/api/src/db/pool.ts` `applyCompany()` / `withClient()`.
+- Cause: the setting is set at session level (`set_config(..., false)`) and was only re-sent when the process's own record (`applied` WeakMap) said it changed. If SQL running on a company-A connection set `app.org_id` to company B outside a transaction, the next company-A request that got the same pooled connection ran as B.
+- Reachability: only through SQL injection. Every query is parameterised, and `penetration.test.ts` found no injection in any query parameter.
+- Fix: the restricted pool runs in node-postgres pipeline mode (pg 8.23, `pipeline: true`; each query keeps its own Sync, so an error affects only that query). The setting is written on **every** checkout, not awaited, directly ahead of the first query, so both travel in one round trip. Its outcome is checked before any result is returned; a failed setting fails the call and destroys the connection. A restricted connection released while still inside a transaction (stray `BEGIN`) is also destroyed. The owner pool is unchanged. No migration.
+- Evidence: `audit-tenant-cross.test.ts › C5d` (un-skipped; 20 rounds of "set B outside a transaction, then an A request") failed before (`expected {org: <B>…} to deeply equal {org: <A>…}`) and passes after; new `C5e` (stray `BEGIN`) failed before (`own: false`, the next request ran inside the open transaction) and passes after. C5a–C5c still pass; the file is 19/19.
+- Cost, micro-benchmark on the local throw-away PostgreSQL (Windows 11, pool of 15, an RLS-filtered `count(*)` on `workplaces`, median of 5 rounds; script kept out of the repository):
+
+  | Strategy | ms per query, one at a time | queries/s, 40 concurrent | ms per query, ~22 ms emulated round trip |
+  |---|---|---|---|
+  | Before: set only when changed (cached) | 0.773 | 2106 | 23.09 |
+  | (a) set on every checkout, awaited | 1.337 | 1700 | 45.71 |
+  | **Chosen: set on every checkout, pipelined** | 1.078 | 1951 | 23.42 |
+  | Cached + check the setting on release | 0.863 | 1818 | 24.86 |
+
+  The emulated remote run used a TCP proxy holding each chunk `setTimeout(1)` each way; on Windows that is ~11 ms per direction, so it shows round trips counted, not Neon's real figure. Against a remote database (Neon: about 1–5 ms per round trip) option (a) would add one full round trip per `q()`; the chosen fix adds none, only the server time of one `set_config` (about 0.3 ms locally).
+- Already safe before: a change inside a transaction that is rolled back does not survive (`C5b`), and the supervisor setting never carries into an owner request (`C5c`).
 
 ### LOW
 
@@ -106,7 +113,7 @@ When it lands, turn `it.todo('T-06 ...')` in `audit-tenant-fixes.test.ts` into a
 
 ### Decision for the owner
 
-- **T-04**, options (a) and (b) above.
+- None left: T-04 was fixed (see above).
 
 ## Test results
 
@@ -126,7 +133,7 @@ Each attack test file creates two companies, A and B, by signing up through the 
 Every worker has a record of each kind: session, attendance, photo (file on disk), absence, review, phone, leave, admin and employee notifications, pay, adjustment, task, SOS, overtime, loan and payslip. Site Y also has a holiday and an announcement.
 Each worker and site carries a unique tag in its text, so a response "carries" a worker when it contains that worker's tag, e-mail or id.
 
-The audit files have 39 tests: 37 run and pass, 1 is skipped on purpose (C5d, T-04) and 1 is `.todo` (T-06). They are `audit-tenant-inventory.test.ts` (3), `audit-tenant-roles.test.ts` (11), `audit-tenant-fixes.test.ts` (6 + 1 todo) and `audit-tenant-cross.test.ts` (17 + 1 skipped).
+The audit files have 40 tests: 39 run and pass and 1 is `.todo` (T-06). They are `audit-tenant-inventory.test.ts` (3), `audit-tenant-roles.test.ts` (11), `audit-tenant-fixes.test.ts` (6 + 1 todo) and `audit-tenant-cross.test.ts` (19; C5d un-skipped and C5e added with the T-04 fix).
 
 | ID | Description | Expected | Actual | Result | Evidence | Files | Fix |
 |---|---|---|---|---|---|---|---|
@@ -164,7 +171,8 @@ The audit files have 39 tests: 37 run and pass, 1 is skipped on purpose (C5d, T-
 | C5a | 400 interleaved parallel requests of A and B owners and managers, every fifth preceded by a DB error inside a transaction | no response carries the other company | none | PASS | cross › C5a | db/pool.ts | – |
 | C5b | `set_config` to B inside a failing transaction on an A connection, then 30 A requests | all A | all A | PASS | cross › C5b | db/pool.ts | – |
 | C5c | Supervisor setting never carries into a later owner request on the same connection | never | never | PASS | cross › C5c | db/pool.ts | – |
-| C5d | `set_config` to B outside a transaction on an A connection, then an A request | A | **B** | FAIL (skipped, T-04) | cross › C5d (run unskipped once: `expected '<B>' to be '<A>'`) | db/pool.ts | decision |
+| C5d | `set_config` to B outside a transaction on an A connection, then an A request (×20) | A | A (was **B**) | FAIL → PASS (T-04) | cross › C5d | db/pool.ts | 476ea28 |
+| C5e | Stray `BEGIN` left on an A connection, then an A request (×20) | own transaction | own transaction (was: inside the stray one) | FAIL → PASS (T-04) | cross › C5e | db/pool.ts | 476ea28 |
 | C6 | Live stream: an SOS by A's W1 reaches A's owner in full, A's sup2 as a bare event, B's owner and manager nothing | as stated | as stated | PASS | cross › C6 | live-hub.ts, notify.ts | – |
 | C7 | Photo link only for visible records; thumbnails drop A's ids; token bound to one key, ≤ 300 s | as stated | as stated | PASS | cross › C7 | attendance.routes.ts, lib/storage.ts | – |
 
@@ -232,7 +240,7 @@ Inside a request (the demo simulator), `eachCompany` runs for that request's com
 | `lib/company.ts` platform settings | none (platform-wide data) | none |
 | `live-hub.ts` `clients` | Response → `{orgId, sites, userId}` | broadcast filtered on `orgId` (C6) |
 | `live-hub.ts` `orgOf` | employee or workplace id → org | lookup under RLS; ids never change company |
-| `db/pool.ts` `applied` | connection → `org\|supervisor` | T-04 |
+| `db/pool.ts` `applied` | removed (T-04 fix): the setting is sent on every checkout | T-04 fixed |
 | `field-crypto.ts` key | none (one key) | not tenant data |
 
 ## RLS table list
