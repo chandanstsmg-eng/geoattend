@@ -14,9 +14,8 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { config } from '../src/config.js';
 import { embeddedBinary, ensureDatabase } from '../src/db/postgres.js';
-import { clientEnvironment } from '../src/db/restore-target.js';
 import { sha256, writeManifest, type BackupManifest } from '../src/lib/backups.js';
-import { dumpToFile, ensurePrivateDir, openBackup, resolveBackupKey } from '../src/lib/backup-io.js';
+import { ensurePrivateDir, openBackup, resolveBackupKey, snapshotDump } from '../src/lib/backup-io.js';
 import { backupFieldKeyId } from '../src/lib/backup-keys.js';
 import { errorText, redact } from '../src/lib/redact.js';
 
@@ -47,12 +46,12 @@ const finish = async (status: BackupManifest['status'], error?: string) => {
 try {
   const url = await ensureDatabase();
   const external = !!config.externalDatabaseUrl;
-  const client = clientEnvironment(url);
-  const env = { ...process.env, PGPASSWORD: client.password };
   // PG_BIN, when set, wins; else PATH for an external server, else the embedded package.
   const tool = async (name: 'pg_dump' | 'pg_restore') => (external && !process.env.PG_BIN ? name : await embeddedBinary(name));
-  const enc = await dumpToFile({ pgDump: await tool('pg_dump'), args: ['--format=custom', '--no-owner', client.url], env, file, key, fieldKeyId, createdAt });
+  // The dump and every table's count and content checksum come from one snapshot (lib/table-checksums.ts).
+  const { encryption: enc, tables } = await snapshotDump(url, { pgDump: await tool('pg_dump'), file, key, fieldKeyId, createdAt });
   if (enc) manifest.encryption = enc;
+  manifest.tables = tables;
   manifest.files = [{ path: path.basename(file), size: fs.statSync(file).size, sha256: await sha256(file) }];
   const opened = await openBackup(file, key, { manifest }); // decrypts and checks the tag: the stored file is what is read
   try {

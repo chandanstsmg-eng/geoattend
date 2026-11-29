@@ -5,11 +5,13 @@
  * <BACKUP_DIR>/geoattend-<time>.dump and its manifest; a failed run writes a FAILED manifest and exits 1,
  * and the hourly backup check then raises an operations alert (docs/BACKUPS.md).
  *
- * 1. Counts every table's rows and runs pg_dump in ONE database snapshot, so the counts describe the dump exactly.
+ * 1. Takes every table's row count and content checksum (lib/table-checksums.ts) and runs pg_dump in ONE database
+ *    snapshot, so they describe the dump exactly; both go in the manifest.
  *    The dump streams from pg_dump into AES-256-GCM encryption (BACKUP_ENCRYPTION_KEY, required in production;
  *    lib/backup-crypto.ts): <BACKUP_DIR>/geoattend-<time>.dump.enc, created owner-only. No plain copy is written.
  * 2. Restores the dump into a new scratch database on BACKUP_VERIFY_DATABASE_URL (a login allowed to create
- *    databases, ideally on another server) and compares every table's count. Only then is it RESTORE_PROVEN.
+ *    databases, ideally on another server) and compares every table's count AND content checksum. Only then is it
+ *    RESTORE_PROVEN.
  *    The encrypted file is decrypted for this into a private temporary folder (tag verified first) and that
  *    plain copy is deleted afterwards, so the proof covers decrypting the very file that is kept.
  *    The scratch database is always dropped afterwards; nothing else is ever dropped.
@@ -34,7 +36,8 @@ import { config } from '../src/config.js';
 import { ensureDatabase } from '../src/db/postgres.js';
 import { clientEnvironment, databaseName, ensureTenantRole, prepareRestoreTarget, withDatabase } from '../src/db/restore-target.js';
 import { sha256, writeManifest, type BackupManifest } from '../src/lib/backups.js';
-import { dumpToFile, ensurePrivateDir, openBackup, resolveBackupKey } from '../src/lib/backup-io.js';
+import { ensurePrivateDir, openBackup, resolveBackupKey, snapshotDump } from '../src/lib/backup-io.js';
+import { compareFingerprints, tableFingerprints, type TableFingerprints } from '../src/lib/table-checksums.js';
 import { backupFieldKeyId } from '../src/lib/backup-keys.js';
 import { offsitePutOptions } from '../src/lib/backup-offsite.js';
 import { errorText, redact } from '../src/lib/redact.js';
@@ -63,18 +66,6 @@ try {
 const file = path.join(dir, `geoattend-${stamp}.dump${backupKey ? '.enc' : ''}`);
 if (fs.existsSync(file)) throw new Error(`${file} already exists; a backup is never overwritten.`);
 
-type Counts = Record<string, number>;
-async function countTables(c: pg.Client): Promise<Counts> {
-  const tables = await c.query(
-    `SELECT format('%I.%I', table_schema, table_name) AS t FROM information_schema.tables
-     WHERE table_type = 'BASE TABLE' AND table_schema NOT IN ('pg_catalog', 'information_schema') AND table_schema NOT LIKE 'pg_toast%'
-     ORDER BY 1`,
-  );
-  const out: Counts = {};
-  for (const { t } of tables.rows) out[t] = Number((await c.query(`SELECT count(*)::bigint AS n FROM ${t}`)).rows[0].n);
-  return out;
-}
-
 const manifest: BackupManifest = { version: 1, kind: 'dump', status: 'FAILED', createdAt, finishedAt: createdAt, files: [], fieldKeyId };
 const describeFile = async () => {
   manifest.files = fs.existsSync(file) ? [{ path: path.basename(file), size: fs.statSync(file).size, sha256: await sha256(file) }] : [];
@@ -86,25 +77,14 @@ const save = () => {
   writeManifest(file, manifest);
 };
 
-async function dumpAndCount(sourceUrl: string): Promise<Counts> {
-  const c = new pg.Client({ connectionString: sourceUrl });
-  await c.connect();
-  try {
-    // One snapshot for both: the counts are of exactly the data pg_dump writes.
-    await c.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
-    const snapshot = (await c.query('SELECT pg_export_snapshot() AS s')).rows[0].s as string;
-    const counts = await countTables(c);
-    const client = clientEnvironment(sourceUrl);
-    const enc = await dumpToFile({ pgDump: bin('pg_dump'), args: ['--format=custom', '--no-owner', `--snapshot=${snapshot}`, client.url], env: { ...process.env, PGPASSWORD: client.password }, file, key: backupKey, fieldKeyId, createdAt });
-    if (enc) manifest.encryption = enc;
-    await c.query('COMMIT');
-    return counts;
-  } finally {
-    await c.end().catch(() => undefined);
-  }
+async function dumpAndCount(sourceUrl: string): Promise<TableFingerprints> {
+  const { encryption, tables } = await snapshotDump(sourceUrl, { pgDump: bin('pg_dump'), file, key: backupKey, fieldKeyId, createdAt });
+  if (encryption) manifest.encryption = encryption;
+  manifest.tables = tables;
+  return tables;
 }
 
-async function restoreCheck(verifyUrl: string, expected: Counts, dumpPath: string) {
+async function restoreCheck(verifyUrl: string, expected: TableFingerprints, dumpPath: string) {
   const scratch = `geoattend_restore_check_${Date.now()}`;
   await ensureTenantRole(verifyUrl); // checked before the scratch database is created
   const url = await prepareRestoreTarget(verifyUrl, scratch); // creates it; refuses any name already in use
@@ -113,15 +93,13 @@ async function restoreCheck(verifyUrl: string, expected: Counts, dumpPath: strin
     await run(bin('pg_restore'), ['--no-owner', '--exit-on-error', `--dbname=${client.url}`, dumpPath], { env: { ...process.env, PGPASSWORD: client.password }, windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
     const c = new pg.Client({ connectionString: url });
     await c.connect();
-    let restored: Counts;
+    let restored: TableFingerprints;
     try {
-      restored = await countTables(c);
+      restored = await tableFingerprints(c);
     } finally {
       await c.end();
     }
-    const names = [...new Set([...Object.keys(expected), ...Object.keys(restored)])].sort();
-    const different = names.filter((t) => expected[t] !== restored[t]).map((t) => `${t}: dumped ${expected[t] ?? 'missing'}, restored ${restored[t] ?? 'missing'}`);
-    return { matching: names.length - different.length, different };
+    return compareFingerprints(expected, restored);
   } finally {
     // Only the scratch database made above is ever dropped, and only by its own generated name.
     if (/^geoattend_restore_check_\d+$/.test(scratch)) {
@@ -198,7 +176,7 @@ try {
   const bucket = env('BACKUP_S3_BUCKET');
   const offsite = bucket ? await copyOffsite(bucket) : null;
   save();
-  console.log(`  Backup ${path.basename(file)}${manifest.encryption ? ' (AES-256-GCM, key ' + manifest.encryption.keyId + ')' : ' (NOT encrypted)'}: ${manifest.status}${manifest.tablesMatching != null ? `, ${manifest.tablesMatching} tables restored and matching` : ' (not restored: set BACKUP_VERIFY_DATABASE_URL)'}.`);
+  console.log(`  Backup ${path.basename(file)}${manifest.encryption ? ' (AES-256-GCM, key ' + manifest.encryption.keyId + ')' : ' (NOT encrypted)'}: ${manifest.status}${manifest.tablesMatching != null ? `, ${manifest.tablesMatching} tables restored with identical counts and content checksums` : ' (not restored: set BACKUP_VERIFY_DATABASE_URL)'}.`);
   console.log(offsite ? `  Off-site copy verified at ${bucket}/${offsite.key}; ${offsite.kept} kept, ${offsite.removed} older removed.` : '  No off-site copy: set BACKUP_S3_BUCKET. A backup on the same machine does not survive losing that machine.');
   process.exit(0);
 } catch (err) {

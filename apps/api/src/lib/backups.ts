@@ -33,6 +33,8 @@ export interface BackupManifest {
   encryption?: import('./backup-crypto.js').EncryptionRecord;
   /** Fingerprint of the FIELD_ENCRYPTION_KEY the dump's bank account numbers need (lib/backup-keys.ts). Never the key. */
   fieldKeyId?: string;
+  /** Row count and content checksum of every table, taken in the dump's own snapshot (lib/table-checksums.ts). */
+  tables?: import('./table-checksums.js').TableFingerprints;
   /** The off-site copy, read back and checked byte for byte (scripts/backup-production.ts). */
   offsite?: { bucket: string; key: string; sha256: string; verifiedAt: string };
 }

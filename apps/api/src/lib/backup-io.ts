@@ -9,11 +9,14 @@
  * - A legacy plain dump (made before encryption) can still be restored; a warning says so.
  */
 import { spawn } from 'node:child_process';
+import pg from 'pg';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { backupFileKind, backupKeyBytes, createPrivateWriteStream, decryptToFile, encryptToFile, privateTempDir, type EncryptedHeader, type EncryptionRecord } from './backup-crypto.js';
 import { sha256, type BackupManifest } from './backups.js';
+import { tableFingerprints, type TableFingerprints } from './table-checksums.js';
+import { clientEnvironment } from '../db/restore-target.js';
 
 /** The backup key, or null where running unencrypted is allowed (never in production). */
 export function resolveBackupKey(env: Record<string, string | undefined>, production: boolean): { key: Buffer | null; warning: string | null } {
@@ -45,6 +48,28 @@ export async function dumpToFile(o: { pgDump: string; args: string[]; env: NodeJ
   const [code] = await Promise.all([exited, writing]);
   if (code !== 0) throw new Error(`pg_dump exited with code ${code}: ${stderr.trim().slice(-500)}`);
   return record;
+}
+
+/**
+ * pg_dump and every table's count and content checksum in ONE snapshot, so the checksums describe exactly what the
+ * dump holds. The checksums are read while pg_dump runs (same exported snapshot), not after it.
+ */
+export async function snapshotDump(sourceUrl: string, o: { pgDump: string; file: string; key: Buffer | null; fieldKeyId?: string; createdAt?: string }): Promise<{ encryption: EncryptionRecord | null; tables: TableFingerprints }> {
+  const c = new pg.Client({ connectionString: sourceUrl });
+  await c.connect();
+  try {
+    await c.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    const snapshot = (await c.query('SELECT pg_export_snapshot() AS s')).rows[0].s as string;
+    const client = clientEnvironment(sourceUrl);
+    const dumping = dumpToFile({ ...o, args: ['--format=custom', '--no-owner', `--snapshot=${snapshot}`, client.url], env: { ...process.env, PGPASSWORD: client.password } });
+    dumping.catch(() => undefined); // awaited below; a failure while checksumming must not leave it unhandled
+    const tables = await tableFingerprints(c);
+    const encryption = await dumping;
+    await c.query('COMMIT');
+    return { encryption, tables };
+  } finally {
+    await c.end().catch(() => undefined);
+  }
 }
 
 export const manifestFileFor = (file: string) => `${file}.manifest.json`;

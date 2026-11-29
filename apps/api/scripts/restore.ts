@@ -13,6 +13,9 @@
  * in production, a missing) configured key is refused before anything is created, unless
  * RESTORE_ALLOW_FIELD_KEY_MISMATCH=true. After the restore one stored account number is decrypted to prove the key;
  * if that fails the command exits 2 and says so (the new database is left for inspection).
+ *
+ * Content: when the manifest holds every table's count and content checksum (taken in the dump's snapshot), the
+ * restored database is checked against them; any difference exits 3 and names the tables.
  */
 import { execFileSync } from 'node:child_process';
 import { config } from '../src/config.js';
@@ -20,6 +23,8 @@ import { embeddedBinary, ensureDatabase } from '../src/db/postgres.js';
 import { clientEnvironment, ensureTenantRole, prepareRestoreTarget } from '../src/db/restore-target.js';
 import { openBackup, resolveBackupKey } from '../src/lib/backup-io.js';
 import { checkFieldKey, configuredFieldKeyId, probeBankAccounts } from '../src/lib/backup-keys.js';
+import { compareFingerprints, tableFingerprints } from '../src/lib/table-checksums.js';
+import pg from 'pg';
 
 const [file, target] = process.argv.slice(2);
 if (!file || !target) {
@@ -53,6 +58,19 @@ try {
   const client = clientEnvironment(url);
   execFileSync(pgRestore, ['--no-owner', '--exit-on-error', `--dbname=${client.url}`, opened.dumpPath], { stdio: 'inherit', windowsHide: true, env: { ...process.env, PGPASSWORD: client.password } });
   console.log(`  Restored into new database "${target}". The live database was not touched.`);
+  if (opened.manifest?.tables) {
+    const t1 = Date.now();
+    const c = new pg.Client({ connectionString: url });
+    await c.connect();
+    const restored = await tableFingerprints(c).finally(() => c.end());
+    const check = compareFingerprints(opened.manifest.tables, restored);
+    if (check.different.length) {
+      console.error(`  Content check FAILED: ${check.different.length} tables differ from the backup's checksums: ${check.different.slice(0, 5).join('; ')}`);
+      cleanup();
+      process.exit(3);
+    }
+    console.log(`  Content check: ${check.matching} tables, every count and content checksum equal to the backup's (${((Date.now() - t1) / 1000).toFixed(1)} s).`);
+  } else console.warn('  WARNING: the manifest has no table checksums (older backup): compare the data by hand (docs/BACKUPS.md).');
   const probe = await probeBankAccounts(url);
   if (probe.result === 'ok') console.log(`  Bank account numbers: one of ${probe.total} decrypted with the configured FIELD_ENCRYPTION_KEY.`);
   else if (probe.result === 'none') console.log('  Bank account numbers: none stored, so the FIELD_ENCRYPTION_KEY could not be tested on the data.');
