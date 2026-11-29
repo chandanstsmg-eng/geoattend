@@ -6,6 +6,10 @@ import { pget, qs, type Company } from '@/lib/platform-api';
 import { CONSOLE_STATUS, CONSOLE_STATUSES, countByStatus, endingWithin } from '@/lib/platform-status';
 import { Badge, Card, CutNotice, EmptyState, LinkButton, PageHeader, QueryState, Table, Td, Th } from '@/components/ui';
 import { CompanyStateBadge, renewalText } from '@/components/platform-ui';
+import { KpiTile, NotAvailable, notAvailable } from '@/components/billing/platform-billing-ui';
+import { BILLING_PATHS, type BillingOverview } from '@/lib/platform-billing-api';
+import { fmtINR, fmtINRCompact } from '@/lib/platform-billing';
+import { fmtDateTime } from '@/lib/format';
 
 /** The overview counts and the "ending soon" list come from the company list itself (the API's largest page). */
 const FETCH = 500;
@@ -38,6 +42,7 @@ export default function PlatformOverviewPage() {
   return (
     <>
       <PageHeader title="Platform overview" description="Every company on TimeSync, and the subscriptions that need attention." actions={<LinkButton href="/platform/companies/new" variant="primary"><Plus className="h-4 w-4" aria-hidden /> New company</LinkButton>} />
+      <BillingKpis />
       <QueryState query={q}>
         {(d) => (
           <div className="space-y-5">
@@ -78,7 +83,44 @@ export default function PlatformOverviewPage() {
   );
 }
 
-type AllQuery = { data?: { total: number; companies: Company[] }; isLoading: boolean; error: unknown; refetch: () => void };
+/**
+ * Company, user and money figures from the billing API (DESIGN.md "Platform dashboard metrics"). MRR counts
+ * current active and past-due subscriptions at their value ÷ term months; ARR is 12 × MRR.
+ */
+function BillingKpis() {
+  const k = useQuery({ queryKey: ['platform', 'billing', 'overview'], queryFn: () => pget<BillingOverview>(BILLING_PATHS.overview), retry: (n, e) => !notAvailable(e) && n < 2 });
+  if (k.error && notAvailable(k.error)) return <div className="mb-5"><NotAvailable what="Revenue, payment and invoice figures" /></div>;
+  return (
+    <section aria-labelledby="kpi-heading" className="mb-5 space-y-3">
+      <h2 id="kpi-heading" className="sr-only">Key figures</h2>
+      <QueryState query={k}>
+        {(d) => (
+          <>
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-6">
+              <KpiTile label="Total companies" value={d.companies.total} href="/platform/companies" />
+              <KpiTile label="Active companies" value={d.companies.active} href="/platform/companies?status=ACTIVE" />
+              <KpiTile label="On trial" value={d.companies.trial} href="/platform/companies?status=TRIAL" />
+              <KpiTile label="Suspended" value={d.companies.suspended} tone={d.companies.suspended ? 'red' : undefined} href="/platform/companies?status=SUSPENDED" />
+              <KpiTile label="Expired subscriptions" value={d.subscriptions.expired} tone={d.subscriptions.expired ? 'amber' : undefined} href="/platform/companies?status=EXPIRED" />
+              <KpiTile label="Upcoming renewals" value={d.subscriptions.upcomingRenewals} hint="Ending within 30 days" />
+              <KpiTile label="Total users" value={d.users.total} />
+              <KpiTile label="Active users" value={d.users.active} hint="Signed in within 30 days" />
+              <KpiTile label="MRR" value={<span title={fmtINR(d.mrrPaise, { decimals: 'always' })}>{fmtINRCompact(d.mrrPaise)}</span>} hint="Monthly recurring revenue" tone="green" />
+              <KpiTile label="ARR" value={<span title={fmtINR(d.arrPaise, { decimals: 'always' })}>{fmtINRCompact(d.arrPaise)}</span>} hint="12 × MRR" tone="green" />
+              <KpiTile label="Payments received" value={fmtINRCompact(d.payments.thisMonthPaise)} hint={`This month · ${fmtINRCompact(d.payments.allTimePaise)} all time`} />
+              <KpiTile label="Outstanding" value={fmtINRCompact(d.invoices.outstandingPaise)} hint={d.invoices.outstandingCount !== undefined ? `${d.invoices.outstandingCount} unpaid invoice${d.invoices.outstandingCount === 1 ? '' : 's'}` : 'Unpaid issued invoices'} tone={d.invoices.outstandingPaise ? 'amber' : undefined} href="/platform/billing" />
+              <KpiTile label="Overdue invoices" value={d.invoices.overdueCount} hint={d.invoices.overduePaise !== undefined ? fmtINR(d.invoices.overduePaise, { decimals: 'never' }) : undefined} tone={d.invoices.overdueCount ? 'red' : undefined} href="/platform/billing?view=overdue" />
+              <KpiTile label="Failed payments" value={d.payments.failedLast30Days} hint="Last 30 days" tone={d.payments.failedLast30Days ? 'red' : undefined} />
+            </div>
+            {d.generatedAt && <p className="text-xs text-gray-500">Figures as of {fmtDateTime(d.generatedAt)}. Amounts include GST where charged.</p>}
+          </>
+        )}
+      </QueryState>
+    </section>
+  );
+}
+
+type AllQuery ={ data?: { total: number; companies: Company[] }; isLoading: boolean; error: unknown; refetch: () => void };
 
 function StatusCounts({ query }: { query: AllQuery }) {
   return (

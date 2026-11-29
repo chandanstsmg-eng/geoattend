@@ -12,7 +12,10 @@ import { TwoFactorEnrol } from '@/components/platform-two-factor';
 const NAV = [
   { href: '/platform', label: 'Overview' },
   { href: '/platform/companies', label: 'Companies' },
+  { href: '/platform/billing', label: 'Billing' },
+  { href: '/platform/plans', label: 'Plans' },
   { href: '/platform/editions', label: 'Editions' },
+  { href: '/platform/emails', label: 'E-mails' },
   { href: '/platform/settings', label: 'Settings' },
   { href: '/platform/audit', label: 'Audit log' },
   { href: '/platform/account', label: 'Account' },

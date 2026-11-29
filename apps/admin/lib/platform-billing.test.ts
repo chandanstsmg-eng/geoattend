@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  addDays,
+  termEnd,
   dueText,
   fmtINR,
   fmtINRCompact,
@@ -122,6 +124,15 @@ test('schedule month labels, due text and totals', () => {
     { status: 'WAIVED', dueOn: '2027-01-01', amountPaise: 200_000, paidPaise: 0 },
   ];
   assert.deepEqual(scheduleTotals(rows, '2026-11-29'), { totalPaise: 600_000, paidPaise: 250_000, pendingPaise: 350_000, overduePaise: 150_000 });
+});
+
+test('term end dates: the day before the same date, clamped at month ends', () => {
+  assert.equal(termEnd('2026-12-01', 12), '2027-11-30');
+  assert.equal(termEnd('2026-11-29', 1), '2026-12-28');
+  assert.equal(termEnd('2027-01-31', 1), '2027-02-27');
+  assert.equal(termEnd('2028-01-31', 1), '2028-02-28', 'leap year');
+  assert.equal(addDays('2026-12-31', 1), '2027-01-01');
+  assert.equal(addDays('2026-03-01', -1), '2026-02-28');
 });
 
 test('annual ₹24,000 paid monthly is 12 × ₹2,000; remainders go on the last instalment', () => {

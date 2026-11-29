@@ -191,6 +191,26 @@ export function monthLabel(date: string): string {
   return `${names[Number(m[2]) - 1]} ${m[1]}`;
 }
 
+/** ISO date + n days. */
+export function addDays(iso: string, n: number): string {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * The last day covered by a term of `months` starting on `start`: the same day `months` later, minus one
+ * (1 Dec → 30 Nov next year). A start late in the month is clamped to the target month's end first
+ * (31 Jan + 1 month → 28 Feb → ends 27 Feb).
+ */
+export function termEnd(start: string, months: number): string {
+  const [y, m, d] = start.split('-').map(Number) as [number, number, number];
+  const target = new Date(Date.UTC(y, m - 1 + months, 1));
+  const last = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+  target.setUTCDate(Math.min(d, last));
+  return addDays(target.toISOString().slice(0, 10), -1);
+}
+
 /** Days between two ISO dates (b − a). */
 export const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400_000);
 
