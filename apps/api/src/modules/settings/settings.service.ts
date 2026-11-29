@@ -143,6 +143,11 @@ export const digestSchema = z.object({
   employeeSummaries: z.boolean().optional(),
 });
 
+/** Account security (phase 16): a one-time code at sign-in, after the password, for administrators or everyone. */
+export const securitySchema = z.object({
+  loginOtp: z.enum(['OFF', 'ADMINS', 'ALL']),
+});
+
 export const settingsSchema = z.object({
   tracking: trackingSchema,
   alerts: alertsSchema,
@@ -152,6 +157,7 @@ export const settingsSchema = z.object({
   workforce: workforceSchema,
   digest: digestSchema,
   breaks: breaksSchema,
+  security: securitySchema,
 });
 export type Settings = z.infer<typeof settingsSchema>;
 export type TrackingSettings = z.infer<typeof trackingSchema>;
@@ -240,6 +246,7 @@ export const DEFAULT_SETTINGS: Settings = {
     ],
     requirePhoto: true,
   },
+  security: { loginOtp: 'OFF' },
 };
 
 // Each company has its own settings (defaults for anything it has not changed).

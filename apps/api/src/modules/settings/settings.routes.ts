@@ -30,10 +30,10 @@ mount(settingsRouter, '/api/v1/settings', 'settings', [
   route({
     method: 'put',
     path: '/:section',
-    summary: 'Replace one settings section (tracking | alerts | retention | geofence | privacy | workforce | digest | breaks)',
+    summary: 'Replace one settings section (tracking | alerts | retention | geofence | privacy | workforce | digest | breaks | security)',
     access: 'admin',
     ownerOnly: true,
-    params: z.object({ section: z.enum(['tracking', 'alerts', 'retention', 'geofence', 'privacy', 'workforce', 'digest', 'breaks']) }),
+    params: z.object({ section: z.enum(['tracking', 'alerts', 'retention', 'geofence', 'privacy', 'workforce', 'digest', 'breaks', 'security']) }),
     body: z.object({ value: z.unknown(), reason: z.string().trim().max(500).optional() }),
     handler: async ({ params, body, user, req }) => {
       const section = params.section as keyof Settings;

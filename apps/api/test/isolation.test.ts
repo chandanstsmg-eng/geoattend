@@ -28,7 +28,9 @@ let B: Company;
 // Platform data (migration 032) is not any company's: the restricted login has no rights on it at all.
 const NOT_TENANT_DATA = ['schema_migrations', 'job_state', 'job_failures', 'job_runs', 'ops_alerts', 'editions', 'platform_admins', 'platform_sessions', 'platform_settings', 'platform_audit_logs', 'platform_admin_recovery_codes', 'platform_login_challenges',
   // Photo bytes for STORAGE_DRIVER=db (migration 040): reached only by the owner login through signed tokens; the company login has no access.
-  'stored_objects'];
+  'stored_objects',
+  // One-time codes (migration 050): security data, reached only by the owner login (sign-up and reset have no company yet).
+  'otp_challenges'];
 
 async function company(name: string, orgId?: string) {
   const org = orgId ?? (await one(`INSERT INTO organizations (name) VALUES ($1) RETURNING id`, [name])).id;
