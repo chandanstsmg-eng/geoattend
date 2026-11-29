@@ -74,3 +74,31 @@ describe('AUTH-18 platform console lockout is not a password oracle', () => {
     expect(await one('SELECT failed_login_count, locked_until FROM platform_admins WHERE id = $1', [a.id])).toEqual({ failed_login_count: 0, locked_until: null });
   });
 });
+
+describe('AUTH-10 wrong current passwords on a password change count towards the lock', () => {
+  it('eight wrong current passwords lock the account; while locked the change is refused without checking the password', async () => {
+    const emp = await createEmployee({ workplaceId: base.workplaceId });
+    const t = await mobileLogin(app, emp.email);
+    const change = (currentPassword: string) => request(app).post('/api/v1/auth/change-password').set(bearer(t)).send({ currentPassword, newPassword: 'Brand-new-password-1' });
+    for (let i = 0; i < 8; i++) expect((await change(`Wrong-password-${i}`).expect(400)).body.error.code).toBe('WRONG_PASSWORD');
+    expect((await one('SELECT locked_until FROM users WHERE id = $1', [emp.id])).locked_until).not.toBeNull();
+    // Sign-in is locked like after eight wrong sign-ins...
+    expect((await request(app).post('/api/v1/auth/login').send({ email: emp.email, password: PASSWORD, client: 'mobile' }).expect(423)).body.error.code).toBe('ACCOUNT_LOCKED');
+    // ...and the change answers the same for the right and a wrong password, so it is no oracle either.
+    const right = await change(PASSWORD).expect(423);
+    const wrong = await change('Wrong-password-9').expect(423);
+    expect(wrong.body).toEqual(right.body);
+    // The password did not change.
+    await q(`UPDATE users SET locked_until = now() - interval '1 second' WHERE id = $1`, [emp.id]);
+    await request(app).post('/api/v1/auth/login').send({ email: emp.email, password: PASSWORD, client: 'mobile' }).expect(200);
+  });
+
+  it('a right current password clears the count', async () => {
+    const emp = await createEmployee({ workplaceId: base.workplaceId });
+    const t = await mobileLogin(app, emp.email);
+    await request(app).post('/api/v1/auth/change-password').set(bearer(t)).send({ currentPassword: 'Wrong-password-1', newPassword: 'Brand-new-password-1' }).expect(400);
+    expect((await one('SELECT failed_login_count FROM users WHERE id = $1', [emp.id])).failed_login_count).toBe(1);
+    await request(app).post('/api/v1/auth/change-password').set(bearer(t)).send({ currentPassword: PASSWORD, newPassword: 'Brand-new-password-1' }).expect(200);
+    expect((await one('SELECT failed_login_count FROM users WHERE id = $1', [emp.id])).failed_login_count).toBe(0);
+  });
+});
