@@ -11,8 +11,11 @@ const id = await queueEmail({ template: 'invoice_generated', to, orgId, data, de
   attachments: [{ filename: `${number}.pdf`, contentType: 'application/pdf', content: pdf }], category: 'billing' }, db);
 ```
 
-- Returns the `email_messages.id`, or **`null`** when the `dedupeKey` was already used (nothing new is queued) or the
-  address is suppressed (a `SUPPRESSED` row is still written for the history).
+- Returns the `email_messages.id`, or **`null`** when the `dedupeKey` was already used (nothing new is queued), the
+  address is suppressed (a `SUPPRESSED` row is still written for the history), or an **auth** mail could not be sent
+  (its `FAILED` row is kept). In tests (`EMAIL_PROVIDER` resolves to `outbox`) every sent mail, OTP codes included, is
+  readable in memory: `import { emailOutbox } from 'lib/email/index.js'` → `{ to, subject, html, text, attachments }`.
+- A company login (`withOrg`) can only queue for its own company (`EmailDataError` otherwise).
 - Pass the caller's transaction `db` so the mail is queued **only if** that transaction commits (billing: same transaction
   as the invoice). Works on the company login (`withOrg`, jobs) and on the owner login. `orgId` defaults to the
   current company; a company login may only queue for its own company.
@@ -100,19 +103,27 @@ Body `{ "address": "x@y.in", "details": "optional, ≤ 500" }` → 201, the item
 409 `ALREADY_SUPPRESSED`.
 
 ### `POST /api/v1/platform/email/suppressions/remove`
-Body `{ "address": "x@y.in", "reason": "string 3–500" }` → 200 `{ "removed": true }`. 404 when not suppressed.
-Note: with Postmark, an address it deactivated also has to be reactivated in Postmark (Suppressions / Bounce
-"Activate"); the answer carries `"providerNote"` saying so when the suppression came from the webhook.
+Body `{ "address": "x@y.in", "reason": "string 3–500" }` → 200 `{ "removed": true, "providerNote"?: "…" }`. 404 when not
+suppressed. `providerNote` (show it) when the suppression came from SES or Postmark: the address may also be on the
+provider's own suppression list and must be removed there too.
 
 ### `GET /api/v1/platform/email/status`
-`{ "provider": "smtp|postmark|outbox|none", "ready": true, "fromAuth": "…", "fromBilling": "…", "replyTo": "…|null",
+`{ "provider": "ses|smtp|postmark|outbox|none", "ready": true, "fromAuth": "…", "fromBilling": "…", "replyTo": "…|null",
 "supportEmail": "…|null", "webhook": { "path": "/api/v1/email-events/postmark", "configured": true },
 "last24h": { "QUEUED": 0, "SENT": 12, "FAILED": 1, … } }` — never credentials.
 
-## 3. Provider webhook
+## 3. Provider webhooks
 
-`POST /api/v1/email-events/postmark` — Postmark Bounce and Spam Complaint webhooks (also accepts Delivery and
-SubscriptionChange, which are recorded/ignored). Authenticated with HTTP Basic credentials embedded in the webhook URL
+### `POST /api/v1/email-events/ses` (recommended provider: Amazon SES)
+Amazon SNS HTTPS subscription of the topic the SES configuration set publishes Bounce/Complaint (and Delivery) events to.
+Body: the SNS message (sent as `text/plain`). Verified before use: SignatureVersion 1 or 2, certificate fetched over HTTPS
+from `sns.<region>.amazonaws.com` (and naming that host), `TopicArn` = `EMAIL_WEBHOOK_SNS_TOPIC_ARN`, timestamp within
+24 h. `SubscriptionConfirmation` is confirmed automatically. Answers: 200 `{ ok, action }`; 401 `INVALID_SIGNATURE`;
+400 not an SNS message; 404 when `EMAIL_WEBHOOK_SNS_TOPIC_ARN` is unset; 5xx on a database error (SNS retries).
+
+### `POST /api/v1/email-events/postmark` (alternative provider)
+Postmark Bounce and Spam Complaint webhooks (Delivery and SubscriptionChange are accepted and ignored/recorded).
+Authenticated with HTTP Basic credentials embedded in the webhook URL
 (`https://<EMAIL_WEBHOOK_USER>:<EMAIL_WEBHOOK_PASSWORD>@api.<domain>/api/v1/email-events/postmark`) — Postmark does not
-sign webhooks. Answers: 200 handled or ignored; 401 bad credentials; 404 when the webhook is not configured; 400 a
-malformed payload; 500 a database error (Postmark retries 5xx).
+sign webhooks. Answers: 200 handled or ignored; 401 bad credentials; 404 when not configured; 400 malformed payload;
+500 database error (Postmark retries 5xx).
