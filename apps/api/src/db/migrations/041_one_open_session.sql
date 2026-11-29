@@ -1,4 +1,4 @@
--- One open tracking session per employee, enforced by the database. Rollback: docs/migrations/040_rollback.sql.
+-- One open tracking session per employee, enforced by the database. Rollback: docs/migrations/041_rollback.sql.
 --
 -- The API refuses to start a second shift while another session is open (ANOTHER_SESSION_OPEN), but it checks with a
 -- plain SELECT, so two starts arriving together for two different shifts both saw "nothing open" and both inserted
@@ -21,7 +21,7 @@ DECLARE n int;
 BEGIN
   SELECT count(*) INTO n FROM (SELECT 1 FROM tracking_sessions WHERE ended_at IS NULL GROUP BY employee_id HAVING count(*) > 1) d;
   IF n > 0 THEN
-    RAISE EXCEPTION '% employee(s) have more than one open tracking session. End the extra sessions first (see the comment at the top of 040_one_open_session.sql).', n;
+    RAISE EXCEPTION '% employee(s) have more than one open tracking session. End the extra sessions first (see the comment at the top of 041_one_open_session.sql).', n;
   END IF;
 END $$;
 CREATE UNIQUE INDEX tracking_sessions_one_open_per_employee ON tracking_sessions (employee_id) WHERE ended_at IS NULL;
