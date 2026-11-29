@@ -23,6 +23,13 @@ export async function billingRecipients(orgId: string, db: Queryable): Promise<s
 }
 
 export const payLink = (invoiceId: string) => `${config.dashboardUrl.replace(/\/+$/, '')}/billing?invoice=${invoiceId}`;
+/** The dashboard's billing page (no particular invoice). */
+export const billingPage = () => `${config.dashboardUrl.replace(/\/+$/, '')}/billing`;
+
+/** The plan name of a company's current subscription, for mail that is about the subscription. */
+export async function currentPlanName(db: Queryable, orgId: string): Promise<string | null> {
+  return (await one(`SELECT plan_snapshot->>'name' AS name FROM subscriptions WHERE org_id = $1 AND current`, [orgId], db))?.name ?? null;
+}
 
 /** The support contact printed in billing mail: the seller profile's, else the platform's support settings (032). */
 export async function supportContact(db: Queryable) {
@@ -68,6 +75,12 @@ export function billingData(d: {
     ...money('amountPaid', d.amountPaidPaise),
     ...money('outstanding', d.outstandingPaise),
     payLink: d.payLink ?? null,
+    // The field names the mail templates read (lib/email/templates, API-CONTRACT-MAIL.md). Each call site adds the
+    // template's own required fields through `extra`; tests render every billing mail (billing-mail.test.ts).
+    companyName: d.company,
+    planName: d.plan || 'TimeSync subscription',
+    ...(d.payLink ? { payUrl: d.payLink } : {}),
+    ...(d.amountPaidPaise != null ? { paidPaise: d.amountPaidPaise } : {}),
     supportEmail: d.support.email,
     supportPhone: d.support.phone,
     subject: d.subject,

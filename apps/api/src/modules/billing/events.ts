@@ -8,7 +8,7 @@ import { rupees } from './money.js';
 import { creditBalance, type StandingChange } from './subscriptions.js';
 import { issueInvoiceForInstalment, outstandingOf, setInvoiceSettlement } from './invoices.js';
 import { invoiceFile } from './documents.js';
-import { billingData, billingRecipients, payLink, sendBilling, supportContact } from './notify.js';
+import { billingData, billingPage, billingRecipients, currentPlanName, payLink, sendBilling, supportContact } from './notify.js';
 
 const companyName = async (db: Queryable, orgId: string) => (await one('SELECT name FROM organizations WHERE id = $1', [orgId], db))?.name ?? '';
 
@@ -44,10 +44,12 @@ export async function issueAndNotify(db: Queryable, instalmentId: string, issueD
       amountDuePaise: file.invoice.outstandingPaise,
       dueDate: invoice.due_date,
       amountPaidPaise: file.invoice.paidPaise,
+      outstandingPaise: file.invoice.outstandingPaise,
       payLink: file.invoice.outstandingPaise > 0 ? payLink(invoice.id) : null,
       support: await supportContact(db),
       subject: `TimeSync invoice ${invoice.number}: ${rupees(Number(invoice.total_paise))} due ${invoice.due_date}`,
       lines: [`Your TimeSync invoice ${invoice.number} is attached.`],
+      extra: { totalPaise: Number(invoice.total_paise), issueDate: invoice.issue_date, periodFrom: invoice.period_from ?? null, periodTo: invoice.period_to ?? null },
     }),
   });
   return { invoice, created };
@@ -58,6 +60,7 @@ export async function afterStandingChange(db: Queryable, c: StandingChange) {
   if (c.readOnlyBefore === c.readOnlyAfter) return;
   const support = await supportContact(db);
   const company = await companyName(db, c.orgId);
+  const plan = await currentPlanName(db, c.orgId);
   const to = await billingRecipients(c.orgId, db);
   await audit({ actor: null, orgId: c.orgId, action: c.readOnlyAfter ? 'billing.read_only.start' : 'billing.read_only.end', resourceType: 'organization', resourceId: c.orgId, after: { pastDueSince: c.pastDueSince, amountDuePaise: c.amountDuePaise, subscriptionStatus: c.statusAfter } }, db);
   if (c.readOnlyAfter) {
@@ -68,8 +71,9 @@ export async function afterStandingChange(db: Queryable, c: StandingChange) {
       dedupeKey: `billing-readonly:${c.orgId}:${c.pastDueSince ?? c.statusAfter}`,
       data: billingData({
         company,
+        plan,
         outstandingPaise: c.amountDuePaise,
-        payLink: `${payLink('').replace(/\?invoice=$/, '')}`,
+        payLink: billingPage(),
         support,
         subject: 'Your TimeSync account is read-only until payment is received',
         lines: [
@@ -85,7 +89,7 @@ export async function afterStandingChange(db: Queryable, c: StandingChange) {
       orgId: c.orgId,
       to,
       dedupeKey: `billing-restored:${c.orgId}:${Date.now()}`,
-      data: billingData({ company, support, subject: 'Your TimeSync account is fully active again', lines: ['Thank you. Full access to TimeSync has been restored.'] }),
+      data: billingData({ company, plan, support, extra: { dashboardUrl: billingPage() }, subject: 'Your TimeSync account is fully active again', lines: ['Thank you. Full access to TimeSync has been restored.'] }),
     });
   }
 }

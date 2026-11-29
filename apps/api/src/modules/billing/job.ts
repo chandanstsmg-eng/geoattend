@@ -19,18 +19,76 @@ import { billingLock, renewSubscription, syncStanding, refreshInstalments } from
 import { outstandingOf } from './invoices.js';
 import { afterStandingChange, issueAndNotify } from './events.js';
 import { getInvoicing, getReminderSettings } from './settings.js';
-import { billingData, billingRecipients, payLink, platformAdminEmails, sendBilling, supportContact } from './notify.js';
+import { billingData, billingPage, billingRecipients, payLink, platformAdminEmails, sendBilling, supportContact } from './notify.js';
+import { currentGateway } from '../payments/gateway.js';
+import { startPayment } from '../payments/service.js';
+import { logger } from '../../lib/logger.js';
 import { audit } from '../../lib/audit.js';
 
-export async function processCompany(db: Queryable, orgId: string, today: string) {
+/**
+ * "Pay now" links for the reminders this run will send, made BEFORE the company's transaction: startPayment takes the
+ * billing lock on its own connection and calls the gateway, so it must not run inside processCompany (which holds the
+ * lock). Only when the configured gateway makes payment links; a link is reused while the amount is unchanged. Any
+ * failure leaves that reminder with the dashboard link.
+ */
+export async function reminderPayLinks(orgId: string, today: string): Promise<Map<string, string>> {
+  const links = new Map<string, string>();
+  let gateway: ReturnType<typeof currentGateway> = null;
+  try {
+    gateway = currentGateway();
+  } catch {
+    return links; // not configured (e.g. live keys outside production): the dashboard link it is
+  }
+  if (typeof gateway?.createPaymentLink !== 'function') return links;
+  const rs = await getReminderSettings();
+  if (!rs.enabled || !rs.offsets.length) return links;
+  const invoices = new Set((await asSystem(() => dueReminders(undefined, orgId, today, rs.offsets))).map((r) => r.invoice_id as string));
+  for (const invoiceId of invoices) {
+    try {
+      const l = await startPayment(invoiceId, 'link', { kind: 'system' });
+      if (l.mode === 'link' && l.shortUrl) links.set(invoiceId, l.shortUrl);
+    } catch (err) {
+      logger.warn({ err, orgId, invoiceId }, 'payment link for a reminder could not be made; the reminder links to the dashboard');
+    }
+  }
+  return links;
+}
+
+/** Open instalments with a reminder offset due today that has not been sent yet (the largest such offset). */
+async function dueReminders(db: Queryable | undefined, orgId: string, today: string, offsets: number[]) {
+  const open = await q(
+    `SELECT si.*, i.number, i.issue_date, i.period_from, i.period_to, i.total_paise, i.paid_paise AS inv_paid, i.credited_paise AS inv_credited, i.status AS inv_status, i.kind, s.plan_snapshot,
+            (SELECT max(offset_days) FROM billing_reminders r WHERE r.instalment_id = si.id) AS last_offset
+     FROM subscription_instalments si JOIN invoices i ON i.id = si.invoice_id JOIN subscriptions s ON s.id = si.subscription_id
+     WHERE si.org_id = $1 AND si.status IN ('DUE', 'PARTIALLY_PAID', 'OVERDUE') AND i.status IN ('ISSUED', 'PARTIALLY_PAID')`,
+    [orgId],
+    db,
+  );
+  const out: Array<Record<string, any> & { offset: number; daysPastDue: number }> = [];
+  for (const r of open) {
+    const d = daysBetween(r.due_on, today);
+    const eligible = offsets.filter((o) => o <= d && (r.last_offset === null || o > r.last_offset));
+    if (eligible.length) out.push({ ...r, offset: Math.max(...eligible), daysPastDue: d });
+  }
+  return out;
+}
+
+/**
+ * One company's billing run, in the caller's transaction. `phase`: 'all' (platform changes), or the job's two
+ * transactions — 'issue' (renewal, invoices, statuses) and then 'remind' (reminders, standing, expiry) — so the
+ * reminders of invoices issued in this very run can carry a payment link made in between (reminderPayLinks).
+ */
+export async function processCompany(db: Queryable, orgId: string, today: string, links: Map<string, string> = new Map(), phase: 'all' | 'issue' | 'remind' = 'all') {
   await billingLock(db, orgId);
   const out = { renewed: 0, invoices: 0, reminders: 0, overdue: 0 };
   const company = (await one('SELECT name FROM organizations WHERE id = $1', [orgId], db))?.name ?? '';
   const support = await supportContact(db);
+  const issue = phase !== 'remind';
+  const rs = await getReminderSettings(db);
 
   // 1. Auto-renewal
   const cur = await one(`SELECT * FROM subscriptions WHERE org_id = $1 AND current`, [orgId], db);
-  if (cur && cur.auto_renew && !['SUSPENDED', 'CANCELLED'].includes(cur.status)) {
+  if (issue && cur && cur.auto_renew && !['SUSPENDED', 'CANCELLED'].includes(cur.status)) {
     const advance = Number(cur.plan_snapshot?.renewalAdvanceDays ?? 7);
     if (today >= addDays(cur.ends_on, -advance)) {
       const r = await renewSubscription(db, orgId, {}, null, today);
@@ -41,7 +99,7 @@ export async function processCompany(db: Queryable, orgId: string, today: string
         orgId,
         to: await billingRecipients(orgId, db),
         dedupeKey: `billing-renewed:${r.subscription.id}`,
-        data: billingData({ company, plan: r.plan.name, support, subject: `Your TimeSync ${r.plan.name} subscription renews on ${r.subscription.starts_on}`, lines: [`Your subscription renews for ${r.subscription.starts_on} to ${r.subscription.ends_on}.`] }),
+        data: billingData({ company, plan: r.plan.name, support, subject: `Your TimeSync ${r.plan.name} subscription renews on ${r.subscription.starts_on}`, lines: [`Your subscription renews for ${r.subscription.starts_on} to ${r.subscription.ends_on}.`], extra: { startsOn: r.subscription.starts_on, endsOn: r.subscription.ends_on, commitmentPaise: Number(r.subscription.commitment_paise), dashboardUrl: billingPage() } }),
       });
     }
   }
@@ -54,11 +112,10 @@ export async function processCompany(db: Queryable, orgId: string, today: string
     [orgId, addDays(today, issueAdvanceDays)],
     db,
   );
-  for (const i of toIssue) if ((await issueAndNotify(db, i.id, today, null)).created) out.invoices++;
+  if (issue) for (const i of toIssue) if ((await issueAndNotify(db, i.id, today, null)).created) out.invoices++;
 
   // 3. Statuses; platform admins hear about each newly overdue instalment once
-  const nowOverdue = await refreshInstalments(db, orgId, today);
-  const rs = await getReminderSettings(db);
+  const nowOverdue = issue ? await refreshInstalments(db, orgId, today) : [];
   if (nowOverdue.length && rs.notifyPlatformAdmins) {
     const admins = await platformAdminEmails(db);
     for (const inst of nowOverdue) {
@@ -69,27 +126,30 @@ export async function processCompany(db: Queryable, orgId: string, today: string
         orgId,
         to: admins,
         dedupeKey: `billing-overdue-admin:${inst.id}`,
-        data: billingData({ company, invoiceNumber: inv?.number, amountDuePaise: inv ? outstandingOf(inv) : null, dueDate: inst.due_on, support, subject: `Overdue: ${company}, invoice ${inv?.number}`, lines: [`${company} has not paid invoice ${inv?.number}, due ${inst.due_on}.`], extra: { forPlatform: true, orgId } }),
+        data: billingData({
+          company,
+          plan: cur?.plan_snapshot?.name ?? null,
+          invoiceNumber: inv?.number,
+          amountDuePaise: inv ? outstandingOf(inv) : null,
+          dueDate: inst.due_on,
+          amountPaidPaise: inv ? Number(inv.paid_paise) : null,
+          outstandingPaise: inv ? outstandingOf(inv) : null,
+          support,
+          subject: `Overdue: ${company}, invoice ${inv?.number}`,
+          lines: [`${company} has not paid invoice ${inv?.number}, due ${inst.due_on}.`],
+          extra: { forPlatform: true, orgId, totalPaise: inv ? Number(inv.total_paise) : null, issueDate: inv?.issue_date ?? null, daysOverdue: Math.max(0, daysBetween(inst.due_on, today)) },
+        }),
       });
     }
   }
 
+  if (phase === 'issue') return out;
+
   // 4. Reminders
   if (rs.enabled && rs.offsets.length) {
-    const open = await q(
-      `SELECT si.*, i.number, i.total_paise, i.paid_paise AS inv_paid, i.credited_paise AS inv_credited, i.status AS inv_status, i.kind, s.plan_snapshot,
-              (SELECT max(offset_days) FROM billing_reminders r WHERE r.instalment_id = si.id) AS last_offset
-       FROM subscription_instalments si JOIN invoices i ON i.id = si.invoice_id JOIN subscriptions s ON s.id = si.subscription_id
-       WHERE si.org_id = $1 AND si.status IN ('DUE', 'PARTIALLY_PAID', 'OVERDUE') AND i.status IN ('ISSUED', 'PARTIALLY_PAID')`,
-      [orgId],
-      db,
-    );
     const due = Number((await one(`SELECT billing_due_paise FROM organizations WHERE id = $1`, [orgId], db))?.billing_due_paise ?? 0);
-    for (const r of open) {
-      const d = daysBetween(r.due_on, today);
-      const eligible = rs.offsets.filter((o) => o <= d && (r.last_offset === null || o > r.last_offset));
-      if (!eligible.length) continue;
-      const offset = Math.max(...eligible);
+    for (const r of await dueReminders(db, orgId, today, rs.offsets)) {
+      const { offset, daysPastDue } = r;
       const logged = await one(`INSERT INTO billing_reminders (org_id, instalment_id, invoice_id, offset_days) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING id`, [orgId, r.id, r.invoice_id, offset], db);
       if (!logged) continue;
       const to = await billingRecipients(orgId, db);
@@ -107,12 +167,22 @@ export async function processCompany(db: Queryable, orgId: string, today: string
           amountDuePaise: outstanding,
           dueDate: r.due_on,
           amountPaidPaise: Number(r.inv_paid),
-          outstandingPaise: due,
-          payLink: payLink(r.invoice_id),
+          outstandingPaise: outstanding,
+          // The gateway's payment link when one was made for this run (reminderPayLinks), else the dashboard.
+          payLink: links.get(r.invoice_id) ?? payLink(r.invoice_id),
           support,
           subject: `TimeSync invoice ${r.number}: ${rupees(outstanding)} ${when}`,
-          lines: [`Invoice ${r.number} for your TimeSync ${r.plan_snapshot?.name ?? ''} subscription is ${when}.`],
-          extra: { offsetDays: offset },
+          lines: [`Invoice ${r.number} for your TimeSync ${r.plan_snapshot?.name ?? ''} subscription is ${when}.`, ...(due > outstanding ? [`All open invoices together: ${rupees(due)}.`] : [])],
+          extra: {
+            offsetDays: offset,
+            companyOutstandingPaise: due,
+            totalPaise: Number(r.total_paise),
+            issueDate: r.issue_date,
+            periodFrom: r.period_from ?? null,
+            periodTo: r.period_to ?? null,
+            invoiceUrl: payLink(r.invoice_id),
+            ...(offset > 0 ? { daysOverdue: daysPastDue } : { daysUntilDue: -daysPastDue }),
+          },
         }),
       });
       await q(`UPDATE billing_reminders SET recipient = $2, email_message_id = $3 WHERE id = $1`, [logged.id, to.join(', ').slice(0, 200) || null, id], db);
@@ -135,7 +205,7 @@ export async function processCompany(db: Queryable, orgId: string, today: string
         orgId,
         to: await billingRecipients(orgId, db),
         dedupeKey: `billing-expiring:${s.id}`,
-        data: billingData({ company, plan: s.plan_snapshot?.name, support, subject: `Your TimeSync subscription ends on ${s.ends_on}`, lines: [`Your ${s.plan_snapshot?.name ?? ''} subscription ends on ${s.ends_on}. Contact us to renew; your data is kept either way.`], extra: { endsOn: s.ends_on } }),
+        data: billingData({ company, plan: s.plan_snapshot?.name, support, subject: `Your TimeSync subscription ends on ${s.ends_on}`, lines: [`Your ${s.plan_snapshot?.name ?? ''} subscription ends on ${s.ends_on}. Contact us to renew; your data is kept either way.`], extra: { endsOn: s.ends_on, daysLeft: Math.max(0, daysBetween(today, s.ends_on)) } }),
       });
     }
   }
@@ -151,9 +221,12 @@ export async function runBillingJob(now: Date = new Date()) {
   const totals = { companies: 0, renewed: 0, invoices: 0, reminders: 0, overdue: 0 };
   const failures = await asSystem(async () =>
     eachRecord(await billingCompanies(), async (orgId) => {
-      const r = await tx((db) => processCompany(db, orgId, today));
+      // Issue first, make the reminders' payment links outside the billing lock, then remind (see processCompany).
+      const a = await tx((db) => processCompany(db, orgId, today, new Map(), 'issue'));
+      const links = await reminderPayLinks(orgId, today);
+      const b = await tx((db) => processCompany(db, orgId, today, links, 'remind'));
       totals.companies++;
-      for (const k of ['renewed', 'invoices', 'reminders', 'overdue'] as const) totals[k] += r[k];
+      for (const k of ['renewed', 'invoices', 'reminders', 'overdue'] as const) totals[k] += a[k] + b[k];
     }),
   );
   throwIfAny(failures);

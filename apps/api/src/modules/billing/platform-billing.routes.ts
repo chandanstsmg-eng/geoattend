@@ -34,7 +34,7 @@ import { issueCreditNote, loadInvoice, presentInvoice } from './invoices.js';
 import { invoiceFile, receiptFile, receiptsOf, sendPdf } from './documents.js';
 import { afterStandingChange, issueAndNotify } from './events.js';
 import { processCompany, runBillingJob } from './job.js';
-import { billingData, billingRecipients, sendBilling, supportContact } from './notify.js';
+import { billingData, billingPage, billingRecipients, currentPlanName, sendBilling, supportContact } from './notify.js';
 import { presentProfile, profileBody, saveProfile } from './profile.js';
 
 function csvHeaders(res: any, name: string) {
@@ -160,13 +160,13 @@ async function change(orgId: string, platform: { id: string }, req: any, log: ty
   return companyBilling(getPool(), orgId);
 }
 
-const subMail = (orgId: string, template: 'subscription_activated' | 'subscription_renewed' | 'subscription_suspended' | 'subscription_reactivated', key: string, subject: string, lines: string[]) => async (db: Queryable) =>
+const subMail = (orgId: string, template: 'subscription_activated' | 'subscription_renewed' | 'subscription_suspended' | 'subscription_reactivated', key: string, subject: string, lines: string[], extra: Record<string, unknown> = {}) => async (db: Queryable) =>
   sendBilling(db, {
     template,
     orgId,
     to: await billingRecipients(orgId, db),
     dedupeKey: `billing-${template}:${key}`,
-    data: billingData({ company: (await one('SELECT name FROM organizations WHERE id = $1', [orgId], db))?.name ?? '', support: await supportContact(db), subject, lines }),
+    data: billingData({ company: (await one('SELECT name FROM organizations WHERE id = $1', [orgId], db))?.name ?? '', plan: await currentPlanName(db, orgId), support: await supportContact(db), subject, lines, extra: { dashboardUrl: billingPage(), ...extra } }),
   });
 
 const companyParams = z.object({ id: z.guid(), instalmentId: z.guid() });
@@ -415,7 +415,7 @@ mount(platformBillingRouter, '/api/v1/platform/billing', 'platform-billing', [
           before: r.replaced ? { subscriptionId: r.replaced.id, plan: r.replaced.plan_snapshot?.code } : null,
           after: { subscriptionId: r.subscription.id, plan: r.plan.code, startsOn: r.subscription.starts_on, endsOn: r.subscription.ends_on, frequency: r.subscription.billing_frequency, commitmentPaise: Number(r.subscription.commitment_paise), discountPaise: Number(r.subscription.discount_paise), discountReason: r.subscription.discount_reason, graceDays: r.subscription.grace_days },
           reason: body.reason ?? (Number(r.subscription.discount_paise) > 0 ? `Discount: ${body.discountReason}` : null),
-          mail: subMail(params.id, 'subscription_activated', r.subscription.id, `Your TimeSync ${r.plan.name} subscription`, [`Your ${r.plan.name} subscription runs from ${r.subscription.starts_on} to ${r.subscription.ends_on}.`, Number(r.subscription.commitment_paise) > 0 ? `Total value ${rupees(Number(r.subscription.commitment_paise))} (excluding GST where it applies).` : 'There is no charge.']),
+          mail: subMail(params.id, 'subscription_activated', r.subscription.id, `Your TimeSync ${r.plan.name} subscription`, [`Your ${r.plan.name} subscription runs from ${r.subscription.starts_on} to ${r.subscription.ends_on}.`, Number(r.subscription.commitment_paise) > 0 ? `Total value ${rupees(Number(r.subscription.commitment_paise))} (excluding GST where it applies).` : 'There is no charge.'], { startsOn: r.subscription.starts_on, endsOn: r.subscription.ends_on, commitmentPaise: Number(r.subscription.commitment_paise), billingFrequency: r.subscription.billing_frequency ?? null }),
         };
       });
       res.status(201);
@@ -449,7 +449,7 @@ mount(platformBillingRouter, '/api/v1/platform/billing', 'platform-billing', [
           before: { subscriptionId: r.previous.id, endsOn: r.previous.ends_on },
           after: { subscriptionId: r.subscription.id, plan: r.plan.code, startsOn: r.subscription.starts_on, endsOn: r.subscription.ends_on, commitmentPaise: Number(r.subscription.commitment_paise), discountPaise: Number(r.subscription.discount_paise) },
           reason: body.reason ?? null,
-          mail: subMail(params.id, 'subscription_renewed', r.subscription.id, `Your TimeSync subscription is renewed`, [`Renewed: ${r.plan.name}, ${r.subscription.starts_on} to ${r.subscription.ends_on}.`]),
+          mail: subMail(params.id, 'subscription_renewed', r.subscription.id, `Your TimeSync subscription is renewed`, [`Renewed: ${r.plan.name}, ${r.subscription.starts_on} to ${r.subscription.ends_on}.`], { startsOn: r.subscription.starts_on, endsOn: r.subscription.ends_on, commitmentPaise: Number(r.subscription.commitment_paise) }),
         };
       }),
   }),

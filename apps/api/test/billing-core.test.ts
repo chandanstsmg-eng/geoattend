@@ -429,3 +429,54 @@ describe('platform reports and settings', () => {
     expect(list.companies.every((c: any) => c.overduePaise > 0)).toBe(true);
   });
 });
+
+describe('billing e-mail (lib/email templates)', () => {
+  /**
+   * Every billing mail must render with the template's required fields (API-CONTRACT-MAIL.md). A missing field makes
+   * queueEmail throw, and sendBilling only logs it — so without this test billing mail can silently never be sent.
+   */
+  it('every billing template is queued from the real flows, and reminders carry a payment link from the gateway', async () => {
+    const mails = async (orgId: string) => q(`SELECT template, body_html, body_text FROM email_messages WHERE org_id = $1 ORDER BY created_at`, [orgId]);
+    const at = (d: number) => new Date(`${addDays(today, d)}T06:00:00Z`);
+
+    // A: activated → invoice and reminder (−7) → overdue (+1) → failed attempt → paid → refund.
+    const p = await plan({ code: `MAIL_${uid().toUpperCase()}`, name: 'Mail plan', billingType: 'MONTHLY', termMonths: 1, pricePaise: 100_000, instalments: 1 });
+    const a = await company();
+    await send(P, 'post', `/api/v1/platform/billing/companies/${a.orgId}/subscriptions`, { planId: p.id, startsOn: addDays(today, 10) }).expect(201);
+    await runBillingJob(at(3));
+    const inv = await one(`SELECT id FROM invoices WHERE org_id = $1 AND kind = 'TAX_INVOICE'`, [a.orgId]);
+    const reminder = (await mails(a.orgId)).find((m) => m.template === 'payment_reminder');
+    expect(reminder, 'payment_reminder queued').toBeTruthy();
+    // PAYMENT_GATEWAY makes links in tests (mock): the reminder's button is the gateway's link, not the dashboard.
+    expect(reminder!.body_html).toContain('https://mock-gateway.invalid/pay/');
+    expect(await one(`SELECT count(*)::int AS n FROM payment_orders WHERE invoice_id = $1 AND kind = 'LINK'`, [inv.id])).toEqual({ n: 1 });
+    await runBillingJob(at(11));
+    await asSystem(() => tx((x) => recordFailedPayment(x, { orgId: a.orgId, invoiceId: inv.id, reason: 'Card declined', attemptId: crypto.randomUUID() })));
+    const paymentId = `pay_${uid()}`;
+    await pay({ orgId: a.orgId, invoiceId: inv.id, amountPaise: 100_000, paymentId });
+    await asSystem(() => tx((x) => applyRefund(x, { refundId: `rf_${uid()}`, paymentId, orgId: a.orgId, invoiceId: inv.id, amountPaise: 10_000, reason: 'Goodwill' })));
+
+    // B: suspended (read-only) → reactivated → renewed.
+    const q3 = await plan({ code: `MAILQ_${uid().toUpperCase()}`, name: 'Mail quarterly', billingType: 'QUARTERLY', termMonths: 3, pricePaise: 300_000, instalments: 1 });
+    const b = await company();
+    const d = (await send(P, 'post', `/api/v1/platform/billing/companies/${b.orgId}/subscriptions`, { planId: q3.id, startsOn: today }).expect(201)).body;
+    await pay({ orgId: b.orgId, invoiceId: d.invoices[0].id, amountPaise: d.invoices[0].totalPaise });
+    await send(P, 'post', `/api/v1/platform/billing/companies/${b.orgId}/subscription/suspend`, { reason: 'Customer request' }).expect(200);
+    await send(P, 'post', `/api/v1/platform/billing/companies/${b.orgId}/subscription/reactivate`, { reason: 'Resolved' }).expect(200);
+    await send(P, 'post', `/api/v1/platform/billing/companies/${b.orgId}/subscription/renew`, {}).expect(200);
+
+    // C: a plan that does not renew by itself warns before it ends.
+    const once = await plan({ code: `MAILX_${uid().toUpperCase()}`, name: 'Mail one-off', billingType: 'MONTHLY', termMonths: 1, pricePaise: 0, instalments: 1, autoRenew: false });
+    const c = await company();
+    await send(P, 'post', `/api/v1/platform/billing/companies/${c.orgId}/subscriptions`, { planId: once.id, startsOn: today }).expect(201);
+    await runBillingJob(at(25));
+
+    const templates = new Set([...(await mails(a.orgId)), ...(await mails(b.orgId)), ...(await mails(c.orgId))].map((m) => m.template));
+    for (const t of ['subscription_activated', 'invoice_generated', 'payment_reminder', 'payment_overdue', 'payment_failed', 'payment_successful', 'refund_processed', 'subscription_suspended', 'subscription_reactivated', 'subscription_renewed', 'subscription_expiring']) {
+      expect(templates.has(t), `${t} was not queued`).toBe(true);
+    }
+    // The mails name the company and the plan (template fields, not only the plain-text fallback).
+    const all = await mails(a.orgId);
+    expect(all.every((m) => m.body_text?.includes('Mail plan') || m.template !== 'invoice_generated')).toBe(true);
+  }, 120_000);
+});
