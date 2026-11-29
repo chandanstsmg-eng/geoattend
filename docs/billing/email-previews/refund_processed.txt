@@ -1,0 +1,23 @@
+Subject: Refund of ₹500.00 processed
+
+TimeSync
+
+Refund processed
+================
+
+Hello Ravi Kumar,
+
+We have processed a refund. Banks usually take 5–7 working days to show it on your statement.
+
+Company:        Acme Field Services Pvt Ltd
+Invoice number: TS/2026-27/000123
+Credit note:    TSC/2026-27/000002
+Refund amount:  ₹500.00
+Processed on:   12 Dec 2026, 3:30 PM IST
+Refunded to:    Original payment method (UPI)
+Reason:         Duplicate payment
+
+--
+Questions? Contact TimeSync support: support@timesync.test · +91 80 0000 0000
+This is a billing message about your company's TimeSync subscription, sent to its billing contact.
+TimeSync never asks for your password or a sign-in code by e-mail, phone or chat.

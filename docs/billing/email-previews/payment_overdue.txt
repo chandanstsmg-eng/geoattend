@@ -1,0 +1,31 @@
+Subject: Overdue: ₹2,360.00 for invoice TS/2026-27/000123
+
+TimeSync
+
+Payment overdue
+===============
+
+Hello Ravi Kumar,
+
+The payment for invoice TS/2026-27/000123 is 4 days overdue.
+
+! Please pay by 22 Dec 2026. After that the dashboard becomes read-only until payment is received. Employees can still record attendance and no data is deleted.
+
+Company:        Acme Field Services Pvt Ltd
+Plan:           Business Annual (monthly instalments)
+Invoice number: TS/2026-27/000123
+Invoice date:   1 Dec 2026
+Period:         1 Dec 2026 – 31 Dec 2026
+Invoice amount: ₹2,360.00
+Already paid:   ₹0.00
+Outstanding:    ₹2,360.00
+Due date:       15 Dec 2026
+
+Pay ₹2,360.00 now: https://pay.timesync.test/i/abc
+
+View or download the invoice: https://app.timesync.test/billing/invoices/abc
+
+--
+Questions? Contact TimeSync support: support@timesync.test · +91 80 0000 0000
+This is a billing message about your company's TimeSync subscription, sent to its billing contact.
+TimeSync never asks for your password or a sign-in code by e-mail, phone or chat.

@@ -1,0 +1,26 @@
+Subject: TimeSync security notice: A new device signed in to your account
+
+TimeSync
+
+Security notice
+===============
+
+Hello Ravi Kumar,
+
+A new device signed in to your account.
+
+When:       29 Nov 2026, 2:45 PM IST
+Device:     TimeSync app on Android
+Location:   Bengaluru, India (approximate)
+IP address: 203.0.113.7
+
+If this was you, there is nothing to do.
+
+! If you do not recognise it, change your password now and contact your company owner or TimeSync support.
+
+Review account activity: https://app.timesync.test/account/sessions
+
+--
+Questions? Contact TimeSync support: support@timesync.test · +91 80 0000 0000
+You receive this message to keep your TimeSync account secure. It is sent for every such event and cannot be switched off.
+TimeSync never asks for your password or a sign-in code by e-mail, phone or chat.

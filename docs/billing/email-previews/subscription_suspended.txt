@@ -1,0 +1,24 @@
+Subject: TimeSync access for Acme Field Services Pvt Ltd is limited
+
+TimeSync
+
+Subscription suspended
+======================
+
+Hello Ravi Kumar,
+
+Full access to TimeSync for Acme Field Services Pvt Ltd has been suspended.
+
+! No data has been deleted. Pay the outstanding amount, or contact TimeSync support, to restore full access.
+
+Company:     Acme Field Services Pvt Ltd
+Plan:        Business Annual
+Reason:      Invoice TS/2026-27/000123 is unpaid past the grace period
+Outstanding: ₹2,360.00
+
+Pay ₹2,360.00 now: https://pay.timesync.test/i/abc
+
+--
+Questions? Contact TimeSync support: support@timesync.test · +91 80 0000 0000
+This is a billing message about your company's TimeSync subscription, sent to its billing contact.
+TimeSync never asks for your password or a sign-in code by e-mail, phone or chat.
