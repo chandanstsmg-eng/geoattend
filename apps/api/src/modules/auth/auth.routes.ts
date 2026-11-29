@@ -11,7 +11,9 @@ import { checkDeviceAtLogin } from '../devices/devices.routes.js';
 import { getSettings } from '../settings/settings.service.js';
 import { writeNewCompanyPayrollSettings } from '../payroll/defaults.js';
 import { companyUsage, getPlatformSettings, suspendedError } from '../../lib/company.js';
-import { consumeAccountToken, findAccountToken, issueAccountToken, resetText, sendAccountMail } from '../../lib/account-tokens.js';import {
+import { consumeAccountToken, findAccountToken, issueAccountToken, resetText, sendAccountMail } from '../../lib/account-tokens.js';
+import { ceiling, refreshLimiters } from '../../lib/rate-limits.js';
+import {
   REFRESH_COOKIE,
   sha256,
   clearWebCookies,
@@ -28,7 +30,7 @@ const tooMany = { error: { code: 'RATE_LIMITED', message: 'Too many sign-in atte
 // Per account and address, so one person's mistakes (or a shared office network) do not block everyone.
 const loginLimiter = rateLimit({
   windowMs: 15 * 60_000,
-  limit: config.isTest ? 1000 : 20,
+  limit: ceiling(20),
   standardHeaders: 'draft-8',
   legacyHeaders: false,
   keyGenerator: (req) => `${ipKeyGenerator(req.ip ?? '')}|${String(req.body?.email ?? '').toLowerCase()}`,
@@ -37,14 +39,14 @@ const loginLimiter = rateLimit({
 // Per address across all accounts, against guessing one common password over many accounts.
 const loginAddressLimiter = rateLimit({
   windowMs: 15 * 60_000,
-  limit: config.isTest ? 1000 : 200,
+  limit: ceiling(200),
   standardHeaders: 'draft-8',
   legacyHeaders: false,
   message: tooMany,
 });
 const passwordLimiter = rateLimit({
   windowMs: 15 * 60_000,
-  limit: config.isTest ? 1000 : 10,
+  limit: ceiling(10),
   standardHeaders: 'draft-8',
   legacyHeaders: false,
   message: { error: { code: 'RATE_LIMITED', message: 'Too many attempts. Try again in a few minutes.' } },
@@ -52,7 +54,7 @@ const passwordLimiter = rateLimit({
 
 const signupLimiter = rateLimit({
   windowMs: 60 * 60_000,
-  limit: config.isTest ? 1000 : 10,
+  limit: ceiling(10),
   standardHeaders: 'draft-8',
   legacyHeaders: false,
   message: { error: { code: 'RATE_LIMITED', message: 'Too many sign-ups from this network. Try again later.' } },
@@ -61,7 +63,7 @@ const signupLimiter = rateLimit({
 // Reset and invitation links: per address, against guessing tokens or flooding someone's inbox.
 const linkLimiter = rateLimit({
   windowMs: 15 * 60_000,
-  limit: config.isTest ? 1000 : 10,
+  limit: ceiling(10),
   standardHeaders: 'draft-8',
   legacyHeaders: false,
   message: { error: { code: 'RATE_LIMITED', message: 'Too many attempts. Try again in a few minutes.' } },
@@ -70,7 +72,7 @@ const linkLimiter = rateLimit({
 // Reset e-mails per address, whatever network asks: nobody can flood an inbox or keep cancelling someone's link.
 const resetPerAddressLimiter = rateLimit({
   windowMs: 60 * 60_000,
-  limit: config.isTest ? 1000 : 5,
+  limit: ceiling(5),
   standardHeaders: 'draft-8',
   legacyHeaders: false,
   keyGenerator: (req) => `reset|${String(req.body?.email ?? '').toLowerCase()}`,
@@ -79,6 +81,12 @@ const resetPerAddressLimiter = rateLimit({
 
 const LOCK_AFTER = 8;
 const LOCK_MINUTES = 15;
+/**
+ * Wrong passwords tried while an account is locked. They do not stretch the lock, but past this many the right
+ * password gets the same answer as a wrong one until the lock ends: otherwise the lock's own answer (423 only for
+ * the right password) would let someone keep guessing from many addresses while the account is locked.
+ */
+const LOCKED_GUESSES = 10;
 
 function publicUser(u: any) {
   return { id: u.id, email: u.email, fullName: u.full_name, role: u.role, isDemo: u.is_demo, mustChangePassword: u.must_change_password };
@@ -141,8 +149,10 @@ mount(authRouter, '/api/v1/auth', 'auth', [
         throw generic;
       }
       const locked = !!u.locked_until && new Date(u.locked_until) > new Date();
-      if (!(await verifyPassword(body.password, u.password_hash))) {
-        // While locked nothing counts, so the lock cannot be stretched. Once it expires the count starts again.
+      // Locked and guessed at past the budget: the password is not even compared (a dummy hash keeps the timing).
+      const guessedOut = locked && u.failed_login_count >= LOCK_AFTER + LOCKED_GUESSES;
+      if (!(await verifyPassword(body.password, guessedOut ? DUMMY_HASH : u.password_hash).catch(() => false)) || guessedOut) {
+        // While locked the lock is never stretched; once it expires the count starts again.
         if (!locked) {
           const r = await one(
             `UPDATE users SET failed_login_count = CASE WHEN locked_until IS NOT NULL THEN 1 ELSE failed_login_count + 1 END,
@@ -151,6 +161,10 @@ mount(authRouter, '/api/v1/auth', 'auth', [
             [u.id, LOCK_AFTER, LOCK_MINUTES],
           );
           await audit({ actor: null, orgId: u.org_id, action: r?.locked_until ? 'auth.locked' : 'auth.login_failed', resourceType: 'user', resourceId: u.id, req });
+        } else if (!guessedOut) {
+          // Counted (not the lock's end), so guessing during a lock runs out; recorded once when it does.
+          const r = await one('UPDATE users SET failed_login_count = failed_login_count + 1 WHERE id = $1 AND locked_until > now() RETURNING failed_login_count', [u.id]);
+          if (r?.failed_login_count === LOCK_AFTER + LOCKED_GUESSES) await audit({ actor: null, orgId: u.org_id, action: 'auth.locked_guessing', resourceType: 'user', resourceId: u.id, req });
         }
         throw generic; // the same answer locked or not, so it does not confirm the account
       }
@@ -184,6 +198,7 @@ mount(authRouter, '/api/v1/auth', 'auth', [
     path: '/refresh',
     summary: 'Rotate refresh token (mobile: body; web: cookie)',
     access: 'public',
+    pre: refreshLimiters(REFRESH_COOKIE),
     body: z.object({
       refreshToken: z.string().min(20).max(200).optional(),
       /** One-time id for this refresh, repeated only when retrying it after a lost answer. */
@@ -443,8 +458,13 @@ async function setChosenPassword(row: { user_id: string; org_id: string; role: s
   return row.role;
 }
 
-/** The sign-in this request belongs to: the browser's refresh cookie, or the phone the access token was issued to. */
-async function currentFamily(user: { id: string; deviceId?: string | null }, req: any): Promise<string[]> {
+/**
+ * The sign-in this request belongs to: the one its access token names (`sid`), else the browser's refresh cookie or
+ * the phone the token was issued to. Without the first, a phone signed in without a device id ended its own sign-in
+ * when it asked to sign out everywhere else.
+ */
+async function currentFamily(user: { id: string; deviceId?: string | null; sessionId?: string | null }, req: any): Promise<string[]> {
+  if (user.sessionId) return [user.sessionId];
   const cookie = req.cookies?.[REFRESH_COOKIE];
   if (cookie) return (await q('SELECT family_id FROM refresh_tokens WHERE user_id = $1 AND token_hash = $2', [user.id, sha256(cookie)])).map((r) => r.family_id);
   if (user.deviceId) return (await q('SELECT DISTINCT family_id FROM refresh_tokens WHERE user_id = $1 AND device_id = $2 AND revoked_at IS NULL', [user.id, user.deviceId])).map((r) => r.family_id);

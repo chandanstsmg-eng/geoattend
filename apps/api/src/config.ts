@@ -218,6 +218,11 @@ export function productionConfigErrors(env: Record<string, string | undefined>) 
   if (!proxy) e.push('TRUST_PROXY is required: the number of proxies in front of the API, or their addresses.');
   else if (proxy === 'true') e.push('TRUST_PROXY=true trusts any client-supplied address. Use the proxy count or addresses.');
   if (get('NODE_ENV') === 'production' && !bool2(env.COOKIE_SECURE, true)) e.push('COOKIE_SECURE must be true in production (serve over HTTPS).');
+  // A stolen access token works until it expires (sign-out ends it at once, a stolen copy kept offline does not).
+  const accessTtl = get('ACCESS_TOKEN_TTL_SEC') ? Number(get('ACCESS_TOKEN_TTL_SEC')) : 900;
+  if (!Number.isInteger(accessTtl) || accessTtl < 60 || accessTtl > 3600) e.push('ACCESS_TOKEN_TTL_SEC must be between 60 and 3600 seconds (default 900).');
+  const refreshTtl = get('REFRESH_TOKEN_TTL_DAYS') ? Number(get('REFRESH_TOKEN_TTL_DAYS')) : 30;
+  if (!Number.isInteger(refreshTtl) || refreshTtl < 1 || refreshTtl > 90) e.push('REFRESH_TOKEN_TTL_DAYS must be between 1 and 90 days (default 30).');
   if (bool2(env.DEMO_MODE, false)) e.push('DEMO_MODE must not be enabled when NODE_ENV=production.');
   if (get('OPS_TOKEN') && (get('OPS_TOKEN').length < 32 || PLACEHOLDER.test(get('OPS_TOKEN')))) e.push('OPS_TOKEN must be at least 32 random characters.');
   if (get('ALERT_WEBHOOK_URL') && !isPublicHttps(get('ALERT_WEBHOOK_URL'))) e.push('ALERT_WEBHOOK_URL must be a public https:// address.');

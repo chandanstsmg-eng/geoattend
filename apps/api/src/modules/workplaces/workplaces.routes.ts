@@ -6,7 +6,7 @@ import { unlinkStaleSupervisors } from '../employees/employees.routes.js';
 import { idParams, mount, route } from '../../lib/http.js';
 import { audit } from '../../lib/audit.js';
 import { canonicalTimezone, isValidTimezone } from '../../lib/shift-window.js';
-import { siteFilter } from '../../lib/tenancy.js';
+import { siteFilter, teamFilter } from '../../lib/tenancy.js';
 import { GEOFENCE_FLOOR_M, getSettings } from '../settings/settings.service.js';
 import { notify } from '../notifications/notify.js';
 import { Outbox } from '../notifications/live-hub.js';
@@ -95,7 +95,7 @@ mount(workplacesRouter, '/api/v1/workplaces', 'workplaces', [
       const shifts = await q('SELECT * FROM shifts WHERE workplace_id = $1 ORDER BY start_time', [params.id]);
       const employees = await q(
         `SELECT u.id, u.full_name, ep.employee_code, u.is_active, u.is_demo FROM workplace_assignments wa JOIN users u ON u.id = wa.employee_id
-         JOIN employee_profiles ep ON ep.user_id = u.id WHERE wa.workplace_id = $1 AND wa.effective_to IS NULL ORDER BY u.full_name`,
+         JOIN employee_profiles ep ON ep.user_id = u.id WHERE wa.workplace_id = $1 AND wa.effective_to IS NULL AND ${teamFilter('u.id')} ORDER BY u.full_name`,
         [params.id],
       );
       return { ...w, shifts, employees };

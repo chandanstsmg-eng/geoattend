@@ -9,6 +9,8 @@ import { logger } from './lib/logger.js';
 import { HttpError, isDatabaseUnavailable } from './lib/errors.js';
 import { buildOpenApi } from './lib/openapi.js';
 import { getPool } from './db/pool.js';
+import { refreshLimiters } from './lib/rate-limits.js';
+import { PLATFORM_REFRESH_COOKIE } from './lib/platform-auth.js';
 import { jobHealth } from './modules/jobs/runner.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { meRouter } from './modules/employees/me.routes.js';
@@ -78,6 +80,15 @@ export function createApp() {
       res.setHeader('Access-Control-Max-Age', '600');
     }
     if (req.method === 'OPTIONS') return res.status(origin && config.corsOrigins.includes(origin) ? 204 : 403).end();
+    next();
+  });
+
+  // API answers are about one signed-in person (or carry their tokens): no browser or shared cache keeps them.
+  // Downloads and photos set their own no-store; the live stream sets no-cache. Both stay uncacheable.
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.vary('Authorization');
+    res.vary('Cookie');
     next();
   });
 
@@ -162,6 +173,8 @@ export function createApp() {
   app.use('/api/v1/analytics', analyticsRouter);
   app.use('/api/v1/ops', opsRouter);
   // Platform administration: separate accounts, separate sign-in (lib/platform-auth.ts).
+  // The console's refresh has the same dedicated limits as company sign-ins (lib/rate-limits.ts).
+  app.post('/api/v1/platform/auth/refresh', ...refreshLimiters(PLATFORM_REFRESH_COOKIE));
   app.use('/api/v1/platform/auth', platformAuthRouter);
   app.use('/api/v1/platform', platformRouter);
   if (config.demoMode) app.use('/api/v1/demo', demoRouter);
