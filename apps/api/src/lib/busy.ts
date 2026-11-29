@@ -143,8 +143,14 @@ export const yieldToEventLoop = () => new Promise<void>((resolve) => setImmediat
 
 // ── password hashing ──
 
-/** libuv's thread-pool size as this process started it (lib/threadpool.ts sets it before anything uses the pool). */
-export const threadPoolSize = () => int(process.env.UV_THREADPOOL_SIZE, 4, 1, 1024);
+/**
+ * libuv's thread-pool size: UV_THREADPOOL_SIZE as the process was started with (lib/threadpool.ts records it before
+ * `.env` is loaded; a value set later does not resize the pool), else libuv's default 4.
+ */
+export const threadPoolSize = () => {
+  const atStart = (globalThis as Record<symbol, string | null | undefined>)[Symbol.for('timesync.uvThreadPoolAtStart')];
+  return int(atStart === undefined ? process.env.UV_THREADPOOL_SIZE : (atStart ?? undefined), 4, 1, 1024);
+};
 
 export const passwordGate = new Gate(
   int(process.env.PASSWORD_HASH_CONCURRENCY, Math.max(1, threadPoolSize() - 2), 1, 1024),

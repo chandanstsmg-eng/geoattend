@@ -171,13 +171,13 @@ Secrets live in two files only, both `root:root`, mode 600:
 - `/opt/geoattend/.env`;
 - `/etc/geoattend/backup.env`.
 
-**Thread pool and load limits** (optional; `.env.example`, "Per-process load limits"): the API sizes libuv's thread
-pool to the CPU count + 2 itself (`apps/api/src/lib/threadpool.ts`, its first import), which suits this server. To
-choose another size, put `UV_THREADPOOL_SIZE=<n>` in `/opt/geoattend/.env`: docker compose passes it to the process
-environment, where libuv reads it at start (setting it any later has no effect). Password hashing uses all but two
-of those threads, so files and new database connections are never starved at a shift change; at most
-`EXPORT_CONCURRENCY` (2) heavy report files are built at once per API process. With more than one API process behind
-Caddy, each has its own limits.
+**Thread pool and load limits** (optional; `.env.example`, "Per-process load limits"): `docker-compose.yml` starts the
+API with `UV_THREADPOOL_SIZE=8` (or the value in `/opt/geoattend/.env`). It must be in the environment the process
+starts with: libuv creates the pool while Node loads the code, so the API cannot change it itself (measured, see
+docs/audit/PERFORMANCE_TEST_REPORT.md P3). Outside docker, put it in the systemd unit (`Environment=UV_THREADPOOL_SIZE=8`),
+not only in `.env`. Password hashing uses all but two of those threads, so files and new database connections are never
+starved at a shift change; at most `EXPORT_CONCURRENCY` (2) heavy report files are built at once per API process. With
+more than one API process behind Caddy, each has its own limits.
 
 The Google Maps key is the one value that is public by design, because it is built into the dashboard. Restrict it in Google Cloud as the comments describe.
 

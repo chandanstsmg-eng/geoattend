@@ -96,6 +96,9 @@ services:
     env_file: .env
     environment:
       NODE_ENV: production
+      # libuv's thread pool (password hashing, files, DNS). Only read at process start, so it is set here, not by
+      # the API; hashing uses all but two threads (apps/api/src/lib/threadpool.ts, docs/UBUNTU-SERVER.md).
+      UV_THREADPOOL_SIZE: ${UV_THREADPOOL_SIZE:-8}
       # The API refuses to start with a superuser or with one login for both.
       DATABASE_URL: postgresql://geoattend_owner:${PG_OWNER_PASSWORD}@db:5432/geoattend
       APP_DATABASE_URL: postgresql://geoattend_tenant:${PG_TENANT_PASSWORD}@db:5432/geoattend
