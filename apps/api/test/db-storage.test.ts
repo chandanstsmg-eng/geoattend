@@ -86,7 +86,13 @@ describe('scheduled jobs endpoint', () => {
     app = createApp();
     await request(app).get('/health/sweep').expect(404);
     config.jobs.cronSecret = 'x'.repeat(40);
-    await request(app).get('/health/sweep').set('Authorization', `Bearer ${'y'.repeat(40)}`).expect(404);
+    // Configured: 401 (what Vercel's cron log reports) without the secret, with a wrong one, a shorter or longer one,
+    // or the right value without the Bearer prefix.
+    await request(app).get('/health/sweep').expect(401);
+    await request(app).get('/health/sweep').set('Authorization', `Bearer ${'y'.repeat(40)}`).expect(401);
+    await request(app).get('/health/sweep').set('Authorization', `Bearer ${'x'.repeat(39)}`).expect(401);
+    await request(app).get('/health/sweep').set('Authorization', `Bearer ${'x'.repeat(41)}`).expect(401);
+    await request(app).get('/health/sweep').set('Authorization', 'x'.repeat(40)).expect(401);
     const r = await request(app).get('/health/sweep').set('Authorization', `Bearer ${'x'.repeat(40)}`).expect(200);
     expect(r.body.ok).toBe(true);
     const runs = await getPool().query(`SELECT count(*) FROM job_runs`);
