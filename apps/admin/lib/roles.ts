@@ -61,6 +61,8 @@ const PAGES: Record<string, readonly AdminRole[]> = {
   '/reports/employee-month': OPS,
   '/notifications': ALL,
   '/privacy': ALL,
+  // Company billing: the owner pays; the accountant sees invoices and payments read-only (the API agrees).
+  '/billing': PAY,
 };
 
 const matches = (href: string, path: string) => (href === '/' ? path === '/' : path === href || path.startsWith(`${href}/`));
