@@ -82,6 +82,7 @@ All new, generated on the production side, stored in a secret manager (or chmod-
 | `JWT_SECRET` | `openssl rand -base64 48` | everyone signs in again (company **and** platform sessions, F-M3) |
 | `STORAGE_SIGNING_KEY` | `openssl rand -base64 48` | open upload/download links (≤ 5 min) fail |
 | `FIELD_ENCRYPTION_KEY` | `openssl rand -base64 32` | **do not rotate** without a re-encryption tool: stored account numbers become unreadable |
+| `BACKUP_ENCRYPTION_KEY` | `openssl rand -base64 32` | rotating is safe for new backups; **keep every old key** as long as backups made with it are retained (30 days off-site), or they cannot be restored |
 | DB owner and tenant passwords (`PG_OWNER_PASSWORD`, `PG_TENANT_PASSWORD`, or the managed DB's) | provider / `openssl rand -hex 32` | update both URLs, restart |
 | `PG_PASSWORD` (compose superuser) | `openssl rand -hex 32` | used once at init |
 | S3 / MinIO application key | provider console, bucket-scoped | restart API |
@@ -139,8 +140,16 @@ All new, generated on the production side, stored in a secret manager (or chmod-
 - [ ] Provider point-in-time recovery on, retention ≥ 7 days, **plus** `npm run db:backup:production` on a schedule
       (`deploy/geoattend-backup.timer`) with off-site copy (BACKUPS.md).
 - [ ] Photos backed up separately (bucket versioning or replication; no lifecycle expiry).
-- [ ] `FIELD_ENCRYPTION_KEY` and DB credentials stored with the backup secrets (a dump without the key cannot show
-      bank account numbers).
+- [ ] **Key custody** (BACKUPS.md "Keys"): `FIELD_ENCRYPTION_KEY` and `BACKUP_ENCRYPTION_KEY` (plus `JWT_SECRET`, DB
+      passwords) in the password manager, readable by two named people, labelled with their fingerprints
+      (`npm run keys:fingerprint -w @geoattend/api`), **and** a sealed offline copy held by two people away from the
+      servers and the bucket. Neither key is ever in a backup or the bucket. Today the only known copy of the Vercel
+      `FIELD_ENCRYPTION_KEY` besides Vercel itself is a file in `D:\vdeploy\secrets` (not opened by the audit): move it.
+- [ ] `BACKUP_ENCRYPTION_KEY` generated (`openssl rand -base64 32`, different from `FIELD_ENCRYPTION_KEY`) and set on the
+      machine that runs `db:backup:production`, with `FIELD_ENCRYPTION_KEY_ID` (or the key); the job refuses to run in
+      production without them.
+- [ ] One restore drill with the custody copies only: `db:restore` must print "FIELD_ENCRYPTION_KEY matches the backup"
+      and "one of N decrypted".
 - [ ] A restore drill on a new database has been done on the production setup and timed (`npm run db:restore`
       creates a new database only).
 - [ ] `BACKUP_MAX_AGE_HOURS` alert reaches someone.

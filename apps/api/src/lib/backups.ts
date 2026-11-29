@@ -27,7 +27,16 @@ export interface BackupManifest {
   databases?: string[];
   tablesMatching?: number;
   tablesDifferent?: string[];
+  /** Sizes and SHA-256 of the files as stored: for an encrypted backup, of the encrypted file. */
   files: Array<{ path: string; size: number; sha256: string }>;
+  /** How the dump is encrypted (lib/backup-crypto.ts). Absent: a plain dump, from before encryption at rest. */
+  encryption?: import('./backup-crypto.js').EncryptionRecord;
+  /** Fingerprint of the FIELD_ENCRYPTION_KEY the dump's bank account numbers need (lib/backup-keys.ts). Never the key. */
+  fieldKeyId?: string;
+  /** Problems that did not make the backup fail (e.g. a restore-check scratch database left behind). */
+  warnings?: string[];
+  /** Row count and content checksum of every table, taken in the dump's own snapshot (lib/table-checksums.ts). */
+  tables?: import('./table-checksums.js').TableFingerprints;
   /** The off-site copy, read back and checked byte for byte (scripts/backup-production.ts). */
   offsite?: { bucket: string; key: string; sha256: string; verifiedAt: string };
 }
@@ -74,7 +83,7 @@ export async function describeFolder(dir: string) {
 
 /** Never replaces a manifest: a backup's record of itself is written once. */
 export function writeManifest(location: string, m: BackupManifest) {
-  fs.writeFileSync(manifestPath(location, m.kind), JSON.stringify(m, null, 1), { flag: 'wx' });
+  fs.writeFileSync(manifestPath(location, m.kind), JSON.stringify(m, null, 1), { flag: 'wx', mode: 0o600 });
 }
 
 /** Checks one backup. `deep` reads every byte. */
@@ -112,7 +121,7 @@ function backupsIn(dir: string) {
   const found: Array<{ name: string; kind: BackupInfo['kind'] }> = [];
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     if (e.isDirectory() && e.name.startsWith('pg-online-')) found.push({ name: e.name, kind: 'online' });
-    else if (e.isFile() && /^geoattend-.*\.dump$/.test(e.name)) found.push({ name: e.name, kind: 'dump' });
+    else if (e.isFile() && /^geoattend-.*\.dump(\.enc)?$/.test(e.name)) found.push({ name: e.name, kind: 'dump' });
   }
   return found.sort((a, b) => b.name.replace(/^\D+/, '').localeCompare(a.name.replace(/^\D+/, '')));
 }

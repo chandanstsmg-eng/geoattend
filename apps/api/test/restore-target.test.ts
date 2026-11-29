@@ -3,7 +3,8 @@ import crypto from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import pg from 'pg';
 import { dropDatabase, ensureDatabase } from '../src/db/postgres.js';
-import { assertRestoreTarget, clientEnvironment, databaseName, ensureTenantRole, prepareRestoreTarget, withDatabase } from '../src/db/restore-target.js';
+import { assertRestoreTarget, clientEnvironment, databaseName, dropScratchDatabase, ensureTenantRole, prepareRestoreTarget, withDatabase } from '../src/db/restore-target.js';
+import { config } from '../src/config.js';
 
 const live = `geoattend_test_live_${crypto.randomBytes(3).toString('hex')}`;
 const made: string[] = [];
@@ -102,4 +103,27 @@ describe('restore target', () => {
     expect(url).toBe('postgresql://u:p%40ss@db.internal:5432/recovered?sslmode=require');
     expect(clientEnvironment(url)).toEqual({ password: 'p@ss', url: 'postgresql://u@db.internal:5432/recovered?sslmode=require' });
   });
+
+  it('drops a restore-check scratch database although another role is connected for a moment (drill: autovacuum after a large restore)', async () => {
+    const name = `geoattend_restore_check_${Date.now()}${crypto.randomInt(1000)}`;
+    await ensureDatabase(name);
+    made.push(name);
+    // A session of another role (the superuser here, an autovacuum worker in the drill) is in the new database.
+    const other = new pg.Client({ connectionString: `postgresql://geoattend:${encodeURIComponent(config.pgPassword)}@localhost:${config.pgPort}/${name}` });
+    await other.connect();
+    const owner = new pg.Client({ connectionString: withDatabase(liveUrl, 'postgres') });
+    await owner.connect();
+    // What the job did before: FORCE as a login that is not a superuser is refused outright.
+    const act = (await owner.query(`select usename, backend_type from pg_stat_activity where datname = $1`, [name])).rows;
+    const res = await owner.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`).then(() => 'dropped', (e: any) => e.code);
+    expect({ n: act.length, res }).toEqual({ n: 1, res: '42501' });
+    await owner.end();
+    setTimeout(() => void other.end(), 1500);
+    await dropScratchDatabase(withDatabase(liveUrl, 'postgres'), name, 20_000);
+    const c = new pg.Client({ connectionString: liveUrl });
+    await c.connect();
+    expect((await c.query('SELECT 1 FROM pg_database WHERE datname = $1', [name])).rowCount).toBe(0);
+    await c.end();
+    await expect(dropScratchDatabase(withDatabase(liveUrl, 'postgres'), live)).rejects.toThrow(/not a scratch database/);
+  }, 60_000);
 });

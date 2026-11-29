@@ -15,6 +15,8 @@ indicative, not a benchmark.
 |---|---|---|
 | HIGH | Two shift starts of different shifts arriving together created **two open sessions** for one employee (C2) | **Fixed**: migration 041 (unique partial index) |
 | HIGH | Retention job's "photo still in use?" check scanned `attendance_records` once per photo: **778.8 s** for one company with 12,848 old photos; the job fails hourly past the 30 s timeout | **Fixed**: migration 042 (0.93 s) |
+| HIGH | Backups not encrypted at rest; `FIELD_ENCRYPTION_KEY` in no backup (BACKUP_AND_RECOVERY_PLAN.md) | **Fixed** (branch au-bak, ec2485e, 6fa1c14): AES-256-GCM envelope + SSE; key fingerprint in manifest, restore refuses the wrong key |
+| MEDIUM | Restore proof by row counts only; restore check failed on `pg_stat_statements` | **Fixed** (branch au-bak, 803a81e, 5e1149a) |
 | MEDIUM | Only a client-side 30 s query timeout: the server kept running a statement after the request gave up; no limit on idle transactions | **Fixed**: `statement_timeout` / `idle_in_transaction_session_timeout` on both logins |
 | MEDIUM | PostgreSQL error `detail` (full row values: e-mail, password hash, coordinates) written to the production log on unhandled errors | **Fixed**: `lib/logger.ts` |
 | MEDIUM | Restore check failed on every run when the verify login could not create roles (`permission denied to create role`); docs did not say the role was needed | **Fixed**: checked first with a clear message, documented (see BACKUP_AND_RECOVERY_PLAN.md) |
@@ -23,7 +25,7 @@ indicative, not a benchmark.
 | MEDIUM | Location coordinates outlive location retention: `tracking_sessions.last_latitude/longitude`, `attendance_records.evidence_*`, `absence_intervals.last_known_*`, audit `before/after` data | Open (privacy policy decision) |
 | MEDIUM | Photos are never deleted unless `PHOTO_AUTO_DELETE_ENABLED` is set (off by default, pending legal review) | Open (policy) |
 | MEDIUM | The owner login (held by the API process) can `TRUNCATE` or disable the trigger of `audit_logs`; immutability holds only against the restricted login | Open, documented limit |
-| LOW | Retention deletes are single statements: 742,163 location rows took 4.70 s; a backlog of a few million rows for one company exceeds the 30 s statement limit and the job would never catch up | Open (modules/jobs/retention.ts, owner: api agent) |
+| LOW | Retention deletes are single statements: 742,163 location rows took 4.70 s; a backlog of a few million rows for one company exceeds the 30 s statement limit and the job would never catch up | **Fixed** (branch au-bak, 5d077ac): batches of 10,000 rows per statement, 120 s budget per run, rest on the next run (`test/retention-batches.test.ts`) |
 | LOW | Restricted login may `UPDATE` approved `payslips` / `payroll_runs` rows (only `DELETE` is refused by trigger), and holds `UPDATE, DELETE` on `audit_logs` (refused by trigger, but granted) | Open |
 | LOW | Reports run parallel queries on one transaction client (`reports.routes.ts` roster via `mapLimit` inside payroll approval): node-postgres deprecation, breaks on pg 9 | Open (modules owner) |
 | LOW | `FIELD_ENCRYPTION_KEY` has one version (`v1`) and no re-encryption path: a key rotation would make every stored account number unreadable | Open |
@@ -234,12 +236,21 @@ time, or adding `SET LOCAL lock_timeout` once a retry exists.
 | b7cffcb | Migration 043 administrator sites in company (T-06) | `migrations/043_admin_sites_in_company.sql`, `docs/migrations/043_rollback.sql`, `test/migration-043.test.ts` |
 | 03ce252 | Tenant role checked before a restore target is created | `src/db/restore-target.ts`, `scripts/restore.ts`, `scripts/backup-production.ts` |
 
-No file under `apps/api/src/modules/**` was changed.
+| ec2485e | Backups encrypted at rest (AES-256-GCM envelope, `BACKUP_ENCRYPTION_KEY`), SSE on uploads, owner-only files (branch au-bak) | `src/lib/backup-crypto.ts`, `src/lib/backup-io.ts`, `src/lib/backup-offsite.ts`, `scripts/backup*.ts`, `scripts/restore.ts`, `test/backup-encryption.test.ts` |
+| 6fa1c14 | `FIELD_ENCRYPTION_KEY` fingerprint in every backup; restore refuses the wrong key, probes one account (au-bak) | `src/lib/backup-keys.ts`, `scripts/key-fingerprint.ts`, `test/backup-keys.test.ts` |
+| 803a81e | Per-table content checksums in the manifest and in both restore checks (au-bak) | `src/lib/table-checksums.ts`, `test/table-checksums.test.ts` |
+| 5e1149a | Monitoring extensions left out of restores (au-bak) | `src/lib/restore-extensions.ts`, `test/restore-extensions.test.ts` |
+| 5d077ac | Retention deletes in batches with a time budget (au-bak) | `src/modules/jobs/retention.ts`, `test/retention-batches.test.ts` |
+| fa2918e | Scratch database drop without FORCE first; drop failure no longer hides the check result (drill finding, au-bak) | `src/db/restore-target.ts`, `scripts/backup-production.ts`, `test/restore-target.test.ts` |
+| ca57220 | Wrong keys refused from the header before hashing/decrypting (au-bak) | `src/lib/backup-io.ts`, `scripts/restore.ts` |
+
+No file under `apps/api/src/modules/**` was changed on branch au-db; on au-bak only `modules/jobs/retention.ts` and
+`modules/employees/pay-identity.ts` (shared `bankAccountContext`).
 
 ## 11. Recommendations for other owners
 
-1. `modules/jobs/retention.ts`: delete in batches (e.g. 50,000 rows per statement, loop) and count with `count(*)`
-   instead of `RETURNING id`; rewrite `p.id = ANY(fp.photo_ids)` as `fp.photo_ids @> ARRAY[p.id]` and add a GIN index
+1. `modules/jobs/retention.ts`: ~~delete in batches and count with `count(*)` instead of `RETURNING id`~~ (done,
+   5d077ac: 10,000 rows per statement, 120 s budget); still open: rewrite `p.id = ANY(fp.photo_ids)` as `fp.photo_ids @> ARRAY[p.id]` and add a GIN index
    if face profiles grow.
 2. `modules/reports/reports.routes.ts`: do not run `mapLimit` queries on a bound transaction client (pg 9).
 3. Revoke `UPDATE, DELETE` on `audit_logs` and `UPDATE` on `payslips` from the tenant, or add an update trigger to

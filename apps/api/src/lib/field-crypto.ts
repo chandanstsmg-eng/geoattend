@@ -12,6 +12,7 @@
 import crypto from 'node:crypto';
 import { config, fieldKeyBytes, fieldKeyProblem } from '../config.js';
 import { logger } from './logger.js';
+import { keyFingerprint } from './backup-crypto.js';
 
 const VERSION = 'v1';
 let cachedKey: Buffer | null = null;
@@ -30,6 +31,15 @@ function key(): Buffer {
   }
   return cachedKey;
 }
+
+/**
+ * The configured key's public fingerprint (lib/backup-crypto.ts keyFingerprint): backups record it so a restore can
+ * tell whether the right FIELD_ENCRYPTION_KEY is set. Never the key itself.
+ */
+export const fieldKeyId = () => keyFingerprint(key(), 'field');
+
+/** What a bank account number is bound to (its AAD): shared by the pay-identity module and the restore check. */
+export const bankAccountContext = (employeeId: string) => `employee_pay_identity.bank_account:${employeeId}`;
 
 /** Tests only: forget the key, so a changed configuration is read again. */
 export const resetFieldKeyForTests = () => void (cachedKey = null);

@@ -64,6 +64,42 @@ export async function ensureTenantRole(url: string) {
   }
 }
 
+/**
+ * Drops a scratch database made by a restore check, as a login that is not a superuser.
+ *
+ * Found in the backup drill (29 Nov 2026, PostgreSQL 18): right after a large restore an autovacuum worker is busy in the
+ * new database, and `DROP DATABASE … WITH (FORCE)` by the verify login fails with "permission denied to terminate
+ * process" (only superusers / pg_signal_autovacuum_worker may end it). A plain DROP lets the server stop autovacuum
+ * itself, so that is tried first; FORCE only when ordinary sessions of this login remain; another role's session
+ * is waited for, up to `waitMs`.
+ */
+export async function dropScratchDatabase(adminUrl: string, name: string, waitMs = 60_000) {
+  if (!/^geoattend_restore_check_\d+$/.test(name)) throw new Error(`Refusing to drop ${name}: not a scratch database.`);
+  const deadline = Date.now() + waitMs;
+  const client = new pg.Client({ connectionString: adminUrl });
+  await client.connect();
+  try {
+    for (;;) {
+      try {
+        await client.query(`DROP DATABASE IF EXISTS "${name}"`);
+        return;
+      } catch (err: any) {
+        if (err?.code !== '55006') throw err; // 55006: still in use by other sessions
+      }
+      try {
+        await client.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+        return;
+      } catch (err: any) {
+        if (err?.code !== '42501' && err?.code !== '55006') throw err; // 42501: a session we may not end
+        if (Date.now() >= deadline) throw new Error(`The scratch database ${name} could not be dropped (another role is still connected): drop it by hand.`);
+      }
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+  } finally {
+    await client.end().catch(() => undefined);
+  }
+}
+
 /** Connection settings for pg_dump / pg_restore, so the password is not on the command line. */
 export function clientEnvironment(url: string) {
   const u = new URL(url);
