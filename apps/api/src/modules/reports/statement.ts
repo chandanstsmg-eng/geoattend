@@ -19,7 +19,7 @@ import { z } from 'zod';
 import { DateTime } from 'luxon';
 import { asSupervisor, one, q } from '../../db/pool.js';
 import { mount, route } from '../../lib/http.js';
-import { heavyExport } from '../../lib/busy.js';
+import { heavyExport, yieldToEventLoop } from '../../lib/busy.js';
 import { config } from '../../config.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { audit } from '../../lib/audit.js';
@@ -179,8 +179,15 @@ export async function buildStatements(s: StatementScope): Promise<Statement[]> {
     }
     return m;
   });
-  return people
-    .map((p): Statement => {
+  // Twenty people at a time, with a turn for other requests in between (one JavaScript thread serves everyone).
+  const built: Statement[] = [];
+  for (const [n, p] of people.entries()) {
+    if (n && n % 20 === 0) await yieldToEventLoop();
+    built.push(statementOf(p));
+  }
+  return built.sort((a, b) => a.employee.fullName.localeCompare(b.employee.fullName) || a.employee.id.localeCompare(b.employee.id));
+
+  function statementOf(p: any): Statement {
       const days = dates.map((date, i) => judgeDay(date, today, byDayEmployee[i]!.get(p.id) ?? [], work.get(`${p.id}|${date}`), p));
       const t = totalsOf.get(p.id);
       const present = t?.present ?? 0;
@@ -220,15 +227,22 @@ export async function buildStatements(s: StatementScope): Promise<Statement[]> {
           attendancePercent: present + absent > 0 ? Math.round((present / (present + absent)) * 1000) / 10 : null,
         },
       };
-    })
-    .sort((a, b) => a.employee.fullName.localeCompare(b.employee.fullName) || a.employee.id.localeCompare(b.employee.id));
+  }
 }
+
+const weekdays = new Map<string, string>();
+/** Mon, Tue… of a date (cached: asked for every employee and day of a bulk statement). */
+const weekdayOf = (date: string) => {
+  let w = weekdays.get(date);
+  if (w === undefined) weekdays.set(date, (w = DateTime.fromISO(date).toFormat('ccc')));
+  return w;
+};
 
 /** One day of one employee, by periodSummary's rules (reports.routes.ts). */
 function judgeDay(date: string, today: string, shifts: any[], w: { regular: number; overtime: number; incomplete: boolean } | undefined, p: any): StatementDay {
   const day: StatementDay = {
     date,
-    weekday: DateTime.fromISO(date).toFormat('ccc'),
+    weekday: weekdayOf(date),
     shifts: shifts.map((r) => ({ name: r.shift_name, start: String(r.start_time).slice(0, 5), end: String(r.end_time).slice(0, 5), workplace: r.workplace_name })),
     status: 'WEEK_OFF',
     statusText: 'Week off',
