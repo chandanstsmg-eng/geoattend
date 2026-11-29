@@ -14,8 +14,31 @@ const errors = [...productionConfigErrors(process.env)];
 if (!config.isProduction) errors.unshift('NODE_ENV must be production on a staging or production server.');
 
 const has = (...names: string[]) => names.every((n) => (process.env[n] ?? '').trim() !== '');
+const env = (n: string) => (process.env[n] ?? '').trim().toLowerCase();
+
+/** E-mail: the provider the API would pick (config.email.provider) and whether its own settings are present. */
+const mail = config.email.provider;
+const mailReady: Record<string, boolean> = {
+  smtp: has('SMTP_URL'),
+  ses: has('AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY'),
+  postmark: has('POSTMARK_SERVER_TOKEN'),
+  outbox: false, // development and tests only: nothing leaves the server
+  none: false,
+};
+const mailWebhook = mail === 'ses' ? has('EMAIL_WEBHOOK_SNS_TOPIC_ARN') : mail === 'postmark' ? has('EMAIL_WEBHOOK_USER', 'EMAIL_WEBHOOK_PASSWORD') : false;
+
+/** Payments: PAYMENT_GATEWAY (razorpay | mock | unset); unset means no online payments, bank transfers only. */
+const gateway = env('PAYMENT_GATEWAY');
+const gatewayReady = gateway === 'razorpay' && has('RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET', 'RAZORPAY_WEBHOOK_SECRET');
+
+/** SMS (sign-in codes) arrives with the auth work; until then SMS_PROVIDER is only reported. `log` never sends. */
+const sms = env('SMS_PROVIDER');
+
 const integrations: [string, boolean][] = [
-  ['SMTP e-mail (SMTP_URL)', has('SMTP_URL')],
+  [`E-mail (EMAIL_PROVIDER=${mail}${mail === 'smtp' ? ', SMTP_URL' : mail === 'ses' ? ', AWS keys' : mail === 'postmark' ? ', POSTMARK_SERVER_TOKEN' : ''})`, mailReady[mail] ?? false],
+  [`E-mail bounce webhook (${mail === 'ses' ? 'EMAIL_WEBHOOK_SNS_TOPIC_ARN' : mail === 'postmark' ? 'EMAIL_WEBHOOK_USER, EMAIL_WEBHOOK_PASSWORD' : 'ses or postmark only'})`, mailWebhook],
+  [`Online payments (PAYMENT_GATEWAY=${gateway || 'unset'}${gateway === 'razorpay' ? ', RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET' : ''})`, gatewayReady],
+  [`SMS codes (SMS_PROVIDER=${sms || 'unset'})`, sms !== '' && sms !== 'log'],
   ['Alert delivery (ALERT_WEBHOOK_URL or OPS_ALERT_EMAILS)', has('ALERT_WEBHOOK_URL') || has('OPS_ALERT_EMAILS')],
   ['Monitoring token (OPS_TOKEN)', has('OPS_TOKEN')],
   ['Expo push (EXPO_PUSH_ENABLED, EXPO_ACCESS_TOKEN)', config.push.expoPushEnabled && has('EXPO_ACCESS_TOKEN')],
