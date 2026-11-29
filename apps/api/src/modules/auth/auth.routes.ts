@@ -11,7 +11,7 @@ import { checkDeviceAtLogin } from '../devices/devices.routes.js';
 import { getSettings } from '../settings/settings.service.js';
 import { writeNewCompanyPayrollSettings } from '../payroll/defaults.js';
 import { companyUsage, getPlatformSettings, suspendedError } from '../../lib/company.js';
-import { consumeAccountToken, findAccountToken, issueAccountToken, resetText, sendAccountMail } from '../../lib/account-tokens.js';
+import { consumeAccountToken, findAccountToken, issueAccountToken, sendPasswordResetMail } from '../../lib/account-tokens.js';
 import { ceiling, refreshLimiters } from '../../lib/rate-limits.js';
 import { destinationHash, issueOtp, resendOtp, verifyOtp } from '../../lib/otp.js';
 import { smsAvailable } from '../../lib/sms/index.js';
@@ -420,7 +420,7 @@ mount(authRouter, '/api/v1/auth', 'auth', [
         const u = await one(`SELECT u.id, u.email, u.full_name, u.org_id, u.is_active, o.status AS org_status FROM users u JOIN organizations o ON o.id = u.org_id WHERE lower(u.email) = lower($1)`, [body.email]);
         if (!u || !u.is_active || u.org_status !== 'ACTIVE') return;
         const link = await tx((db) => issueAccountToken(u.id, 'PASSWORD_RESET', null, db));
-        const sent = await sendAccountMail(u.email, 'Reset your TimeSync password', resetText({ fullName: u.full_name, url: link.url }));
+        const sent = await sendPasswordResetMail(u, link);
         await audit({ actor: null, orgId: u.org_id, action: sent ? 'auth.password_reset_requested' : 'auth.password_reset_not_delivered', resourceType: 'user', resourceId: u.id, req });
       })();
       // The answer does not wait for the e-mail, so its timing does not reveal whether the account exists.

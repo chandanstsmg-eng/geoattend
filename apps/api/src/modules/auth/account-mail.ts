@@ -30,7 +30,8 @@ async function send(template: 'password_changed' | 'account_security_notice', to
 export function sendPasswordChanged(u: { email: string; full_name?: string | null; org_id?: string | null }, how: 'RESET_LINK' | 'RESET_CODE' | 'CHANGED') {
   const when = new Date().toUTCString();
   const text = `Hello ${u.full_name ?? ''},\n\nThe password of your TimeSync account was ${how === 'CHANGED' ? 'changed' : 'reset'} on ${when}. Every device signed in to it has been signed out.\n\nIf this was not you, reset your password now with "Forgot password" and tell your company's administrator.\n`;
-  return send('password_changed', u.email, { subject: 'Your TimeSync password was changed', text, fullName: u.full_name ?? null, when, how }, u.org_id);
+  // changedAt / recipientName: the template's fields (API-CONTRACT-MAIL.md); subject and text are the plain fallback.
+  return send('password_changed', u.email, { subject: 'Your TimeSync password was changed', text, fullName: u.full_name ?? null, recipientName: u.full_name || null, when, changedAt: new Date().toISOString(), how }, u.org_id);
 }
 
 const NOTICE_TEXT: Record<NoticeKind, (d: Record<string, any>) => { subject: string; body: string }> = {
@@ -46,5 +47,6 @@ export function sendSecurityNotice(to: string, kind: NoticeKind, data: Record<st
   const { subject, body } = NOTICE_TEXT[kind](data);
   const hello = data.fullName ? `Hello ${data.fullName},\n\n` : 'Hello,\n\n';
   const text = `${hello}${body}\n\nIf you did not expect this, contact your company's administrator.\n`;
-  return send('account_security_notice', to, { subject, text, kind, ...data }, orgId);
+  // event / occurredAt: the template's required fields (a plain sentence of at most 200 characters, and when it happened).
+  return send('account_security_notice', to, { subject, text, kind, ...data, event: body.length <= 200 ? body : subject, occurredAt: new Date().toISOString(), recipientName: (data.fullName as string | undefined) || null }, orgId);
 }

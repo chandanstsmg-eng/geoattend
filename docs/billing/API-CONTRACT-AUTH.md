@@ -157,8 +157,12 @@ the company owner (and, for an owner's own request, TimeSync support via the pla
 
 ## E-mail templates used (mail agent)
 
-`otp` (data: `code`, `purpose`, `expiresInMinutes`, `fullName?`), `password_reset` (link, existing flow),
-`email_change_verify` (data: `code`, `expiresInMinutes`, `newEmail`), `password_changed` (data: `fullName`, `when`),
-`account_security_notice` (data: `kind` ∈ `EMAIL_CHANGED` | `PHONE_CHANGED` | `PHONE_REMOVED` | `SIGNUP_ATTEMPT_EXISTING` |
-`EMAIL_CHANGE_ATTEMPT_EXISTING` | `DELETION_REQUESTED`, plus `fullName?`, `newEmail?`, `phoneLast4?`). Every call
-also passes `subject` and `text` (plain-text fallback, used by the stub). All with `category: 'auth'`.
+Field names are the mail templates' (API-CONTRACT-MAIL.md); a required field missing makes `queueEmail` refuse the mail.
+
+`otp` (data: `code`, `expiresInMinutes`, `purpose`, `recipientName?`), `password_reset` (`resetUrl`, `expiresInMinutes`,
+`recipientName?`; lib/account-tokens.ts `sendPasswordResetMail`), `email_change_verify` (`code`, `expiresInMinutes`, `newEmail`),
+`password_changed` (`changedAt`, `recipientName?`), `account_security_notice` (`event` — one sentence, `occurredAt`,
+`recipientName?`; plus `kind` ∈ `EMAIL_CHANGED` | `PHONE_CHANGED` | `PHONE_REMOVED` | `SIGNUP_ATTEMPT_EXISTING` |
+`EMAIL_CHANGE_ATTEMPT_EXISTING` | `DELETION_REQUESTED`). Every call also passes `subject` and `text` (plain-text
+fallback). All with `category: 'auth'` (sent at once). Invitations have no template yet: `sendAccountMail` sends them as
+plain text through the configured provider (EMAIL_PROVIDER), not stored.

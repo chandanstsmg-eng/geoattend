@@ -207,3 +207,32 @@ describe('deactivation and suspension end sessions at once', () => {
     await request(app).post('/api/v1/auth/refresh').send({ refreshToken: refresh }).expect(401);
   });
 });
+
+describe('auth mail goes through the real mail queue (lib/email), not only the test outboxes', () => {
+  // The test outboxes are filled before queueEmail runs; a template field missing makes queueEmail throw and the mail
+  // is then never sent. These read email_messages, where only a rendered, provider-accepted mail is recorded.
+  const sent = async (to: string) => (await q(`SELECT template, status, body_html FROM email_messages WHERE lower(to_address) = lower($1) ORDER BY created_at`, [to])).map((r) => ({ template: r.template, status: r.status, stored: r.body_html !== null }));
+
+  it('reset link, reset code and password_changed are sent; codes and links are never stored', async () => {
+    const e = await signedInEmployee();
+    await post(app, '/forgot-password', { email: e.email }).expect(202);
+    const token = [...testOutbox].reverse().find((m) => m.to === e.email)!.text.match(/#token=([A-Za-z0-9_-]+)/)![1]!;
+    await post(app, '/reset-password', { token, newPassword: NEW_PASSWORD }).expect(200);
+    const r = await post(app, '/password-reset/request-otp', { email: e.email }).expect(202);
+    await post(app, '/password-reset/confirm-otp', { challengeToken: r.body.challengeToken, code: lastCode(e.email, 'PASSWORD_RESET'), newPassword: `${NEW_PASSWORD}x` }).expect(200);
+    const mails = await sent(e.email);
+    expect(mails.map((m) => m.template)).toEqual(['password_reset', 'password_changed', 'otp', 'password_changed']);
+    expect(mails.every((m) => m.status === 'SENT')).toBe(true);
+    expect(mails.filter((m) => m.template === 'password_reset' || m.template === 'otp').every((m) => !m.stored)).toBe(true);
+  });
+
+  it('every security notice renders and is sent', async () => {
+    const { sendSecurityNotice } = await import('../src/modules/auth/account-mail.js');
+    const to = `notice-${crypto.randomUUID()}@auth.test`;
+    const kinds = ['EMAIL_CHANGED', 'PHONE_CHANGED', 'PHONE_REMOVED', 'SIGNUP_ATTEMPT_EXISTING', 'EMAIL_CHANGE_ATTEMPT_EXISTING', 'DELETION_REQUESTED'] as const;
+    for (const k of kinds) await sendSecurityNotice(to, k, { fullName: 'Asha', newEmail: 'new@auth.test', phoneLast4: '4321', requesterName: 'Ravi', requesterEmail: 'ravi@auth.test' }, base.orgId);
+    const mails = await sent(to);
+    expect(mails).toHaveLength(kinds.length);
+    expect(mails.every((m) => m.template === 'account_security_notice' && m.status === 'SENT')).toBe(true);
+  });
+});

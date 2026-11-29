@@ -180,6 +180,7 @@ async function deliver(m: { id: string; purpose: OtpPurpose; channel: OtpChannel
       purpose: m.purpose,
       expiresInMinutes: minutes,
       fullName: m.fullName,
+      recipientName: m.fullName,
       ...(template === 'email_change_verify' ? { newEmail: m.to } : {}),
     },
   });
