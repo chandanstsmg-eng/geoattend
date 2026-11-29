@@ -48,6 +48,7 @@ export async function issueAndNotify(db: Queryable, instalmentId: string, issueD
       support: await supportContact(db),
       subject: `TimeSync invoice ${invoice.number}: ${rupees(Number(invoice.total_paise))} due ${invoice.due_date}`,
       lines: [`Your TimeSync invoice ${invoice.number} is attached.`],
+      extra: { invoiceId: invoice.id },
     }),
   });
   return { invoice, created };

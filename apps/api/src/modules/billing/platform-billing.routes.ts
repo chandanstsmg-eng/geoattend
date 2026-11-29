@@ -166,7 +166,8 @@ const subMail = (orgId: string, template: 'subscription_activated' | 'subscripti
     orgId,
     to: await billingRecipients(orgId, db),
     dedupeKey: `billing-${template}:${key}`,
-    data: billingData({ company: (await one('SELECT name FROM organizations WHERE id = $1', [orgId], db))?.name ?? '', support: await supportContact(db), subject, lines }),
+    // `key` is the subscription's id for activated / renewed: the mail shows that subscription's plan and dates.
+    data: billingData({ company: (await one('SELECT name FROM organizations WHERE id = $1', [orgId], db))?.name ?? '', support: await supportContact(db), subject, lines, extra: { subscriptionId: key } }),
   });
 
 const companyParams = z.object({ id: z.guid(), instalmentId: z.guid() });

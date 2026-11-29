@@ -41,7 +41,7 @@ export async function processCompany(db: Queryable, orgId: string, today: string
         orgId,
         to: await billingRecipients(orgId, db),
         dedupeKey: `billing-renewed:${r.subscription.id}`,
-        data: billingData({ company, plan: r.plan.name, support, subject: `Your TimeSync ${r.plan.name} subscription renews on ${r.subscription.starts_on}`, lines: [`Your subscription renews for ${r.subscription.starts_on} to ${r.subscription.ends_on}.`] }),
+        data: billingData({ company, plan: r.plan.name, support, subject: `Your TimeSync ${r.plan.name} subscription renews on ${r.subscription.starts_on}`, lines: [`Your subscription renews for ${r.subscription.starts_on} to ${r.subscription.ends_on}.`], extra: { subscriptionId: r.subscription.id } }),
       });
     }
   }
@@ -69,7 +69,7 @@ export async function processCompany(db: Queryable, orgId: string, today: string
         orgId,
         to: admins,
         dedupeKey: `billing-overdue-admin:${inst.id}`,
-        data: billingData({ company, invoiceNumber: inv?.number, amountDuePaise: inv ? outstandingOf(inv) : null, dueDate: inst.due_on, support, subject: `Overdue: ${company}, invoice ${inv?.number}`, lines: [`${company} has not paid invoice ${inv?.number}, due ${inst.due_on}.`], extra: { forPlatform: true, orgId } }),
+        data: billingData({ company, invoiceNumber: inv?.number, amountDuePaise: inv ? outstandingOf(inv) : null, dueDate: inst.due_on, support, subject: `Overdue: ${company}, invoice ${inv?.number}`, lines: [`${company} has not paid invoice ${inv?.number}, due ${inst.due_on}.`], extra: { forPlatform: true, orgId, invoiceId: inst.invoice_id, daysOverdue: Math.max(1, daysBetween(inst.due_on, today)) } }),
       });
     }
   }
@@ -77,14 +77,13 @@ export async function processCompany(db: Queryable, orgId: string, today: string
   // 4. Reminders
   if (rs.enabled && rs.offsets.length) {
     const open = await q(
-      `SELECT si.*, i.number, i.total_paise, i.paid_paise AS inv_paid, i.credited_paise AS inv_credited, i.status AS inv_status, i.kind, s.plan_snapshot,
+      `SELECT si.*, i.number, i.total_paise, i.paid_paise AS inv_paid, i.credited_paise AS inv_credited, i.status AS inv_status, i.kind, s.plan_snapshot, s.grace_days,
               (SELECT max(offset_days) FROM billing_reminders r WHERE r.instalment_id = si.id) AS last_offset
        FROM subscription_instalments si JOIN invoices i ON i.id = si.invoice_id JOIN subscriptions s ON s.id = si.subscription_id
        WHERE si.org_id = $1 AND si.status IN ('DUE', 'PARTIALLY_PAID', 'OVERDUE') AND i.status IN ('ISSUED', 'PARTIALLY_PAID')`,
       [orgId],
       db,
     );
-    const due = Number((await one(`SELECT billing_due_paise FROM organizations WHERE id = $1`, [orgId], db))?.billing_due_paise ?? 0);
     for (const r of open) {
       const d = daysBetween(r.due_on, today);
       const eligible = rs.offsets.filter((o) => o <= d && (r.last_offset === null || o > r.last_offset));
@@ -107,12 +106,12 @@ export async function processCompany(db: Queryable, orgId: string, today: string
           amountDuePaise: outstanding,
           dueDate: r.due_on,
           amountPaidPaise: Number(r.inv_paid),
-          outstandingPaise: due,
+          outstandingPaise: outstanding,
           payLink: payLink(r.invoice_id),
           support,
           subject: `TimeSync invoice ${r.number}: ${rupees(outstanding)} ${when}`,
           lines: [`Invoice ${r.number} for your TimeSync ${r.plan_snapshot?.name ?? ''} subscription is ${when}.`],
-          extra: { offsetDays: offset },
+          extra: { offsetDays: offset, invoiceId: r.invoice_id, ...(offset > 0 ? { daysOverdue: offset, graceEndsOn: addDays(r.due_on, Number(r.grace_days ?? 0)) } : { daysUntilDue: -offset }) },
         }),
       });
       await q(`UPDATE billing_reminders SET recipient = $2, email_message_id = $3 WHERE id = $1`, [logged.id, to.join(', ').slice(0, 200) || null, id], db);
@@ -135,7 +134,7 @@ export async function processCompany(db: Queryable, orgId: string, today: string
         orgId,
         to: await billingRecipients(orgId, db),
         dedupeKey: `billing-expiring:${s.id}`,
-        data: billingData({ company, plan: s.plan_snapshot?.name, support, subject: `Your TimeSync subscription ends on ${s.ends_on}`, lines: [`Your ${s.plan_snapshot?.name ?? ''} subscription ends on ${s.ends_on}. Contact us to renew; your data is kept either way.`], extra: { endsOn: s.ends_on } }),
+        data: billingData({ company, plan: s.plan_snapshot?.name, support, subject: `Your TimeSync subscription ends on ${s.ends_on}`, lines: [`Your ${s.plan_snapshot?.name ?? ''} subscription ends on ${s.ends_on}. Contact us to renew; your data is kept either way.`], extra: { endsOn: s.ends_on, daysLeft: daysBetween(today, s.ends_on), subscriptionId: s.id } }),
       });
     }
   }
