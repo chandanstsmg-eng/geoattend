@@ -144,6 +144,13 @@ export const config = {
     ttlSec: int('OTP_TTL_SEC', 300),
     resendCooldownSec: int('OTP_RESEND_COOLDOWN_SEC', 60),
     maxAttempts: int('OTP_MAX_ATTEMPTS', 5),
+    /**
+     * Wrong codes per destination and purpose per hour, across resent codes (NIST SP 800-63B: a resend must not reset
+     * the guess budget). Past it, codes for that address/number are refused until the hour has passed.
+     */
+    maxFailuresPerDestinationHour: int('OTP_MAX_FAILURES_PER_DESTINATION_HOUR', 10),
+    /** Digits per code (4–10; production 6–10). 6 is below OWASP ASVS 5.0's 20 bits: see OTP_AUTHENTICATION_REPORT.md. */
+    length: int('OTP_LENGTH', 6),
     /** Codes issued per hour (database counts, all purposes) before 429 RATE_LIMITED. */
     perDestinationHour: int('OTP_MAX_PER_DESTINATION_HOUR', 5),
     perAccountHour: int('OTP_MAX_PER_ACCOUNT_HOUR', 10),
@@ -161,6 +168,8 @@ export const config = {
     msg91OtpTemplateId: str('MSG91_OTP_TEMPLATE_ID'),
     /** The variable name the DLT-approved MSG91 template uses for the code (##otp## by default). */
     msg91OtpVar: str('MSG91_OTP_VAR', 'otp'),
+    /** The DLT-registered sender header (e.g. TMSYNC), sent with each message when set. */
+    msg91SenderId: str('MSG91_SENDER_ID'),
     twilioAccountSid: str('TWILIO_ACCOUNT_SID'),
     twilioAuthToken: str('TWILIO_AUTH_TOKEN'),
     twilioFrom: str('TWILIO_FROM'),
@@ -308,6 +317,10 @@ export function otpSmsConfigErrors(env: Record<string, string | undefined>) {
   if (!Number.isInteger(ttl) || ttl < 60 || ttl > 900) e.push('OTP_TTL_SEC must be between 60 and 900 seconds (default 300).');
   const attempts = get('OTP_MAX_ATTEMPTS') ? Number(get('OTP_MAX_ATTEMPTS')) : 5;
   if (!Number.isInteger(attempts) || attempts < 1 || attempts > 10) e.push('OTP_MAX_ATTEMPTS must be between 1 and 10 (default 5).');
+  const length = get('OTP_LENGTH') ? Number(get('OTP_LENGTH')) : 6;
+  if (!Number.isInteger(length) || length < 6 || length > 10) e.push('OTP_LENGTH must be between 6 and 10 digits in production (default 6).');
+  const failures = get('OTP_MAX_FAILURES_PER_DESTINATION_HOUR') ? Number(get('OTP_MAX_FAILURES_PER_DESTINATION_HOUR')) : 10;
+  if (!Number.isInteger(failures) || failures < 3 || failures > 50) e.push('OTP_MAX_FAILURES_PER_DESTINATION_HOUR must be between 3 and 50 (default 10).');
   const cooldown = get('OTP_RESEND_COOLDOWN_SEC') ? Number(get('OTP_RESEND_COOLDOWN_SEC')) : 60;
   if (!Number.isInteger(cooldown) || cooldown < 30 || cooldown > 600) e.push('OTP_RESEND_COOLDOWN_SEC must be between 30 and 600 seconds (default 60).');
   if (get('SIGNUP_EMAIL_OTP') && !bool2(env.SIGNUP_EMAIL_OTP, true)) e.push('SIGNUP_EMAIL_OTP must not be turned off in production: a company owner must prove their e-mail address.');

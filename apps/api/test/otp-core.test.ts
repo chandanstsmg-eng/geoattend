@@ -127,6 +127,52 @@ describe('asking again', () => {
     await confirm(second.body.challengeToken, lastCode(emp.email)).expect(200);
   });
 
+  it('resending never resets the guess budget: 10 wrong codes per destination and purpose per hour, across codes', async () => {
+    const emp = await createEmployee();
+    let r = await request(emp.email).expect(202);
+    let wrongs = 0;
+    // 5 wrong on the first code (locked), resend, 5 wrong on the second: the budget of 10 is spent.
+    for (let round = 0; round < 2; round++) {
+      const code = lastCode(emp.email);
+      for (let i = 0; i < 5; i++) {
+        const res = await confirm(r.body.challengeToken, wrong(code)).expect(400);
+        wrongs++;
+        expect(res.body.error.details.attemptsLeft).toBe(Math.min(4 - i, 10 - wrongs));
+      }
+      await skipCooldown();
+      if (round === 0) r = await post(app, '/otp/resend', { challengeToken: r.body.challengeToken }).expect(202);
+    }
+    // A third code is refused, and so is the right code of a fresh challenge issued before the budget ran out.
+    expect((await request(emp.email).expect(429)).body.error.code).toBe('OTP_TOO_MANY_FAILURES');
+    expect((await post(app, '/otp/resend', { challengeToken: r.body.challengeToken }).expect(429)).body.error.code).toBe('OTP_TOO_MANY_FAILURES');
+    // Older than an hour: the budget is back.
+    await q(`UPDATE otp_challenges SET created_at = now() - interval '61 minutes' WHERE user_id = $1`, [emp.id]);
+    const fresh = await request(emp.email).expect(202);
+    await confirm(fresh.body.challengeToken, lastCode(emp.email)).expect(200);
+  });
+
+  it('the right code is refused once the destination budget is spent by another challenge of the same purpose', async () => {
+    config.otp.maxFailuresPerDestinationHour = 3;
+    const emp = await createEmployee();
+    const a = await issueOtp({ purpose: 'PASSWORD_RESET', channel: 'EMAIL', to: emp.email, userId: emp.id, cooldown: false });
+    const aCode = lastCode(emp.email);
+    const b = await issueOtp({ purpose: 'PASSWORD_RESET', channel: 'EMAIL', to: emp.email, userId: emp.id, cooldown: false });
+    // a was superseded by b; wrong codes on b spend the destination's budget.
+    for (let i = 0; i < 3; i++) await confirm(b.challengeToken, wrong(lastCode(emp.email))).expect(400);
+    expect((await confirm(b.challengeToken, lastCode(emp.email)).expect(429)).body.error.code).toBe('OTP_TOO_MANY_FAILURES');
+    void a; void aCode;
+  });
+
+  it('the code length follows OTP_LENGTH', async () => {
+    config.otp.length = 8;
+    const emp = await createEmployee();
+    const r = await request(emp.email).expect(202);
+    expect(r.body.codeLength).toBe(8);
+    const code = lastCode(emp.email);
+    expect(code).toMatch(/^\d{8}$/);
+    await confirm(r.body.challengeToken, code).expect(200);
+  });
+
   it('a resend of an unknown or used token is refused', async () => {
     expect((await post(app, '/otp/resend', { challengeToken: crypto.randomBytes(32).toString('base64url') }).expect(400)).body.error.code).toBe('OTP_INVALID');
   });

@@ -8,7 +8,8 @@
  *  - `log`    development and tests only (refused in production by productionConfigErrors): the message is kept in
  *             an in-memory outbox (`smsOutbox`) that tests read. Nothing is sent and the text is NEVER logged.
  *  - `msg91`  MSG91 Flow API with a DLT-approved template (India).
- *  - `twilio` Twilio Programmable Messaging.
+ *  - `twilio` Twilio Programmable Messaging. UNVERIFIED for India: DLT handling through Twilio is not confirmed
+ *             (docs/billing/research/OTP_SMS_INDIA.md); MSG91 is the recommended provider.
  * Real sending has not been run against either provider (no credentials): see docs/billing/OTP_AUTHENTICATION_REPORT.md.
  */
 import { config } from '../../config.js';
@@ -38,7 +39,8 @@ export const smsAvailable = () => config.sms.provider !== 'none' && !(config.isP
 
 /** The message text, for providers that take free text (Twilio). MSG91 renders its own DLT template. */
 export function smsText(input: SendSmsInput) {
-  return `${input.data.code} is your TimeSync verification code. It expires in ${input.data.expiresInMinutes} minutes. Do not share it with anyone.`;
+  // Exactly the DLT-registered text (docs/billing/OTP_AUTHENTICATION_REPORT.md): carriers block any difference.
+  return `${input.data.code} is your TimeSync verification code. It is valid for ${input.data.expiresInMinutes} minutes. Do not share it with anyone.`;
 }
 
 type Fetch = typeof fetch;
@@ -59,7 +61,7 @@ async function post(url: string, init: RequestInit): Promise<Response> {
 
 /** MSG91 Flow API: the template (registered on DLT) holds the text; the code goes in its variable. */
 export async function sendMsg91(input: SendSmsInput): Promise<SendSmsResult> {
-  const { msg91AuthKey, msg91OtpTemplateId, msg91OtpVar } = config.sms;
+  const { msg91AuthKey, msg91OtpTemplateId, msg91OtpVar, msg91SenderId } = config.sms;
   if (!msg91AuthKey || !msg91OtpTemplateId) throw new SmsUnavailableError();
   const res = await post('https://control.msg91.com/api/v5/flow', {
     method: 'POST',
@@ -67,6 +69,7 @@ export async function sendMsg91(input: SendSmsInput): Promise<SendSmsResult> {
     body: JSON.stringify({
       template_id: msg91OtpTemplateId,
       short_url: '0',
+      ...(msg91SenderId ? { sender: msg91SenderId } : {}),
       recipients: [{ mobiles: input.to.replace(/^\+/, ''), [msg91OtpVar]: input.data.code, minutes: String(input.data.expiresInMinutes) }],
     }),
   });

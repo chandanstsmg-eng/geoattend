@@ -17,7 +17,7 @@ Status: **implemented** on `bl-auth` (see docs/billing/OTP_AUTHENTICATION_REPORT
   "destination": "a•••@example.com" | "+91 ••••••3210",
   "expiresAt": "ISO time (default 5 minutes)",
   "resendAfter": "ISO time (default 60 s) — enable 'Resend code' after this",
-  "codeLength": 6
+  "codeLength": 6 // digits; OTP_LENGTH, default 6
 }
 ```
 
@@ -32,17 +32,18 @@ always show "If an account uses this address/number, we sent a 6-digit code".
 | 400 | `OTP_INVALID` | wrong code, unknown/used/replaced challenge. `details.attemptsLeft` (number) when the challenge is still open | "That code is not right" (+ attempts left) |
 | 400 | `OTP_EXPIRED` | the code is older than its TTL | offer "Send a new code" |
 | 400 | `OTP_LOCKED` | too many wrong codes (default 5) for this challenge | offer "Send a new code" |
+| 429 | `OTP_TOO_MANY_FAILURES` | too many wrong codes for this address/number and purpose in the last hour (default 10), counted ACROSS resent codes; new codes are refused too until the hour has passed | "Too many wrong codes. Try again in an hour" (no resend button) |
 | 429 | `OTP_RESEND_COOLDOWN` | asked again before `resendAfter`; `details.retryAfterSec` | count down |
 | 429 | `RATE_LIMITED` | too many codes for this address/number/account/device/network | "Try again later" |
 | 503 | `SMS_UNAVAILABLE` | signed-in phone flows only: the server has no SMS provider | hide/disable phone features |
 
-`code` is always a string of 6 digits (`^\d{6}$`, leading zeros allowed).
+`code` is a string of `codeLength` digits (6 by default, `OTP_LENGTH`; leading zeros allowed). Size the input from `codeLength`.
 
 ### `POST /otp/resend` — public
 
 Body `{ "challengeToken": string }` → **202 `Challenge`** (a NEW `challengeToken`; the old one stops working).
 429 `OTP_RESEND_COOLDOWN` before `resendAfter`. Works for every purpose (sign-up, login, reset, verify, change).
-An unknown/used token answers 202 with a decoy too (no information).
+An unknown or used token answers 400 `OTP_INVALID` (every token a client can hold was issued by a request call, which always creates a challenge, real or decoy).
 
 ---
 

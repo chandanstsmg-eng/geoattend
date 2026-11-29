@@ -24,7 +24,8 @@ import { maskEmail, maskPhone } from './sms/phone.js';
 
 export type OtpPurpose = 'SIGNUP' | 'EMAIL_VERIFY' | 'PHONE_VERIFY' | 'LOGIN' | 'PASSWORD_RESET' | 'SENSITIVE_CHANGE';
 export type OtpChannel = 'EMAIL' | 'SMS';
-export const OTP_LENGTH = 6;
+/** Digits per code (OTP_LENGTH, default 6; 4–10). */
+const otpLength = () => Math.min(10, Math.max(4, config.otp.length || 6));
 
 export interface ChallengeView {
   challengeToken: string;
@@ -57,6 +58,7 @@ export function deviceIdOf(req: Request | undefined): string | null {
   return typeof v === 'string' && v.length >= 8 && v.length <= 128 ? v : null;
 }
 
+const tooManyFailures = () => new HttpError(429, 'OTP_TOO_MANY_FAILURES', 'Too many wrong codes for this address or number. Try again in an hour.');
 const rateLimited = () => new HttpError(429, 'RATE_LIMITED', 'Too many codes were requested. Try again later.');
 
 export interface IssueOtpInput {
@@ -90,7 +92,8 @@ export async function issueOtp(input: IssueOtpInput): Promise<ChallengeView> {
   const ip = input.req?.ip ?? null;
   const deviceId = deviceIdOf(input.req);
   const id = crypto.randomUUID();
-  const code = String(crypto.randomInt(0, 10 ** OTP_LENGTH)).padStart(OTP_LENGTH, '0');
+  const length = otpLength();
+  const code = String(crypto.randomInt(0, 10 ** length)).padStart(length, '0');
   const ticket = crypto.randomBytes(32).toString('base64url');
   const o = config.otp;
 
@@ -102,13 +105,15 @@ export async function issueOtp(input: IssueOtpInput): Promise<ChallengeView> {
         `SELECT count(*) FILTER (WHERE destination_hash = $1)::int AS dest,
                 count(*) FILTER (WHERE $2::uuid IS NOT NULL AND user_id = $2::uuid)::int AS account,
                 count(*) FILTER (WHERE $3::text IS NOT NULL AND device_id = $3)::int AS device,
-                count(*) FILTER (WHERE $4::text IS NOT NULL AND ip = $4)::int AS ip
+                count(*) FILTER (WHERE $4::text IS NOT NULL AND ip = $4)::int AS ip,
+                COALESCE(sum(attempts) FILTER (WHERE destination_hash = $1 AND purpose = $5), 0)::int AS failures
          FROM otp_challenges
          WHERE created_at > now() - interval '1 hour'
            AND (destination_hash = $1 OR user_id = $2::uuid OR device_id = $3 OR ip = $4)`,
-        [destHash, input.userId, deviceId, ip],
+        [destHash, input.userId, deviceId, ip, input.purpose],
         db,
       );
+      if (counts.failures >= o.maxFailuresPerDestinationHour) throw tooManyFailures();
       if (counts.dest >= o.perDestinationHour || counts.account >= o.perAccountHour || counts.device >= o.perDeviceHour || counts.ip >= o.perIpHour) throw rateLimited();
       if (input.cooldown !== false) {
         const open = await one(
@@ -142,7 +147,7 @@ export async function issueOtp(input: IssueOtpInput): Promise<ChallengeView> {
     if (input.background && !config.isTest) send.catch((err) => logger.error({ err: (err as Error).message, purpose: input.purpose, channel: input.channel }, 'one-time code could not be delivered'));
     else await send;
   }
-  return { challengeToken: ticket, channel: input.channel, destination: mask(input.channel, to), expiresAt: new Date(row.expires_at).toISOString(), resendAfter: new Date(row.resend_after).toISOString(), codeLength: OTP_LENGTH };
+  return { challengeToken: ticket, channel: input.channel, destination: mask(input.channel, to), expiresAt: new Date(row.expires_at).toISOString(), resendAfter: new Date(row.resend_after).toISOString(), codeLength: length };
 }
 
 const PURPOSE_TEXT: Record<OtpPurpose, string> = {
@@ -208,11 +213,20 @@ export async function verifyOtp<T>(challengeToken: string, code: string, purpose
       if (!row || !purposes.includes(row.purpose) || row.consumed_at || row.superseded_at) return { error: 'INVALID' as const };
       if (row.expired) return { error: 'EXPIRED' as const };
       if (row.attempts >= row.max_attempts) return { error: 'LOCKED' as const };
+      // Wrong codes for this destination and purpose over the last hour, across resent codes: a resend never
+      // gives a fresh guess budget. Decoys count the same way, so the answer says nothing about the account.
+      const budget = config.otp.maxFailuresPerDestinationHour;
+      const prior = await one(
+        `SELECT COALESCE(sum(attempts), 0)::int AS n FROM otp_challenges WHERE destination_hash = $1 AND purpose = $2 AND created_at > now() - interval '1 hour'`,
+        [row.destination_hash, row.purpose],
+        db,
+      );
+      if (prior.n >= budget) return { error: 'DESTINATION_LOCKED' as const };
       const given = Buffer.from(codeHash(row.id, String(code)), 'hex');
-      const match = crypto.timingSafeEqual(given, Buffer.from(row.code_hash, 'hex')) && /^\d{6}$/.test(String(code)) && !row.decoy;
+      const match = crypto.timingSafeEqual(given, Buffer.from(row.code_hash, 'hex')) && /^\d{4,10}$/.test(String(code)) && !row.decoy;
       if (!match) {
         const r = await one('UPDATE otp_challenges SET attempts = attempts + 1 WHERE id = $1 RETURNING max_attempts - attempts AS left', [row.id], db);
-        return { error: 'WRONG' as const, attemptsLeft: Math.max(0, r.left as number) };
+        return { error: 'WRONG' as const, attemptsLeft: Math.max(0, Math.min(r.left as number, budget - prior.n - 1)) };
       }
       await q('UPDATE otp_challenges SET consumed_at = now() WHERE id = $1', [row.id], db);
       return { value: await apply(row as ChallengeRow, db) };
@@ -220,6 +234,7 @@ export async function verifyOtp<T>(challengeToken: string, code: string, purpose
   );
   if ('value' in outcome) return outcome.value as T;
   if (outcome.error === 'EXPIRED') throw badRequest('OTP_EXPIRED', 'This code has expired. Ask for a new one.');
+  if (outcome.error === 'DESTINATION_LOCKED') throw tooManyFailures();
   if (outcome.error === 'LOCKED') throw badRequest('OTP_LOCKED', 'Too many wrong codes. Ask for a new one.');
   if (outcome.error === 'WRONG') throw badRequest('OTP_INVALID', 'That code is not right.', { attemptsLeft: outcome.attemptsLeft });
   throw badRequest('OTP_INVALID', 'This code is no longer valid. Ask for a new one.');
