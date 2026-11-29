@@ -16,13 +16,21 @@ const photoOrigin = process.env.PHOTO_ORIGIN ?? '';
 const isDev = process.env.NODE_ENV !== 'production';
 
 const google = 'https://maps.googleapis.com https://maps.gstatic.com https://*.googleapis.com https://*.gstatic.com https://*.google.com';
+// Razorpay Checkout on /billing (checkout.js, its iframe on api.razorpay.com, its telemetry on lumberjack), only when the
+// server takes payments through Razorpay. With PAYMENT_GATEWAY=mock or none, nothing from Razorpay is allowed to load.
+const razorpay = (process.env.PAYMENT_GATEWAY ?? '').toLowerCase() === 'razorpay';
+const rzpScript = razorpay ? ' https://checkout.razorpay.com' : '';
+const rzpFrame = razorpay ? 'https://api.razorpay.com https://checkout.razorpay.com' : '';
+const rzpConnect = razorpay ? ' https://api.razorpay.com https://lumberjack.razorpay.com' : '';
+const rzpImg = razorpay ? ' https://*.razorpay.com' : '';
 const csp = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline' ${isDev ? "'unsafe-eval'" : ''} ${google}`,
+  `script-src 'self' 'unsafe-inline' ${isDev ? "'unsafe-eval'" : ''} ${google}${rzpScript}`,
   `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com`,
-  `img-src 'self' data: blob: ${google} ${photoOrigin}`,
+  `img-src 'self' data: blob: ${google} ${photoOrigin}${rzpImg}`,
   `font-src 'self' data: https://fonts.gstatic.com`,
-  `connect-src 'self' ${google}${isDev ? ' ws: http://localhost:*' : ''}`,
+  `connect-src 'self' ${google}${rzpConnect}${isDev ? ' ws: http://localhost:*' : ''}`,
+  ...(rzpFrame ? [`frame-src ${rzpFrame}`] : []),
   "worker-src 'self' blob:",
   "frame-ancestors 'none'",
   "base-uri 'self'",

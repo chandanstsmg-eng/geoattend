@@ -43,3 +43,8 @@ test('unknown roles are never owners; pay and sites by role; homes', () => {
   assert.equal(homeFor('ACCOUNTANT'), '/accountant');
   assert.equal(homeFor('MANAGER'), '/');
 });
+
+test('billing: owner and accountant (read-only) only', () => {
+  assert.ok(canOpen('OWNER', '/billing') && canOpen('ACCOUNTANT', '/billing'));
+  assert.ok(!canOpen('MANAGER', '/billing') && !canOpen('SUPERVISOR', '/billing'));
+});

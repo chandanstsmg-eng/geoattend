@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { pget, pput, type Edition, type PlatformAdmin, type PlatformSettings } from '@/lib/platform-api';
 import { Button, Callout, Card, Field, InlineError, Input, PageHeader, QueryState, Select } from '@/components/ui';
+import { BillingSettingsCards } from './_billing/billing-settings';
 
 export default function PlatformSettingsPage() {
   const q = useQuery({ queryKey: ['platform', 'settings'], queryFn: () => pget<PlatformSettings>('/settings') });
@@ -15,6 +16,8 @@ export default function PlatformSettingsPage() {
           <div className="grid max-w-3xl gap-5">
             {s.security && <SecurityCard settings={s} />}
             <SettingsForm settings={s} />
+            <h2 className="mt-4 text-lg font-semibold text-navy-900">Billing</h2>
+            <BillingSettingsCards />
           </div>
         )}
       </QueryState>
