@@ -1,0 +1,115 @@
+[
+  {
+    "id": "B9r.1 C expired: EXPIRED, read-only, one subscription_suspended mail (job run twice)",
+    "ok": true,
+    "evidence": {
+      "status": "EXPIRED",
+      "mail": [
+        {
+          "key": "billing-suspended:8ebfe2cb-dec6-493e-9027-38b8cc2332e8:EXPIRED:owner-c@e2e.test",
+          "subject": "TimeSync access for Charlie Foods (Company C) is limited",
+          "reason": "Reason:      Your TimeSync subscription ended on 2026-11-16. Your data is kept and you can view and export it; renew, or pay the renewal invoice under Billing, to make changes again.\nOutstanding: ₹0.00"
+        }
+      ]
+    }
+  },
+  {
+    "id": "B9r.2 renewed: SUSPENDED (awaiting renewal payment), invoice issued, still read-only, writes 403",
+    "ok": true,
+    "evidence": {
+      "status": "SUSPENDED",
+      "reason": "Renewal: view only until the first renewal invoice is paid",
+      "invoice": "TS/2627/000009",
+      "readOnly": true,
+      "write": [
+        403,
+        "A TimeSync payment is overdue, so the dashboard is view only. Your data is kept and you can still view and export it; pay the overdue invoice under Billing to make changes again."
+      ]
+    }
+  },
+  {
+    "id": "B9r.3 renewal audited with awaitingPayment",
+    "ok": true,
+    "evidence": [
+      {
+        "action": "platform.billing.subscription.renew",
+        "awaiting": "true"
+      }
+    ]
+  },
+  {
+    "id": "B9r.4 \"pay the renewal invoice\" mail",
+    "ok": true,
+    "evidence": [
+      {
+        "subject": "TimeSync access for Charlie Foods (Company C) is limited"
+      }
+    ]
+  },
+  {
+    "id": "B9r.5 no page errors",
+    "ok": true,
+    "evidence": []
+  },
+  {
+    "id": "B9r.6 renewal paid (verified checkout): ACTIVE, read-only lifted, writes work, nothing deleted",
+    "ok": true,
+    "evidence": {
+      "status": "ACTIVE",
+      "readOnly": false,
+      "write": 201,
+      "before": {
+        "u": 1,
+        "i": 2,
+        "r": 2,
+        "h": 1
+      },
+      "after": {
+        "u": 1,
+        "i": 3,
+        "r": 3,
+        "h": 2
+      }
+    }
+  },
+  {
+    "id": "B9r.7 subscription_reactivated mail",
+    "ok": true,
+    "evidence": "C"
+  },
+  {
+    "id": "B9r.8 B expired (auto-renew plan, renewal is due at once)",
+    "ok": true,
+    "evidence": {
+      "status": "SUSPENDED",
+      "endsOn": "2026-12-28",
+      "reason": "Renewal: view only until the first renewal invoice is paid"
+    }
+  },
+  {
+    "id": "B9r.9 B renewal awaiting payment: SUSPENDED and read-only",
+    "ok": true,
+    "evidence": {
+      "status": "SUSPENDED",
+      "invoice": "TS/2627/000010",
+      "readOnly": true
+    }
+  },
+  {
+    "id": "B9r.10 bank transfer recorded -> B ACTIVE, read-only lifted",
+    "ok": true,
+    "evidence": {
+      "manual": 201,
+      "status": "ACTIVE",
+      "readOnly": false
+    }
+  },
+  {
+    "id": "B8.6 a UTR used for company B is refused for company A (normalised, case-insensitive)",
+    "ok": true,
+    "evidence": {
+      "code": "DUPLICATE_REFERENCE",
+      "message": "A payment with this reference has already been recorded for another company."
+    }
+  }
+]
