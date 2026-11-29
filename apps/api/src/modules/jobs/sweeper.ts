@@ -11,6 +11,7 @@
  *  - shift ended             → "still working?" prompt; overtime with no location for an hour → ended
  *  - unfinished attendance submissions → back to ATTENDANCE_READY
  *  - notification deliveries with retry
+ *  - the e-mail outbox (billing and system mail, lib/email/sender.ts) and, hourly, removing old attachment bytes
  *  - retention (hourly)
  *  - backups still proven (hourly), and alerts for whoever runs the server (each minute)
  */
@@ -34,6 +35,7 @@ import { sweepOverdueApprovals } from './escalation.js';
 import { sweepDigests } from '../digest/digest.js';
 import { sweepFaceChecks } from '../faces/faces.js';
 import { checkBackups, evaluateAlerts } from '../ops/alerts.js';
+import { processEmailOutbox, purgeEmailAttachments } from '../../lib/email/sender.js';
 
 const mins = (ms: number) => Math.round(ms / 60000);
 
@@ -212,6 +214,8 @@ export const JOBS: Array<{ name: string; run: (now: Date) => Promise<unknown>; e
   { name: 'face-checks', run: () => sweepFaceChecks() },
   { name: 'stale-intents', run: sweepStaleIntents },
   { name: 'deliveries', run: () => processDeliveries() },
+  { name: 'email-outbox', run: () => processEmailOutbox() },
+  { name: 'email-attachment-retention', run: () => purgeEmailAttachments(), everyMs: 3600_000 },
   { name: 'retention', run: () => runRetention(), everyMs: 3600_000 },
   { name: 'backup-check', run: checkBackups, everyMs: 3600_000 },
   { name: 'ops-alerts', run: evaluateAlerts, everyMs: 60_000 },
