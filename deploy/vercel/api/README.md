@@ -154,8 +154,8 @@ reports are limited by Neon's compute (P1), so on a busy day raise the Neon comp
 
 | Name | Default | What it does |
 |---|---|---|
-| `UV_THREADPOOL_SIZE` | unset = libuv's 4 | libuv's thread pool: password hashing (scrypt), file I/O, DNS look-ups of new database connections. Only a value in the environment the function **starts** with counts (a project variable does): libuv creates the pool while Node loads the code, so no code can change it (measured, see the report). With 4, at most 2 sign-ins hash at once per instance. Optional: `6`–`8` lets an instance hash 4–6 at once, which only helps if the function has that many CPUs |
-| `PASSWORD_HASH_CONCURRENCY` | thread pool − 2 | sign-ins hashing at once; the two other threads stay free for files and new database connections (a full pool once delayed a database connection past its 5 s limit: 503 DATABASE_UNAVAILABLE) |
+| `UV_THREADPOOL_SIZE` | unset = libuv's 4 | libuv's thread pool: password hashing (scrypt), file I/O, DNS look-ups of new database connections. Only a value in the environment the function **starts** with counts (a project variable does): libuv creates the pool while Node loads the code, so no code can change it (measured, see the report). With 4, at most 3 sign-ins hash at once per instance. Optional: `6`–`8` lets an instance hash 5–7 at once, which only helps if the function has that many CPUs |
+| `PASSWORD_HASH_CONCURRENCY` | thread pool − 1 (at least 1) | sign-ins hashing at once; the other thread stays free for files and new database connections (a full pool once delayed a database connection past its 5 s limit: 503 DATABASE_UNAVAILABLE) |
 | `PASSWORD_QUEUE`, `PASSWORD_WAIT_MS` | 100, 18000 | sign-ins waiting for a hash (18 s: under the phone app's 20 s request timeout, so a phone gets a clear answer); beyond either, `503 SIGN_IN_BUSY` with `Retry-After: 5` |
 | `EXPORT_CONCURRENCY`, `EXPORT_QUEUE`, `EXPORT_WAIT_MS` | 2, 8, 90000 | heavy report files (Excel, PDF, long CSVs, all-employee statements) built at once and waiting; beyond either, `503 EXPORTS_BUSY` with `Retry-After: 30`. JSON report screens are not limited |
 

@@ -175,7 +175,7 @@ Secrets live in two files only, both `root:root`, mode 600:
 API with `UV_THREADPOOL_SIZE=8` (or the value in `/opt/geoattend/.env`). It must be in the environment the process
 starts with: libuv creates the pool while Node loads the code, so the API cannot change it itself (measured, see
 docs/audit/PERFORMANCE_TEST_REPORT.md P3). Outside docker, put it in the systemd unit (`Environment=UV_THREADPOOL_SIZE=8`),
-not only in `.env`. Password hashing uses all but two of those threads, so files and new database connections are never
+not only in `.env`. Password hashing uses all but one of those threads, so files and new database connections are never
 starved at a shift change; at most `EXPORT_CONCURRENCY` (2) heavy report files are built at once per API process. With
 more than one API process behind Caddy, each has its own limits.
 

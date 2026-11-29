@@ -6,8 +6,8 @@
  *              thread: at most EXPORT_CONCURRENCY run at once, up to EXPORT_QUEUE wait their turn, the rest are
  *              answered 503 EXPORTS_BUSY with Retry-After.
  *   passwords  scrypt runs on libuv's thread pool, which also serves file reads/writes, DNS look-ups (database
- *              connections) and zlib. At most `poolSize - 2` hashes run at once, so two threads always stay free
- *              for the rest; up to PASSWORD_QUEUE sign-ins wait (each for at most PASSWORD_WAIT_MS), the rest get
+ *              connections) and zlib. At most `poolSize - 1` hashes run at once, so one thread always stays free
+ *              for the rest (with libuv's default 4: 3 hashes); up to PASSWORD_QUEUE sign-ins wait (each for at most PASSWORD_WAIT_MS), the rest get
  *              503 SIGN_IN_BUSY with Retry-After. The hash parameters themselves are not changed (lib/password.ts).
  *
  * The limits are per process (per Vercel function instance, per API process on a server).
@@ -153,7 +153,7 @@ export const threadPoolSize = () => {
 };
 
 export const passwordGate = new Gate(
-  int(process.env.PASSWORD_HASH_CONCURRENCY, Math.max(1, threadPoolSize() - 2), 1, 1024),
+  int(process.env.PASSWORD_HASH_CONCURRENCY, Math.max(1, threadPoolSize() - 1), 1, 1024),
   int(process.env.PASSWORD_QUEUE, 100, 0, 10_000),
   int(process.env.PASSWORD_WAIT_MS, 18_000, 1_000, 120_000),
   () => new BusyError('SIGN_IN_BUSY', 'Many people are signing in at once. Try again in a few seconds.', 5),

@@ -12,7 +12,7 @@
  *
  * Why it matters: password hashing (scrypt, lib/password.ts) is CPU work on this pool, and with the default 4 threads,
  * 4 sign-ins at once took every thread while file I/O and the DNS look-ups of new database connections waited
- * (docs/audit/PERFORMANCE_TEST_REPORT.md P3). lib/busy.ts lets hashing use all but two threads of what this reports.
+ * (docs/audit/PERFORMANCE_TEST_REPORT.md P3). lib/busy.ts lets hashing use all but one thread of what this reports.
  */
 const KEY = Symbol.for('timesync.uvThreadPoolAtStart');
 (globalThis as Record<symbol, unknown>)[KEY] = process.env.UV_THREADPOOL_SIZE ?? null;

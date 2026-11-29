@@ -19,9 +19,9 @@ const run = (env: Record<string, string | undefined>, code: string) => {
 const gate = `await import('./src/lib/threadpool.ts'); process.env.UV_THREADPOOL_SIZE = '64'; /* as .env would, too late */ const b = await import('./src/lib/busy.ts'); process.stdout.write(JSON.stringify({ pool: b.threadPoolSize(), hashes: b.passwordGate.limit }))`;
 
 describe('thread pool size', () => {
-  it('the password gate uses the pool the process started with: libuv default 4 (2 hashes), or the environment', () => {
-    expect(JSON.parse(run({ UV_THREADPOOL_SIZE: undefined, PASSWORD_HASH_CONCURRENCY: undefined }, gate))).toEqual({ pool: 4, hashes: 2 });
-    expect(JSON.parse(run({ UV_THREADPOOL_SIZE: '10', PASSWORD_HASH_CONCURRENCY: undefined }, gate))).toEqual({ pool: 10, hashes: 8 });
+  it('the password gate uses the pool the process started with: libuv default 4 (3 hashes), or the environment', () => {
+    expect(JSON.parse(run({ UV_THREADPOOL_SIZE: undefined, PASSWORD_HASH_CONCURRENCY: undefined }, gate))).toEqual({ pool: 4, hashes: 3 });
+    expect(JSON.parse(run({ UV_THREADPOOL_SIZE: '10', PASSWORD_HASH_CONCURRENCY: undefined }, gate))).toEqual({ pool: 10, hashes: 9 });
     expect(os.availableParallelism()).toBeGreaterThan(0);
   });
 
