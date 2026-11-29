@@ -16,7 +16,7 @@ import crypto from 'node:crypto';
 import type { Request } from 'express';
 import type pg from 'pg';
 import { config } from '../../config.js';
-import { one, q, tx, type Queryable } from '../../db/pool.js';
+import { asSystem, one, q, tx, type Queryable } from '../../db/pool.js';
 import { audit } from '../../lib/audit.js';
 import { conflict, HttpError, notFound } from '../../lib/errors.js';
 import { platformAudit } from '../../lib/platform-auth.js';
@@ -43,15 +43,20 @@ export interface InvoiceRow {
   status: string;
   total_paise: number;
   paid_paise: number;
+  credited_paise: number;
 }
 
-/** The invoice under a row lock (as the company inside a company request: another company's is simply not found). */
+/**
+ * The invoice under a row lock. Runs on the owner login (the company login may only read invoices, migration 051):
+ * callers acting for a company check `org_id` themselves.
+ */
 export async function lockInvoice(db: Queryable, invoiceId: string): Promise<InvoiceRow | null> {
-  return one<InvoiceRow>(`SELECT id, org_id, number, kind, status, total_paise, paid_paise FROM invoices WHERE id = $1 FOR UPDATE`, [invoiceId], db);
+  return one<InvoiceRow>(`SELECT id, org_id, number, kind, status, total_paise, paid_paise, credited_paise FROM invoices WHERE id = $1 FOR UPDATE`, [invoiceId], db);
 }
 
+/** What is left to pay: the total less payments and credit notes. */
 export function outstandingOf(inv: InvoiceRow) {
-  return Number(inv.total_paise) - Number(inv.paid_paise);
+  return Number(inv.total_paise) - Number(inv.paid_paise) - Number(inv.credited_paise ?? 0);
 }
 
 function assertPayable(inv: InvoiceRow) {
@@ -91,7 +96,12 @@ export interface StartResult {
  * Starts (or resumes) paying an invoice: returns the open order (or payment link) for its outstanding amount, creating
  * one at the gateway only when there is none. `db`: the company's own scope for an owner, the owner login for platform.
  */
-export async function startPayment(invoiceId: string, mode: 'checkout' | 'link', actor: Actor): Promise<StartResult> {
+export function startPayment(invoiceId: string, mode: 'checkout' | 'link', actor: Actor): Promise<StartResult> {
+  // Owner login throughout: the company is checked on the locked invoice (another company's answers 404).
+  return asSystem(() => startPaymentAsSystem(invoiceId, mode, actor));
+}
+
+async function startPaymentAsSystem(invoiceId: string, mode: 'checkout' | 'link', actor: Actor): Promise<StartResult> {
   const g = requireGateway();
   const kind = mode === 'link' ? 'LINK' : 'ORDER';
   const phase1 = await tx(async (c) => {
@@ -261,7 +271,11 @@ export async function recordGatewayPayment(c: Client, order: any, gp: GatewayPay
  * The checkout handler's answer. Checks the signature with our stored order id, then fetches the payment from the
  * gateway (capturing an authorized one first) and records it. `orgId`: the owner's company (company scope).
  */
-export async function verifyCheckout(input: { orderId: string; paymentId: string; signature: string }, actor: Actor & { kind: 'owner' }) {
+export function verifyCheckout(input: { orderId: string; paymentId: string; signature: string }, actor: Actor & { kind: 'owner' }) {
+  return asSystem(() => verifyCheckoutAsSystem(input, actor));
+}
+
+async function verifyCheckoutAsSystem(input: { orderId: string; paymentId: string; signature: string }, actor: Actor & { kind: 'owner' }) {
   const g = requireGateway();
   const order = await one(`SELECT * FROM payment_orders WHERE gateway = $1 AND gateway_order_id = $2 AND kind = 'ORDER'`, [g.name, input.orderId]);
   if (!order || order.org_id !== actor.orgId) throw notFound('Payment order');
@@ -288,13 +302,18 @@ export async function verifyCheckout(input: { orderId: string; paymentId: string
 /** The owner closed the checkout window: nothing is paid; the order stays open for another try. */
 export async function cancelCheckout(orderId: string, actor: Actor & { kind: 'owner' }) {
   const g = requireGateway();
-  const order = await one(`UPDATE payment_orders SET cancelled_at = now(), updated_at = now() WHERE gateway = $1 AND gateway_order_id = $2 AND kind = 'ORDER' RETURNING id, org_id, invoice_id`, [g.name, orderId]);
-  if (!order || order.org_id !== actor.orgId) throw notFound('Payment order');
+  const order = await asSystem(() =>
+    one(`UPDATE payment_orders SET cancelled_at = now(), updated_at = now() WHERE gateway = $1 AND gateway_order_id = $2 AND kind = 'ORDER' AND org_id = $3 RETURNING id, org_id, invoice_id`, [g.name, orderId, actor.orgId]),
+  );
+  if (!order) throw notFound('Payment order');
   await audit({ actor: { id: actor.userId, role: 'ADMIN', orgId: actor.orgId }, action: 'payment.checkout_closed', resourceType: 'payment_order', resourceId: order.id, after: { invoiceId: order.invoice_id }, req: actor.req });
 }
 
 /** Platform recovery: fetch a payment from the gateway and record it like a verified capture. */
 export async function syncPayment(gatewayPaymentId: string, adminId: string, req?: Request) {
+  return asSystem(() => syncPaymentAsSystem(gatewayPaymentId, adminId, req));
+}
+async function syncPaymentAsSystem(gatewayPaymentId: string, adminId: string, req?: Request) {
   const g = requireGateway();
   let gp: GatewayPayment;
   try {

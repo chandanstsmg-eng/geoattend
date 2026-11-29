@@ -4,9 +4,8 @@
 -- (method, card network and last four digits, a masked UPI id, the bank or wallet name).
 --
 -- Company isolation (docs/COMPANY-ISOLATION.md): every table has org_id and the same row-level security as the rest.
--- Requests of a company owner (start a payment, verify the checkout) write payment_orders and payments as the
--- company; refunds and manual payments are written only by platform routes and webhooks (owner login), so the company
--- login may read them but not write them. webhook_events is platform data: the company login may only read the rows
+-- The company login may read its own rows but writes none: payments are written by the payment code on the owner
+-- login (as the invoices of migration 051 are), after checking the company. webhook_events is platform data: the company login may only read the rows
 -- of its own company (org_id is set once an event is matched to a company; unmatched events are visible to nobody).
 -- Rollback: docs/migrations/052_rollback.sql.
 
@@ -147,38 +146,23 @@ CREATE TABLE webhook_events (
 CREATE UNIQUE INDEX webhook_events_event_uniq ON webhook_events (gateway, event_id) WHERE signature_valid;
 CREATE INDEX webhook_events_received_idx ON webhook_events (received_at DESC);
 
--- The invoices table belongs to migration 051 (billing-core). Reference it when it is there.
-DO $$
-BEGIN
-  IF to_regclass('public.invoices') IS NOT NULL THEN
-    ALTER TABLE payment_orders ADD CONSTRAINT payment_orders_invoice_fk FOREIGN KEY (invoice_id) REFERENCES invoices(id);
-    ALTER TABLE payments ADD CONSTRAINT payments_invoice_fk FOREIGN KEY (invoice_id) REFERENCES invoices(id);
-    ALTER TABLE refunds ADD CONSTRAINT refunds_invoice_fk FOREIGN KEY (invoice_id) REFERENCES invoices(id);
-    ALTER TABLE manual_payments ADD CONSTRAINT manual_payments_invoice_fk FOREIGN KEY (invoice_id) REFERENCES invoices(id);
-  END IF;
-END $$;
+-- Invoices: migration 051 (billing-core).
+ALTER TABLE payment_orders ADD CONSTRAINT payment_orders_invoice_fk FOREIGN KEY (invoice_id) REFERENCES invoices(id);
+ALTER TABLE payments ADD CONSTRAINT payments_invoice_fk FOREIGN KEY (invoice_id) REFERENCES invoices(id);
+ALTER TABLE refunds ADD CONSTRAINT refunds_invoice_fk FOREIGN KEY (invoice_id) REFERENCES invoices(id);
+ALTER TABLE manual_payments ADD CONSTRAINT manual_payments_invoice_fk FOREIGN KEY (invoice_id) REFERENCES invoices(id);
 
--- ── Company isolation ──
-GRANT SELECT, INSERT, UPDATE ON payment_orders, payments TO geoattend_tenant;
-GRANT SELECT ON refunds, manual_payments, webhook_events TO geoattend_tenant;
+-- ── Company isolation: the company login reads its own rows and writes nothing ──
+-- Every write goes through the payment code on the owner login, after the company of the invoice or order has been
+-- checked against the signed-in owner's (service.ts), like the billing tables of migration 051.
+GRANT SELECT ON payment_orders, payments, refunds, manual_payments, webhook_events TO geoattend_tenant;
 ALTER TABLE payment_orders ENABLE ROW LEVEL SECURITY;
 ALTER TABLE payments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE refunds ENABLE ROW LEVEL SECURITY;
 ALTER TABLE manual_payments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE webhook_events ENABLE ROW LEVEL SECURITY;
-
-CREATE POLICY company_isolation ON payment_orders TO geoattend_tenant
-  USING (org_id = app_org())
-  WITH CHECK (org_id = app_org()
-              AND (payment_orders.created_by IS NULL OR EXISTS (SELECT 1 FROM users p WHERE p.id = payment_orders.created_by))
-              AND payment_orders.created_by_platform IS NULL);
-
-CREATE POLICY company_isolation ON payments TO geoattend_tenant
-  USING (org_id = app_org())
-  WITH CHECK (org_id = app_org()
-              AND payments.gateway <> 'MANUAL'
-              AND (payments.order_id IS NULL OR EXISTS (SELECT 1 FROM payment_orders o WHERE o.id = payments.order_id AND o.org_id = payments.org_id AND o.invoice_id = payments.invoice_id)));
-
+CREATE POLICY company_isolation ON payment_orders TO geoattend_tenant USING (org_id = app_org());
+CREATE POLICY company_isolation ON payments TO geoattend_tenant USING (org_id = app_org());
 CREATE POLICY company_isolation ON refunds TO geoattend_tenant USING (org_id = app_org());
 CREATE POLICY company_isolation ON manual_payments TO geoattend_tenant USING (org_id = app_org());
 CREATE POLICY company_isolation ON webhook_events TO geoattend_tenant USING (org_id = app_org());
