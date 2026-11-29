@@ -22,6 +22,8 @@ export function dateChunks(from: string, to: string, days = 14) {
   return out;
 }
 
+const CSV_LINES_PER_TURN = 500;
+
 /**
  * Writes a CSV as it is produced, one date range at a time, so a long export never sits in memory.
  * Stops if the client has gone. `record` runs with the row count before the response ends, so a
@@ -36,7 +38,11 @@ export async function streamCsv(res: { write(s: string): boolean; once(e: string
     if (res.destroyed) break;
     const batch = await piece();
     rows += batch.length;
-    if (batch.length) await write(batch.map(line).join(''));
+    // A few hundred lines at a time, with a turn for other requests in between (the API has one JavaScript thread).
+    for (let i = 0; i < batch.length; i += CSV_LINES_PER_TURN) {
+      await write(batch.slice(i, i + CSV_LINES_PER_TURN).map(line).join(''));
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
   }
   await record?.(rows);
   res.end();

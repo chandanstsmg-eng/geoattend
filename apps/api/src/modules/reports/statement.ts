@@ -20,6 +20,7 @@ import { DateTime } from 'luxon';
 import { asSupervisor, one, q } from '../../db/pool.js';
 import { DAY_LOOKUPS_AT_ONCE, mapLimit } from '../../lib/concurrency.js';
 import { mount, route } from '../../lib/http.js';
+import { heavyExport } from '../../lib/busy.js';
 import { config } from '../../config.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { audit } from '../../lib/audit.js';
@@ -172,9 +173,20 @@ export async function buildStatements(s: StatementScope): Promise<Statement[]> {
     [[...ids], s.orgId],
   );
 
+  // Each day's rows by employee, in their roster order (was: every day's rows filtered once per employee, which grew
+  // with the square of the headcount: 300 people x 31 days x 300 rows).
+  const byDayEmployee = byDay.map((rows) => {
+    const m = new Map<string, any[]>();
+    for (const r of rows) {
+      const list = m.get(r.employee_id);
+      if (list) list.push(r);
+      else m.set(r.employee_id, [r]);
+    }
+    return m;
+  });
   return people
     .map((p): Statement => {
-      const days = dates.map((date, i) => judgeDay(date, today, byDay[i]!.filter((r) => r.employee_id === p.id), work.get(`${p.id}|${date}`), p));
+      const days = dates.map((date, i) => judgeDay(date, today, byDayEmployee[i]!.get(p.id) ?? [], work.get(`${p.id}|${date}`), p));
       const t = totalsOf.get(p.id);
       const present = t?.present ?? 0;
       const absent = t?.absent ?? 0;
@@ -440,7 +452,7 @@ mount(statementRouter, '/api/v1/reports', 'reports', [
   route({
     method: 'get',
     path: '/employee-month/all',
-    afterAuth: [statementLimiter],
+    afterAuth: [statementLimiter, heavyExport({ always: true })],
     summary: 'Monthly statements of every employee in scope (optionally in-house or contract staff, or one agency): one XLSX sheet or one PDF section per employee (at most 300)',
     access: 'admin',
     raw: true,
