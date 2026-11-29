@@ -6,11 +6,15 @@
  * and the hourly backup check then raises an operations alert (docs/BACKUPS.md).
  *
  * 1. Counts every table's rows and runs pg_dump in ONE database snapshot, so the counts describe the dump exactly.
+ *    The dump streams from pg_dump into AES-256-GCM encryption (BACKUP_ENCRYPTION_KEY, required in production;
+ *    lib/backup-crypto.ts): <BACKUP_DIR>/geoattend-<time>.dump.enc, created owner-only. No plain copy is written.
  * 2. Restores the dump into a new scratch database on BACKUP_VERIFY_DATABASE_URL (a login allowed to create
  *    databases, ideally on another server) and compares every table's count. Only then is it RESTORE_PROVEN.
+ *    The encrypted file is decrypted for this into a private temporary folder (tag verified first) and that
+ *    plain copy is deleted afterwards, so the proof covers decrypting the very file that is kept.
  *    The scratch database is always dropped afterwards; nothing else is ever dropped.
  * 3. With BACKUP_S3_BUCKET set, uploads the dump and its manifest, downloads the dump again and checks its
- *    SHA-256, then removes off-site copies beyond the newest BACKUP_OFFSITE_KEEP. Nothing is removed unless the
+ *    SHA-256 (uploads ask for server-side encryption, BACKUP_S3_SSE, default AES256), then removes off-site copies beyond the newest BACKUP_OFFSITE_KEEP. Nothing is removed unless the
  *    new copy was verified first.
  *
  * Settings (environment): DATABASE_URL (the database to back up), PG_BIN (folder holding pg_dump and
@@ -29,6 +33,8 @@ import { config } from '../src/config.js';
 import { ensureDatabase } from '../src/db/postgres.js';
 import { clientEnvironment, databaseName, ensureTenantRole, prepareRestoreTarget, withDatabase } from '../src/db/restore-target.js';
 import { sha256, writeManifest, type BackupManifest } from '../src/lib/backups.js';
+import { dumpToFile, ensurePrivateDir, openBackup, resolveBackupKey } from '../src/lib/backup-io.js';
+import { offsitePutOptions } from '../src/lib/backup-offsite.js';
 import { errorText, redact } from '../src/lib/redact.js';
 
 const run = promisify(execFile);
@@ -38,8 +44,19 @@ const bin = (name: string) => (env('PG_BIN') ? path.join(env('PG_BIN'), name) : 
 const createdAt = new Date().toISOString();
 const stamp = createdAt.replace(/[:.]/g, '-');
 const dir = config.backups.dir;
-fs.mkdirSync(dir, { recursive: true });
-const file = path.join(dir, `geoattend-${stamp}.dump`);
+ensurePrivateDir(dir);
+// Refuses to start in production without a backup key: an unencrypted dump of personal data must not be made there.
+let backupKey: Buffer | null;
+try {
+  const resolved = resolveBackupKey(process.env, config.isProduction);
+  backupKey = resolved.key;
+  offsitePutOptions(process.env); // a wrong BACKUP_S3_SSE is refused before the dump, not after it
+  if (resolved.warning) console.warn(`  WARNING: ${resolved.warning}`);
+} catch (err) {
+  console.error(`  Backup FAILED: ${(err as Error).message}`);
+  process.exit(1);
+}
+const file = path.join(dir, `geoattend-${stamp}.dump${backupKey ? '.enc' : ''}`);
 if (fs.existsSync(file)) throw new Error(`${file} already exists; a backup is never overwritten.`);
 
 type Counts = Record<string, number>;
@@ -74,7 +91,8 @@ async function dumpAndCount(sourceUrl: string): Promise<Counts> {
     const snapshot = (await c.query('SELECT pg_export_snapshot() AS s')).rows[0].s as string;
     const counts = await countTables(c);
     const client = clientEnvironment(sourceUrl);
-    await run(bin('pg_dump'), ['--format=custom', '--no-owner', `--snapshot=${snapshot}`, `--file=${file}`, client.url], { env: { ...process.env, PGPASSWORD: client.password }, windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+    const enc = await dumpToFile({ pgDump: bin('pg_dump'), args: ['--format=custom', '--no-owner', `--snapshot=${snapshot}`, client.url], env: { ...process.env, PGPASSWORD: client.password }, file, key: backupKey, createdAt });
+    if (enc) manifest.encryption = enc;
     await c.query('COMMIT');
     return counts;
   } finally {
@@ -82,13 +100,13 @@ async function dumpAndCount(sourceUrl: string): Promise<Counts> {
   }
 }
 
-async function restoreCheck(verifyUrl: string, expected: Counts) {
+async function restoreCheck(verifyUrl: string, expected: Counts, dumpPath: string) {
   const scratch = `geoattend_restore_check_${Date.now()}`;
   await ensureTenantRole(verifyUrl); // checked before the scratch database is created
   const url = await prepareRestoreTarget(verifyUrl, scratch); // creates it; refuses any name already in use
   try {
     const client = clientEnvironment(url);
-    await run(bin('pg_restore'), ['--no-owner', '--exit-on-error', `--dbname=${client.url}`, file], { env: { ...process.env, PGPASSWORD: client.password }, windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+    await run(bin('pg_restore'), ['--no-owner', '--exit-on-error', `--dbname=${client.url}`, dumpPath], { env: { ...process.env, PGPASSWORD: client.password }, windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
     const c = new pg.Client({ connectionString: url });
     await c.connect();
     let restored: Counts;
@@ -124,7 +142,8 @@ async function copyOffsite(bucket: string) {
   const prefix = env('BACKUP_S3_PREFIX', 'geoattend/');
   const key = `${prefix}${path.basename(file)}`;
   const local = manifest.files[0]!;
-  await s3.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: fs.createReadStream(file), ContentLength: local.size, ContentType: 'application/octet-stream', Metadata: { sha256: local.sha256 } }));
+  const sse = offsitePutOptions(process.env);
+  await s3.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: fs.createReadStream(file), ContentLength: local.size, ContentType: 'application/octet-stream', Metadata: { sha256: local.sha256 }, ...sse }));
   // Read it back: a copy counts only if what is stored is byte for byte what was made.
   const got = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
   const h = createHash('sha256');
@@ -132,7 +151,7 @@ async function copyOffsite(bucket: string) {
   const remote = h.digest('hex');
   if (remote !== local.sha256) throw new Error(`The off-site copy differs from the backup (sha256 ${remote.slice(0, 12)}… vs ${local.sha256.slice(0, 12)}…).`);
   manifest.offsite = { bucket, key, sha256: remote, verifiedAt: new Date().toISOString() };
-  await s3.send(new PutObjectCommand({ Bucket: bucket, Key: `${key}.manifest.json`, Body: JSON.stringify(manifest, null, 1), ContentType: 'application/json' }));
+  await s3.send(new PutObjectCommand({ Bucket: bucket, Key: `${key}.manifest.json`, Body: JSON.stringify(manifest, null, 1), ContentType: 'application/json', ...sse }));
 
   // Retention, only after the new copy was verified: the newest BACKUP_OFFSITE_KEEP dumps stay.
   const keep = Math.max(1, Number(env('BACKUP_OFFSITE_KEEP', '30')) || 30);
@@ -140,7 +159,7 @@ async function copyOffsite(bucket: string) {
   let token: string | undefined;
   do {
     const page = await s3.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix, ContinuationToken: token }));
-    for (const o of page.Contents ?? []) if (o.Key && /geoattend-[^/]+\.dump$/.test(o.Key)) keys.push(o.Key);
+    for (const o of page.Contents ?? []) if (o.Key && /geoattend-[^/]+\.dump(\.enc)?$/.test(o.Key)) keys.push(o.Key);
     token = page.IsTruncated ? page.NextContinuationToken : undefined;
   } while (token);
   const old = keys.sort().reverse().slice(keep);
@@ -154,22 +173,28 @@ async function copyOffsite(bucket: string) {
 try {
   const sourceUrl = config.externalDatabaseUrl || (await ensureDatabase());
   const counts = await dumpAndCount(sourceUrl);
-  await run(bin('pg_restore'), ['--list', file], { windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
-  manifest.status = 'READABLE';
-  manifest.databases = [databaseName(sourceUrl)];
-  const verifyUrl = env('BACKUP_VERIFY_DATABASE_URL');
-  if (verifyUrl) {
-    const check = await restoreCheck(withDatabase(verifyUrl, databaseName(verifyUrl) || 'postgres'), counts);
-    manifest.tablesMatching = check.matching;
-    manifest.tablesDifferent = check.different;
-    if (check.different.length) throw new Error(`The restored copy differs in ${check.different.length} tables: ${check.different.slice(0, 3).join('; ')}`);
-    manifest.status = 'RESTORE_PROVEN';
-  }
   await describeFile();
+  // Decrypt what was written (tag and plain SHA-256 checked) before calling it readable: the kept file is what is proven.
+  const opened = await openBackup(file, backupKey, { manifest });
+  try {
+    await run(bin('pg_restore'), ['--list', opened.dumpPath], { windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+    manifest.status = 'READABLE';
+    manifest.databases = [databaseName(sourceUrl)];
+    const verifyUrl = env('BACKUP_VERIFY_DATABASE_URL');
+    if (verifyUrl) {
+      const check = await restoreCheck(withDatabase(verifyUrl, databaseName(verifyUrl) || 'postgres'), counts, opened.dumpPath);
+      manifest.tablesMatching = check.matching;
+      manifest.tablesDifferent = check.different;
+      if (check.different.length) throw new Error(`The restored copy differs in ${check.different.length} tables: ${check.different.slice(0, 3).join('; ')}`);
+      manifest.status = 'RESTORE_PROVEN';
+    }
+  } finally {
+    opened.cleanup();
+  }
   const bucket = env('BACKUP_S3_BUCKET');
   const offsite = bucket ? await copyOffsite(bucket) : null;
   save();
-  console.log(`  Backup ${path.basename(file)}: ${manifest.status}${manifest.tablesMatching != null ? `, ${manifest.tablesMatching} tables restored and matching` : ' (not restored: set BACKUP_VERIFY_DATABASE_URL)'}.`);
+  console.log(`  Backup ${path.basename(file)}${manifest.encryption ? ' (AES-256-GCM, key ' + manifest.encryption.keyId + ')' : ' (NOT encrypted)'}: ${manifest.status}${manifest.tablesMatching != null ? `, ${manifest.tablesMatching} tables restored and matching` : ' (not restored: set BACKUP_VERIFY_DATABASE_URL)'}.`);
   console.log(offsite ? `  Off-site copy verified at ${bucket}/${offsite.key}; ${offsite.kept} kept, ${offsite.removed} older removed.` : '  No off-site copy: set BACKUP_S3_BUCKET. A backup on the same machine does not survive losing that machine.');
   process.exit(0);
 } catch (err) {
