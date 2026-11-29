@@ -14,6 +14,7 @@ import { one, q } from '../src/db/pool.js';
 import { createApp } from '../src/app.js';
 import { config } from '../src/config.js';
 import { registry } from '../src/lib/http.js';
+import { billingDocs } from './billing-fixture.js';
 import { signToken, writeLocalObject } from '../src/lib/storage.js';
 import { createEmployee, createTestDatabase, fakeJpeg, mobileLogin, PASSWORD, testSettings, WP } from './helpers.js';
 
@@ -89,6 +90,7 @@ async function company(name: string) {
   const ids: Record<string, string> = {
     employee: emp.id, workplace: wp.id, shift: shift.id, session: s.id, attendance: att.id, review: review.id, leave: leave.id, device: device.id, holiday: holiday.id,
     notification: notification.id, payslip: payslip.id, adjustment: adjustment.id, admin: adminId, task: task.id, sos: sos.id, broadcast: broadcast.id, overtime: overtime.id, loan: loan.id,
+    ...(await billingDocs(orgId, tag)),
   };
   return { tag, orgId, owner, supervisor, emp, token, ids, key, today, wpId: wp.id as string, shiftId: shift.id as string, attendanceId: att.id as string, sessionId: s.id as string, adminId, supEmail };
 }

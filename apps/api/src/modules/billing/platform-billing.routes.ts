@@ -144,8 +144,8 @@ export async function companyBilling(db: Queryable, orgId: string) {
   };
 }
 
-/** A platform change to one company's billing: lock, change, sync the standing, record, answer with the new page. */
-async function change(orgId: string, platform: { id: string }, req: any, action: string, fn: (db: Queryable, today: string) => Promise<{ before?: unknown; after?: unknown; reason?: string | null; mail?: (db: Queryable) => Promise<unknown> }>) {
+/** A platform change to one company's billing: lock, change, sync the standing, record it with `log` (platform + company audit), answer with the new page. */
+async function change(orgId: string, platform: { id: string }, req: any, log: typeof record, action: string, fn: (db: Queryable, today: string) => Promise<{ before?: unknown; after?: unknown; reason?: string | null; mail?: (db: Queryable) => Promise<unknown> }>) {
   await tx(async (db) => {
     await assertSystem(db);
     if (!(await one('SELECT 1 FROM organizations WHERE id = $1', [orgId], db))) throw notFound('Company');
@@ -154,7 +154,7 @@ async function change(orgId: string, platform: { id: string }, req: any, action:
     const r = await fn(db, today);
     // Issue whatever is now due, send what is owed, and bring the standing up to date in the same transaction.
     await processCompany(db, orgId, today);
-    await record(platform, req, { action, orgId, targetType: 'subscription', before: r.before, after: r.after, reason: r.reason ?? null }, db);
+    await log(platform, req, { action, orgId, targetType: 'subscription', before: r.before, after: r.after, reason: r.reason ?? null }, db);
     await r.mail?.(db);
   });
   return companyBilling(getPool(), orgId);
@@ -409,7 +409,7 @@ mount(platformBillingRouter, '/api/v1/platform/billing', 'platform-billing', [
       })
       .strict(),
     handler: async ({ params, body, platform, req, res }) => {
-      const out = await change(params.id, platform, req, 'platform.billing.subscription.assign', async (db) => {
+      const out = await change(params.id, platform, req, record, 'platform.billing.subscription.assign', async (db) => {
         const r = await assignSubscription(db, params.id, body, platform.id);
         return {
           before: r.replaced ? { subscriptionId: r.replaced.id, plan: r.replaced.plan_snapshot?.code } : null,
@@ -430,7 +430,7 @@ mount(platformBillingRouter, '/api/v1/platform/billing', 'platform-billing', [
     params: idParams,
     body: z.object({ days: z.number().int().min(1).max(3660).optional(), endsOn: isoDate.optional(), reason }).strict().refine((b) => !!b.days !== !!b.endsOn, { message: 'Give either days or endsOn.' }),
     handler: ({ params, body, platform, req }) =>
-      change(params.id, platform, req, 'platform.billing.subscription.extend', async (db) => {
+      change(params.id, platform, req, record, 'platform.billing.subscription.extend', async (db) => {
         const r = await extendSubscription(db, params.id, body);
         return { before: { endsOn: r.before.ends_on }, after: { endsOn: r.endsOn }, reason: body.reason };
       }),
@@ -443,7 +443,7 @@ mount(platformBillingRouter, '/api/v1/platform/billing', 'platform-billing', [
     params: idParams,
     body: z.object({ planId: z.guid().optional(), startsOn: isoDate.optional(), discountPaise: z.number().int().min(0).max(1e12).optional(), discountReason: z.string().trim().max(500).optional(), reason: z.string().trim().max(500).optional() }).strict(),
     handler: ({ params, body, platform, req }) =>
-      change(params.id, platform, req, 'platform.billing.subscription.renew', async (db, today) => {
+      change(params.id, platform, req, record, 'platform.billing.subscription.renew', async (db, today) => {
         const r = await renewSubscription(db, params.id, body, platform.id, today);
         return {
           before: { subscriptionId: r.previous.id, endsOn: r.previous.ends_on },
@@ -461,7 +461,7 @@ mount(platformBillingRouter, '/api/v1/platform/billing', 'platform-billing', [
     params: idParams,
     body: z.object({ reason }).strict(),
     handler: ({ params, body, platform, req }) =>
-      change(params.id, platform, req, 'platform.billing.subscription.suspend', async (db) => {
+      change(params.id, platform, req, record, 'platform.billing.subscription.suspend', async (db) => {
         const before = await suspendSubscription(db, params.id, body.reason);
         return { before: { status: before.status }, after: { status: 'SUSPENDED' }, reason: body.reason };
       }),
@@ -474,7 +474,7 @@ mount(platformBillingRouter, '/api/v1/platform/billing', 'platform-billing', [
     params: idParams,
     body: z.object({ reason }).strict(),
     handler: ({ params, body, platform, req }) =>
-      change(params.id, platform, req, 'platform.billing.subscription.reactivate', async (db) => {
+      change(params.id, platform, req, record, 'platform.billing.subscription.reactivate', async (db) => {
         await reactivateSubscription(db, params.id);
         return { before: { status: 'SUSPENDED' }, reason: body.reason };
       }),
@@ -487,7 +487,7 @@ mount(platformBillingRouter, '/api/v1/platform/billing', 'platform-billing', [
     params: idParams,
     body: z.object({ reason, endsOn: isoDate.optional() }).strict(),
     handler: ({ params, body, platform, req }) =>
-      change(params.id, platform, req, 'platform.billing.subscription.cancel', async (db) => {
+      change(params.id, platform, req, record, 'platform.billing.subscription.cancel', async (db) => {
         const r = await cancelSubscription(db, params.id, body);
         return { before: { status: r.before.status, endsOn: r.before.ends_on }, after: { status: 'CANCELLED', endsOn: r.endsOn, cancelledInstalments: r.cancelledInstalments }, reason: body.reason };
       }),
@@ -515,7 +515,7 @@ mount(platformBillingRouter, '/api/v1/platform/billing', 'platform-billing', [
     params: companyParams,
     body: z.object({ dueOn: isoDate, reason }).strict(),
     handler: ({ params, body, platform, req }) =>
-      change(params.id, platform, req, 'platform.billing.instalment.reschedule', async (db) => {
+      change(params.id, platform, req, record, 'platform.billing.instalment.reschedule', async (db) => {
         const i = await one(`SELECT si.*, s.starts_on, s.ends_on FROM subscription_instalments si JOIN subscriptions s ON s.id = si.subscription_id WHERE si.id = $1 AND si.org_id = $2 FOR UPDATE OF si`, [params.instalmentId, params.id], db);
         if (!i) throw notFound('Instalment');
         if (i.invoice_id) throw conflict('ALREADY_INVOICED', 'This instalment is invoiced. Void the invoice first.');
@@ -533,7 +533,7 @@ mount(platformBillingRouter, '/api/v1/platform/billing', 'platform-billing', [
     params: companyParams,
     body: z.object({ reason }).strict(),
     handler: ({ params, body, platform, req }) =>
-      change(params.id, platform, req, 'platform.billing.instalment.waive', async (db) => {
+      change(params.id, platform, req, record, 'platform.billing.instalment.waive', async (db) => {
         const i = await one(`SELECT * FROM subscription_instalments WHERE id = $1 AND org_id = $2 FOR UPDATE`, [params.instalmentId, params.id], db);
         if (!i) throw notFound('Instalment');
         if (i.invoice_id) throw conflict('ALREADY_INVOICED', 'This instalment is invoiced. Void the invoice (credit note) instead.');
