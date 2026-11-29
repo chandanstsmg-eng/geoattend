@@ -24,6 +24,18 @@ apps/api/data/
 google-services.json
 GoogleService-Info.plist
 service-account*.json
+# EAS local credentials and Android signing settings (keystore passwords)
+credentials.json
+keystore.properties
+*.mobileprovision
+# Hosting CLIs: `vercel link`/`vercel pull` write project ids and pulled env files here, `vercel build` the prebuilt output
+.vercel/
+# Database dumps and copies outside data/
+*.sql.gz
+*.backup
+*.bak
+# Logs can carry request details
+*.log
 
 # Expo / React Native
 apps/mobile/.expo/
