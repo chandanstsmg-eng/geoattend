@@ -84,9 +84,9 @@ async function dumpAndCount(sourceUrl: string): Promise<Counts> {
 
 async function restoreCheck(verifyUrl: string, expected: Counts) {
   const scratch = `geoattend_restore_check_${Date.now()}`;
+  await ensureTenantRole(verifyUrl); // checked before the scratch database is created
   const url = await prepareRestoreTarget(verifyUrl, scratch); // creates it; refuses any name already in use
   try {
-    await ensureTenantRole(url);
     const client = clientEnvironment(url);
     await run(bin('pg_restore'), ['--no-owner', '--exit-on-error', `--dbname=${client.url}`, file], { env: { ...process.env, PGPASSWORD: client.password }, windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
     const c = new pg.Client({ connectionString: url });

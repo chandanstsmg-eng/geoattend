@@ -52,6 +52,13 @@ export async function ensureTenantRole(url: string) {
       END IF;
     EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;
     END $$`);
+  } catch (err: any) {
+    if (err?.code !== '42501') throw err;
+    // Found by the database audit: a restore-check login that may create databases but not roles failed every run.
+    throw new Error(
+      'The role geoattend_tenant does not exist on this PostgreSQL server, and this login may not create roles. ' +
+        'Create it once as an administrator: CREATE ROLE geoattend_tenant NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;',
+    );
   } finally {
     await client.end();
   }
