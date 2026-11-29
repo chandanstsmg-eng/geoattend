@@ -36,3 +36,7 @@ apps/mobile/dist/
 
 .DS_Store
 Thumbs.db
+
+# Vercel: build output and project links (deploy/vercel/api/README.md)
+.vercel/
+deploy/vercel/api/out/

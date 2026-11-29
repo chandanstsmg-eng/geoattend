@@ -1,0 +1,12 @@
+{
+  "name": "timesync-vercel-api-build",
+  "private": true,
+  "type": "module",
+  "description": "Builds the API as a prebuilt Vercel function. See README.md. Not an npm workspace.",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@vercel/functions": "3.11.4"
+  }
+}
