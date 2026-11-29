@@ -1,6 +1,8 @@
-# Production deployment checklist (DRAFT)
+# Production deployment checklist
 
-Draft from the 29 Nov 2026 audit (branch `au-disc`). It complements [DEPLOYMENT.md](../DEPLOYMENT.md),
+Final version from the 29 Nov 2026 audit, branch `prod-audit` (all audit fixes merged). Vercel specifics and the
+switch-over steps are in [VERCEL_PRODUCTION_READINESS.md](VERCEL_PRODUCTION_READINESS.md); open items in
+[REMAINING_ISSUES.md](REMAINING_ISSUES.md). It complements [DEPLOYMENT.md](../DEPLOYMENT.md),
 [UBUNTU-SERVER.md](../UBUNTU-SERVER.md), [BACKUPS.md](../BACKUPS.md), [GOOGLE-MAPS.md](../GOOGLE-MAPS.md) and
 [EXTERNAL-DEPENDENCIES.md](../EXTERNAL-DEPENDENCIES.md); where they say more, they win. Findings referred to as
 F-… are in [SECRETS_AND_DEPENDENCIES.md](SECRETS_AND_DEPENDENCIES.md).
@@ -9,12 +11,14 @@ Tick a box only with evidence (command output, screenshot, ticket). "Verify" lin
 
 ## 0. Decide before anything else
 
-- [ ] **Which deployment is production?** The Vercel demo (`timesync-*.vercel.app`, Neon) runs code from branch
-      `vercel-hosting`, not the audited branch, without `NODE_ENV=production` (F-H1, F-M1). Either make it production
-      (sections 1–8 apply to it, plus H1 in the handoff list) or keep it a fictional-data demo and deploy production
-      with Docker Compose / a server per DEPLOYMENT.md.
-- [ ] The release branch contains everything that is deployed (merge `vercel-hosting` if Vercel is used), and the
-      Vercel entry file / `vercel.json` / cron settings are committed without secrets.
+- [ ] **Which deployment is production?** Decided 29 Nov 2026: Vercel + Neon for launch, a company server later.
+      The live Vercel projects still run the old, uncommitted demo build without production mode (F-H1, F-M1) until
+      the switch-over plan (VERCEL_PRODUCTION_READINESS.md) is approved and run. `vercel-hosting` and the Vercel API
+      build (`deploy/vercel/api/`) are now in `prod-audit`, and the Vercel entry forces `NODE_ENV=production`.
+- [ ] Decisions D1–D3 made: a new Neon database for customers (not `geoattend_demo`) with a new
+      `FIELD_ENCRYPTION_KEY`; where the demo lives afterwards (the production build refuses `DEMO_MODE`); a custom API
+      domain before the launch phone app is built.
+- [ ] The release is built from the release commit only (no files outside the repo), and no secrets are committed.
 - [ ] CI green on the release commit on GitHub (F-M5). Repository private (F-I2).
 
 ## 1. API environment (required in production)
@@ -37,15 +41,16 @@ on the server first: it prints names only.
 | `FIELD_ENCRYPTION_KEY` | `openssl rand -base64 32`; **back it up with the backup secrets** (losing it = bank account numbers unreadable) | config:check; stored in the secret manager and the backup vault |
 | `COOKIE_SECURE` | `true` | sign in on the dashboard; `Set-Cookie` for `ga_at`/`ga_rt` has `Secure; HttpOnly; SameSite=Strict` |
 | `DEMO_MODE` | `false` | `GET /api/v1/demo/status` → 404 |
-| `STORAGE_DRIVER` | `s3` (Vercel branch: `db`, needs H1) | photo upload + view from a phone |
+| `STORAGE_DRIVER` | `s3` on a server; `db` on Vercel (allowed in production; `MAX_PHOTO_BYTES` ≤ 4 MiB there) | photo upload + view from a phone |
 | `S3_BUCKET`, `S3_REGION`, `S3_ENDPOINT`, `S3_PUBLIC_ENDPOINT`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_FORCE_PATH_STYLE` | bucket-scoped credentials (put/get/delete on `bucket/*`, ListBucket on AWS); **not** MinIO root (F-M4) | `s3-storage.test.ts` with `S3_TEST_*` against a separate test bucket |
 | `PAYROLL_ENABLED` | `true` for the client release (per company the edition must include payroll) | owner sees Payroll |
 | `PHOTO_AUTO_DELETE_ENABLED` | `false` until the legal review | — |
 | `OPS_TOKEN` | random ≥ 32 chars (enables `/api/v1/ops/*`, `/health/jobs`) | `curl -H "Authorization: Bearer …" /api/v1/ops/health` → 200; without → 404 |
 | `ALERT_WEBHOOK_URL` and/or `OPS_ALERT_EMAILS` | where operational alerts go | trigger a test alert |
 | `JOBS_ENABLED` | `true` on exactly one process type, or `false` + `npm run worker` | `/api/v1/ops/jobs` shows runs |
-| `CRON_SECRET` (Vercel only) | random ≥ 32 chars; Vercel Cron sends it | `/health/sweep` without it → 404 |
-| `BACKUP_DIR`, `BACKUP_MAX_AGE_HOURS` (26) | where backup manifests are read | ops health shows the last backup |
+| `CRON_SECRET` (Vercel only) | random ≥ 32 chars (the API refuses to start in production without it); Vercel Cron sends it | `/health/sweep` without it → 401 |
+| `BACKUP_DIR`, `BACKUP_MAX_AGE_HOURS` | 26 where backup manifests are read; 0 on Vercel (no backups run there) | ops health shows the last backup |
+| `UV_THREADPOOL_SIZE` | e.g. `8`, in the **process start environment** (Vercel project variable, compose, systemd `Environment=`), not in `.env`, which is read too late | start-up log reports the pool size; sign-in burst test (PERFORMANCE P3) |
 | `SMTP_URL`, `EMAIL_FROM` | mail provider (password reset, invitations, alerts) | send a password reset to a test account |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | `npx web-push generate-vapid-keys`, new for production | browser push received |
 | `EXPO_PUSH_ENABLED`, `EXPO_ACCESS_TOKEN` | only with an EAS project | push on a phone |
@@ -54,8 +59,14 @@ on the server first: it prints names only.
 | `ACCESS_TOKEN_TTL_SEC` 900, `REFRESH_TOKEN_TTL_DAYS` 30 | defaults | — |
 
 Not required but set deliberately: `FACE_MATCH_PROVIDER`, `FACE_MATCH_THRESHOLD`, `MAX_PHOTO_BYTES`,
-`UPLOAD_URL_TTL_SEC`, `DOWNLOAD_URL_TTL_SEC`, `PG_MAX_CONNECTIONS` (pool size vs the database's limit; Neon: use the
-pooled endpoint).
+`UPLOAD_URL_TTL_SEC`, `DOWNLOAD_URL_TTL_SEC`, `PG_MAX_CONNECTIONS` (pool size vs the database's limit).
+Tuning with safe defaults: `DB_STATEMENT_TIMEOUT_MS`, `DB_IDLE_IN_TRANSACTION_TIMEOUT_MS`, `DASHBOARD_CACHE_MS`,
+`EXPORT_CONCURRENCY`, `PASSWORD_HASH_CONCURRENCY`.
+
+**Vercel:** the database URLs are `GA_DATABASE_URL` and `GA_APP_DATABASE_URL` and must be Neon's **direct** host;
+the API refuses a `-pooler` host (the company setting needs a session connection). The restricted login must be
+created with SQL (`CREATE ROLE`), not in the Neon console: a console role is a member of `neon_superuser` and the API
+refuses it. Remove `DEMO_MODE` and `DEMO_PASSWORD`. `TRUST_PROXY` defaults to 1 on Vercel.
 
 ## 2. Dashboard and website build settings (fixed at build time)
 
@@ -82,6 +93,7 @@ All new, generated on the production side, stored in a secret manager (or chmod-
 | `JWT_SECRET` | `openssl rand -base64 48` | everyone signs in again (company **and** platform sessions, F-M3) |
 | `STORAGE_SIGNING_KEY` | `openssl rand -base64 48` | open upload/download links (≤ 5 min) fail |
 | `FIELD_ENCRYPTION_KEY` | `openssl rand -base64 32` | **do not rotate** without a re-encryption tool: stored account numbers become unreadable |
+| `BACKUP_ENCRYPTION_KEY` | `openssl rand -base64 32` | rotating is safe for new backups; **keep every old key** as long as backups made with it are retained (30 days off-site), or they cannot be restored |
 | DB owner and tenant passwords (`PG_OWNER_PASSWORD`, `PG_TENANT_PASSWORD`, or the managed DB's) | provider / `openssl rand -hex 32` | update both URLs, restart |
 | `PG_PASSWORD` (compose superuser) | `openssl rand -hex 32` | used once at init |
 | S3 / MinIO application key | provider console, bucket-scoped | restart API |
@@ -103,8 +115,8 @@ All new, generated on the production side, stored in a secret manager (or chmod-
 - [ ] **Browser key** (dashboard): Application restriction *Websites* = the production dashboard origin only
       (`https://<dashboard-domain>/*`; no `localhost`, no `*.vercel.app` unless that is production). API restriction:
       Maps JavaScript API, Places API (New), Geocoding API only.
-- [ ] **Android key**: restriction *Android apps* = package of the production build (`com.dhishaai.timesync` on
-      `vercel-hosting`; `com.geoattend.employee` in `prod-audit` — settle which one ships) + SHA-1 of the upload
+- [ ] **Android key**: restriction *Android apps* = package of the production build (`com.dhishaai.timesync`, as
+      `apps/mobile/app.config.ts` now builds it) + SHA-1 of the upload
       **and** Play App Signing certificates (and the sideload signing certificate if APKs are sideloaded). API
       restriction: Maps SDK for Android only.
 - [ ] Separate keys for development; budget alert and per-API quotas on the billing account.
@@ -130,7 +142,11 @@ All new, generated on the production side, stored in a secret manager (or chmod-
 - [ ] Owner login without superuser; tenant login without superuser/BYPASSRLS; the API logs no role warning at start.
 - [ ] Migrations: the API applies them at start under an advisory lock; take a backup before the first start of a new
       version; rollback scripts in `docs/migrations/`.
-- [ ] Connection limits: `PG_MAX_CONNECTIONS` × instances below the server limit (serverless: pooled endpoint).
+- [ ] Connection limits: `PG_MAX_CONNECTIONS` × instances below the server limit. On Vercel each instance can open up
+      to 23 direct connections: Neon compute ≥ 1 CU, and watch connections in launch week (V-DB4).
+- [ ] **Migration 044 locks `attendance_records` and `tracking_sessions`** while it copies the company onto every row
+      (12–20 s on 87k records; the launch database is far smaller). Apply the release in a quiet hour. If it stops with
+      "lock timeout" it changed nothing: run it again. Rollback: `docs/migrations/044_rollback.sql`.
 - [ ] Isolation spot check after go-live: `npm test` passed on the release commit (`isolation`, `tenancy`,
       `penetration`, `roles`).
 
@@ -138,9 +154,18 @@ All new, generated on the production side, stored in a secret manager (or chmod-
 
 - [ ] Provider point-in-time recovery on, retention ≥ 7 days, **plus** `npm run db:backup:production` on a schedule
       (`deploy/geoattend-backup.timer`) with off-site copy (BACKUPS.md).
-- [ ] Photos backed up separately (bucket versioning or replication; no lifecycle expiry).
-- [ ] `FIELD_ENCRYPTION_KEY` and DB credentials stored with the backup secrets (a dump without the key cannot show
-      bank account numbers).
+- [ ] Photos: with `STORAGE_DRIVER=db` (Vercel) they are in `stored_objects` and in every database backup. With `s3`
+      back the bucket up separately (versioning or replication; no lifecycle expiry).
+- [ ] **Key custody** (BACKUPS.md "Keys"): `FIELD_ENCRYPTION_KEY` and `BACKUP_ENCRYPTION_KEY` (plus `JWT_SECRET`, DB
+      passwords) in the password manager, readable by two named people, labelled with their fingerprints
+      (`npm run keys:fingerprint -w @geoattend/api`), **and** a sealed offline copy held by two people away from the
+      servers and the bucket. Neither key is ever in a backup or the bucket. Today the only known copy of the Vercel
+      `FIELD_ENCRYPTION_KEY` besides Vercel itself is a file in `D:\vdeploy\secrets` (not opened by the audit): move it.
+- [ ] `BACKUP_ENCRYPTION_KEY` generated (`openssl rand -base64 32`, different from `FIELD_ENCRYPTION_KEY`) and set on the
+      machine that runs `db:backup:production`, with `FIELD_ENCRYPTION_KEY_ID` (or the key); the job refuses to run in
+      production without them.
+- [ ] One restore drill with the custody copies only: `db:restore` must print "FIELD_ENCRYPTION_KEY matches the backup"
+      and "one of N decrypted".
 - [ ] A restore drill on a new database has been done on the production setup and timed (`npm run db:restore`
       creates a new database only).
 - [ ] `BACKUP_MAX_AGE_HOURS` alert reaches someone.
@@ -153,7 +178,9 @@ All new, generated on the production side, stored in a secret manager (or chmod-
 - [ ] Logs retained (compose rotates 5 × 20 MB per container; ship them off the host if needed); check that no token
       or cookie appears (pino redaction).
 - [ ] Rate limiting suited to the host: shared store or proxy/WAF limits on `/api/v1/auth/*` and
-      `/api/v1/platform/auth/*` when there is more than one instance (F-M2).
+      `/api/v1/platform/auth/*` when there is more than one instance (F-M2). On Vercel: Firewall rules.
+- [ ] Background jobs on Vercel: Hobby cron runs once a day; use Vercel Pro (`*/5`) or an external caller of
+      `/health/sweep` every 5 minutes with `CRON_SECRET` (V-C5).
 - [ ] Billing alerts: Google Maps, the database, storage, hosting.
 
 ## 9. Mobile release build
@@ -166,7 +193,8 @@ All new, generated on the production side, stored in a secret manager (or chmod-
       no storage, no `SYSTEM_ALERT_WINDOW` outside development).
 - [ ] Signing: EAS-managed credentials or a keystore kept outside git with its passwords in the secret manager;
       `credentials.json` / `keystore.properties` never committed (now in `.gitignore`).
-- [ ] `npm audit fix` (non-breaking) applied in `apps/mobile` and tests re-run (handoff H4).
+- [ ] Mobile dependency advisories (F-L2): `npm audit fix` also moves Expo and native modules, so apply it only
+      together with a build that is tested on a device; it was reverted in the audit for that reason.
 - [ ] Device test plan passed on Xiaomi, Oppo, Vivo and a stock Android phone (ANDROID-DEVICE-TEST-PLAN.md) before
       offline/background tracking is promised to customers.
 - [ ] Play Store: background-location declaration and prominent disclosure; privacy policy URL; data safety form.

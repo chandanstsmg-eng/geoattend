@@ -18,8 +18,8 @@ import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { DateTime } from 'luxon';
 import { asSupervisor, one, q } from '../../db/pool.js';
-import { DAY_LOOKUPS_AT_ONCE, mapLimit } from '../../lib/concurrency.js';
 import { mount, route } from '../../lib/http.js';
+import { heavyExport, yieldToEventLoop } from '../../lib/busy.js';
 import { config } from '../../config.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { audit } from '../../lib/audit.js';
@@ -29,7 +29,7 @@ import { sendReport, type Column, type Section } from '../../lib/export.js';
 import { employeeSite } from '../../lib/tenancy.js';
 import type { AuthUser } from '../../lib/auth.js';
 import { getSettings } from '../settings/settings.service.js';
-import { attended, defaultDate, isPending, monthlySummary, roster, scopeSites, withLeaveAndNoShow } from './reports.routes.js';
+import { attended, defaultDate, isPending, monthlySummary, rosterRange, scopeSites } from './reports.routes.js';
 import { loadWorkRecords, splitRecords } from './hours.js';
 import { companyName, filterLines } from './report-files.js';
 import { employmentQuery, employmentTypeLabel, type EmploymentFilter, type EmploymentType } from '../../lib/employment.js';
@@ -136,12 +136,8 @@ export async function buildStatements(s: StatementScope): Promise<Statement[]> {
   // Each day's roster, filtered and judged exactly as periodSummary does (also for the days after today, shown only).
   const sites = await scopeSites(scope);
   const asThem = <T,>(fn: () => Promise<T>) => (scope.supervisorId ? asSupervisor(scope.supervisorId, fn) : fn());
-  const byDay = await mapLimit(dates, DAY_LOOKUPS_AT_ONCE, async (date) =>
-    asThem(async () => {
-      const rows = await roster(s.orgId, date, workplaceId, s.includeSimulated, sites, employment, s.employeeId);
-      return rows.length ? withLeaveAndNoShow(s.orgId, date, rows) : [];
-    }),
-  );
+  const ranged = await asThem(() => rosterRange(s.orgId, dates[0]!, dates[dates.length - 1]!, workplaceId, s.includeSimulated, sites, employment, s.employeeId));
+  const byDay = dates.map((d) => ranged.get(d) ?? []);
 
   // Hours per employee and day from the hours engine, over the same days the monthly report counts.
   const work = new Map<string, { regular: number; overtime: number; incomplete: boolean }>();
@@ -172,9 +168,27 @@ export async function buildStatements(s: StatementScope): Promise<Statement[]> {
     [[...ids], s.orgId],
   );
 
-  return people
-    .map((p): Statement => {
-      const days = dates.map((date, i) => judgeDay(date, today, byDay[i]!.filter((r) => r.employee_id === p.id), work.get(`${p.id}|${date}`), p));
+  // Each day's rows by employee, in their roster order (was: every day's rows filtered once per employee, which grew
+  // with the square of the headcount: 300 people x 31 days x 300 rows).
+  const byDayEmployee = byDay.map((rows) => {
+    const m = new Map<string, any[]>();
+    for (const r of rows) {
+      const list = m.get(r.employee_id);
+      if (list) list.push(r);
+      else m.set(r.employee_id, [r]);
+    }
+    return m;
+  });
+  // Twenty people at a time, with a turn for other requests in between (one JavaScript thread serves everyone).
+  const built: Statement[] = [];
+  for (const [n, p] of people.entries()) {
+    if (n && n % 20 === 0) await yieldToEventLoop();
+    built.push(statementOf(p));
+  }
+  return built.sort((a, b) => a.employee.fullName.localeCompare(b.employee.fullName) || a.employee.id.localeCompare(b.employee.id));
+
+  function statementOf(p: any): Statement {
+      const days = dates.map((date, i) => judgeDay(date, today, byDayEmployee[i]!.get(p.id) ?? [], work.get(`${p.id}|${date}`), p));
       const t = totalsOf.get(p.id);
       const present = t?.present ?? 0;
       const absent = t?.absent ?? 0;
@@ -213,15 +227,22 @@ export async function buildStatements(s: StatementScope): Promise<Statement[]> {
           attendancePercent: present + absent > 0 ? Math.round((present / (present + absent)) * 1000) / 10 : null,
         },
       };
-    })
-    .sort((a, b) => a.employee.fullName.localeCompare(b.employee.fullName) || a.employee.id.localeCompare(b.employee.id));
+  }
 }
+
+const weekdays = new Map<string, string>();
+/** Mon, Tue… of a date (cached: asked for every employee and day of a bulk statement). */
+const weekdayOf = (date: string) => {
+  let w = weekdays.get(date);
+  if (w === undefined) weekdays.set(date, (w = DateTime.fromISO(date).toFormat('ccc')));
+  return w;
+};
 
 /** One day of one employee, by periodSummary's rules (reports.routes.ts). */
 function judgeDay(date: string, today: string, shifts: any[], w: { regular: number; overtime: number; incomplete: boolean } | undefined, p: any): StatementDay {
   const day: StatementDay = {
     date,
-    weekday: DateTime.fromISO(date).toFormat('ccc'),
+    weekday: weekdayOf(date),
     shifts: shifts.map((r) => ({ name: r.shift_name, start: String(r.start_time).slice(0, 5), end: String(r.end_time).slice(0, 5), workplace: r.workplace_name })),
     status: 'WEEK_OFF',
     statusText: 'Week off',
@@ -440,7 +461,7 @@ mount(statementRouter, '/api/v1/reports', 'reports', [
   route({
     method: 'get',
     path: '/employee-month/all',
-    afterAuth: [statementLimiter],
+    afterAuth: [statementLimiter, heavyExport({ always: true })],
     summary: 'Monthly statements of every employee in scope (optionally in-house or contract staff, or one agency): one XLSX sheet or one PDF section per employee (at most 300)',
     access: 'admin',
     raw: true,

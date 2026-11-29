@@ -374,7 +374,7 @@ function SettingsEditor({ initial, onClose }: { initial: StatutorySettings; onCl
     <form className="space-y-5" onSubmit={check} noValidate>
       <fieldset className="space-y-3">
         <legend className="float-left mb-2 w-full text-sm font-semibold text-gray-900">Provident fund (PF)</legend>
-        <label className="flex items-center gap-2 text-sm text-gray-700">
+        <label className="clear-both flex items-center gap-2 text-sm text-gray-700">
           <input type="checkbox" checked={f.pfEnabled} onChange={(e) => set({ pfEnabled: e.target.checked })} /> PF applies (deduct the employee’s PF share)
         </label>
         <div className="grid gap-3 sm:grid-cols-3">
@@ -389,7 +389,7 @@ function SettingsEditor({ initial, onClose }: { initial: StatutorySettings; onCl
 
       <fieldset className="space-y-3 border-t border-gray-100 pt-4">
         <legend className="float-left mb-2 w-full text-sm font-semibold text-gray-900">ESI</legend>
-        <label className="flex items-center gap-2 text-sm text-gray-700">
+        <label className="clear-both flex items-center gap-2 text-sm text-gray-700">
           <input type="checkbox" checked={f.esiEnabled} onChange={(e) => set({ esiEnabled: e.target.checked })} /> Deduct the employee’s ESI share
         </label>
         <div className="grid gap-3 sm:grid-cols-3">
@@ -400,7 +400,7 @@ function SettingsEditor({ initial, onClose }: { initial: StatutorySettings; onCl
 
       <fieldset className="space-y-3 border-t border-gray-100 pt-4">
         <legend className="float-left mb-2 w-full text-sm font-semibold text-gray-900">Professional tax</legend>
-        <label className="flex items-center gap-2 text-sm text-gray-700">
+        <label className="clear-both flex items-center gap-2 text-sm text-gray-700">
           <input type="checkbox" checked={f.ptEnabled} onChange={(e) => set({ ptEnabled: e.target.checked })} /> Deduct professional tax
         </label>
         <div className="grid gap-3 sm:grid-cols-3">

@@ -3,7 +3,8 @@
  * out/.vercel/output/functions/index.func/index.mjs and deployed prebuilt (see ../README.md).
  * Imports the API from this repository, so what is deployed is what is committed.
  */
-import './env.ts'; // must stay first: sets NODE_ENV=production and maps the database variables before config.ts loads
+import '../../../../apps/api/src/lib/threadpool.ts'; // first: records libuv's thread-pool size (UV_THREADPOOL_SIZE at start)
+import './env.ts'; // next, before any other import: sets NODE_ENV=production and maps the database variables before config.ts loads
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { waitUntil } from '@vercel/functions';
 import { assertRuntimeConfig, config } from '../../../../apps/api/src/config.ts';

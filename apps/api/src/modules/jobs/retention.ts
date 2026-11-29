@@ -4,6 +4,10 @@
  * payroll/legal record keeping. Photos are deleted only where photoDeletionAllowed() says so,
  * never while they are in use (see PHOTO_IN_USE), and each deletion has its own audit entry.
  * Each run is summarised in that company's audit log.
+ *
+ * Deletes go in batches (`retentionLimits.batchSize` rows per statement, each its own short transaction) until a
+ * table is done or the run's time budget is spent; the rest waits for the next run. One statement for a backlog of
+ * millions of rows exceeded the 30 s statement limit, so the job failed every hour and never caught up (database audit).
  */
 import { asSystem, one, q, tx, withOrg } from '../../db/pool.js';
 import { eachCompany, eachRecord, throwIfAny } from './runner.js';
@@ -11,6 +15,26 @@ import { audit } from '../../lib/audit.js';
 import type { AuthUser } from '../../lib/auth.js';
 import { deleteObject } from '../../lib/storage.js';
 import { getSettings, photoDeletionAllowed } from '../settings/settings.service.js';
+
+/** Rows per DELETE, and the time a run may spend deleting before it leaves the rest for the next run. Tests change them. */
+export const retentionLimits = { batchSize: 10_000, budgetMs: 120_000 };
+
+/**
+ * Deletes the rows of `table` that `select` (a query returning their ctid) finds, `retentionLimits.batchSize` at a time,
+ * until none are left or `deadline` has passed. `select` must take the batch size as its last parameter.
+ */
+async function deleteInBatches(table: string, select: string, params: unknown[], deadline: number) {
+  let deleted = 0;
+  for (;;) {
+    const [r] = await q<{ n: number }>(
+      `WITH d AS (DELETE FROM ${table} WHERE ctid = ANY(ARRAY(${select})) RETURNING 1) SELECT count(*)::int AS n FROM d`,
+      [...params, retentionLimits.batchSize],
+    );
+    deleted += r!.n;
+    if (r!.n < retentionLimits.batchSize) return { deleted, complete: true };
+    if (Date.now() >= deadline) return { deleted, complete: false };
+  }
+}
 
 /** Runs retention for one company, or for every company when `orgId` is omitted. */
 export async function runRetention(actor: AuthUser | null = null, orgId?: string, now = new Date()) {
@@ -23,12 +47,14 @@ export async function runRetention(actor: AuthUser | null = null, orgId?: string
   } finally {
     // Platform-wide housekeeping: expired refresh tokens, and the job records.
     await asSystem(async () => {
-      await q(`DELETE FROM refresh_tokens WHERE expires_at < $1::timestamptz - interval '7 days'`, [now]);
-      await q(`DELETE FROM platform_sessions WHERE family_expires_at < $1::timestamptz - interval '7 days'`, [now]);
-      await q(`DELETE FROM platform_login_challenges WHERE expires_at < $1::timestamptz - interval '1 day'`, [now]);
-      await q(`DELETE FROM job_failures WHERE at < $1::timestamptz - interval '30 days'`, [now]);
-      await q(`DELETE FROM job_runs WHERE started_at < $1::timestamptz - CASE WHEN status = 'OK' THEN interval '3 days' ELSE interval '30 days' END`, [now]);
-      await q(`DELETE FROM ops_alerts WHERE closed_at < $1::timestamptz - interval '90 days'`, [now]);
+      const deadline = Date.now() + retentionLimits.budgetMs;
+      const sweep = (table: string, where: string) => deleteInBatches(table, `SELECT ctid FROM ${table} WHERE ${where} LIMIT $2`, [now], deadline);
+      await sweep('refresh_tokens', `expires_at < $1::timestamptz - interval '7 days'`);
+      await sweep('platform_sessions', `family_expires_at < $1::timestamptz - interval '7 days'`);
+      await sweep('platform_login_challenges', `expires_at < $1::timestamptz - interval '1 day'`);
+      await sweep('job_failures', `at < $1::timestamptz - interval '30 days'`);
+      await sweep('job_runs', `started_at < $1::timestamptz - CASE WHEN status = 'OK' THEN interval '3 days' ELSE interval '30 days' END`);
+      await sweep('ops_alerts', `closed_at < $1::timestamptz - interval '90 days'`);
     });
   }
   return last;
@@ -72,15 +98,18 @@ async function runForOrg(orgId: string, actor: AuthUser | null, now: Date) {
   const { retention } = settings;
   const inOrg = `employee_id IN (SELECT id FROM users WHERE org_id = $3)`;
 
+  const deadline = Date.now() + retentionLimits.budgetMs;
+  const p = [now, retention.locationDays, orgId];
   // 1. Raw location history (only of closed sessions — never cut a live session's trail).
-  const loc = await q(
-    `DELETE FROM location_updates lu USING tracking_sessions s
-     WHERE lu.session_id = s.id AND s.ended_at IS NOT NULL AND lu.received_at < $1::timestamptz - make_interval(days => $2) AND lu.${inOrg}
-     RETURNING lu.id`,
-    [now, retention.locationDays, orgId],
+  const loc = await deleteInBatches(
+    'location_updates',
+    `SELECT lu.ctid FROM location_updates lu JOIN tracking_sessions s ON s.id = lu.session_id
+     WHERE s.ended_at IS NOT NULL AND lu.received_at < $1::timestamptz - make_interval(days => $2) AND lu.${inOrg} LIMIT $4`,
+    p,
+    deadline,
   );
-  await q(`DELETE FROM geofence_events WHERE event_time < $1::timestamptz - make_interval(days => $2) AND ${inOrg}`, [now, retention.locationDays, orgId]);
-  await q(`DELETE FROM permission_status_events WHERE received_at < $1::timestamptz - make_interval(days => $2) AND ${inOrg}`, [now, retention.locationDays, orgId]);
+  const geo = await deleteInBatches('geofence_events', `SELECT ctid FROM geofence_events WHERE event_time < $1::timestamptz - make_interval(days => $2) AND ${inOrg} LIMIT $4`, p, deadline);
+  const perm = await deleteInBatches('permission_status_events', `SELECT ctid FROM permission_status_events WHERE received_at < $1::timestamptz - make_interval(days => $2) AND ${inOrg} LIMIT $4`, p, deadline);
 
   // 2. Photos: attached ones past retention, and abandoned uploads after a day.
   const photos = await q(
@@ -101,10 +130,12 @@ async function runForOrg(orgId: string, actor: AuthUser | null, now: Date) {
   });
 
   // 3. Old notifications.
-  const notes = await q(`DELETE FROM notifications WHERE created_at < $1::timestamptz - make_interval(days => $2) AND org_id = $3 RETURNING id`, [now, retention.notificationDays, orgId]);
+  const notes = await deleteInBatches('notifications', `SELECT ctid FROM notifications WHERE created_at < $1::timestamptz - make_interval(days => $2) AND org_id = $3 LIMIT $4`, [now, retention.notificationDays, orgId], deadline);
 
-  const summary = { locationUpdatesDeleted: loc.length, photosDeleted, photosHeld, photosFailed: failures.length, notificationsDeleted: notes.length, policy: retention };
-  if (actor || loc.length || photosDeleted || failures.length || notes.length) {
+  // A backlog bigger than one run's time budget is finished by the next runs; the summary says so.
+  const unfinished = [['location_updates', loc], ['geofence_events', geo], ['permission_status_events', perm], ['notifications', notes]].filter(([, r]) => !(r as { complete: boolean }).complete).map(([t]) => t as string);
+  const summary = { locationUpdatesDeleted: loc.deleted, photosDeleted, photosHeld, photosFailed: failures.length, notificationsDeleted: notes.deleted, ...(unfinished.length ? { unfinished } : {}), policy: retention };
+  if (actor || loc.deleted || photosDeleted || failures.length || notes.deleted) {
     await audit({ actor, orgId, action: 'retention.run', resourceType: 'retention', after: summary });
   }
   throwIfAny(failures); // a photo that could not be deleted must show as a failing job, not pass as a good run

@@ -5,6 +5,7 @@ import { asSupervisor, one, q, qPrepared } from '../../db/pool.js';
 import { DAY_LOOKUPS_AT_ONCE, mapLimit } from '../../lib/concurrency.js';
 import { dayEndSql, dayStartSql, orgTimezoneSql, orgToday } from '../../lib/dates.js';
 import { isoDate, mount, PAY_ADMINS, route } from '../../lib/http.js';
+import { heavyExport, yieldToEventLoop } from '../../lib/busy.js';
 import { dateChunks, streamCsv, toCsv } from '../../lib/csv.js';
 import { audit } from '../../lib/audit.js';
 import { getSettings } from '../settings/settings.service.js';
@@ -173,12 +174,23 @@ export async function rosterDayCounts(orgId: string, from: string, to: string, w
       )),
     );
   }
-  // A supervisor's own team (approved policy, Phase I), applied to the rows rather than inside the query: there it
-  // made the planner choose a join 5 times slower for short ranges. Same rule as teamFilter (lib/tenancy.ts).
+  return withLeaveAndNoShowByDate(orgId, from, to, rows, now, () => ({}));
+}
+
+/**
+ * withLeaveAndNoShow for rows of many dates at once (`date` on each row): one leave and one holiday lookup for the
+ * whole range, applied per date exactly as approvedLeaveOn and holidaysOn do, the same no-show rule, and `extra(row)`
+ * merged last (withLeaveAndNoShow's workFlags). Rows outside the calling supervisor's own team are dropped first
+ * (approved policy, Phase I; the same rule as teamFilter, lib/tenancy.ts): inside the range queries it made the planner
+ * choose a join 5 times slower for short ranges. Returns the rows by date, in their order, without `date`.
+ */
+async function withLeaveAndNoShowByDate<R extends { date: string; employee_id: string; workplace_id: string; start_time: string; timezone: string; attendance_id: string | null; session_id: string | null }, X extends object>(
+  orgId: string, from: string, to: string, rows: R[], now: Date, extra: (r: Omit<R, 'date'>) => X,
+) {
+  const byDate = new Map<string, Array<Omit<R, 'date'> & { holiday: string | null; on_leave: { id: string; leave_type: string; half_day: boolean } | null; no_show: boolean } & X>>();
   const team = await callerTeam();
   if (team) for (let i = rows.length - 1; i >= 0; i--) if (!team.has(rows[i]!.employee_id)) rows.splice(i, 1);
   const { alerts } = await getSettings(orgId);
-  // Approved leave and holidays for the whole range, applied per date exactly as approvedLeaveOn and holidaysOn do.
   const employees = [...new Set(rows.map((r) => r.employee_id))];
   const workplaces = [...new Set(rows.map((r) => r.workplace_id))];
   const leave = employees.length
@@ -210,16 +222,96 @@ export async function rosterDayCounts(orgId: string, from: string, to: string, w
     }
     return at;
   };
+  let n = 0;
   for (const { date, ...r } of rows) {
+    if (++n % 2000 === 0) await yieldToEventLoop(); // a month of a large company is tens of thousands of rows
     const l = leaveOf.get(r.employee_id)?.find((x) => x.start_date <= date && x.end_date >= date);
     const onLeave = l ? { id: l.id as string, leave_type: l.leave_type as string, half_day: l.half_day as boolean } : null;
     const holiday = holidayOf.get(`${r.workplace_id}|${date}`) ?? null;
     const noShow = !onLeave && !holiday && !r.attendance_id && !r.session_id && alerts.noShowAfterMinutes > 0 && now.getTime() >= thresholdFor(date, r.start_time, r.timezone);
     let day = byDate.get(date);
     if (!day) byDate.set(date, (day = []));
-    day.push({ ...r, holiday, on_leave: onLeave, no_show: noShow });
+    day.push({ ...r, holiday, on_leave: onLeave, no_show: noShow, ...extra(r) });
   }
   return byDate;
+}
+
+/**
+ * For every date in [from, to]: exactly the rows of withLeaveAndNoShow(orgId, date, await roster(orgId, date, …)), in
+ * the same order, from one query per 31 days instead of three or four per day (docs/audit/PERFORMANCE_TEST_REPORT.md
+ * P4: a monthly report ran 31 roster queries). The roster query with the date taken from a series; the range's
+ * attendance, sessions, worked time and absences are read once and joined on (employee, shift, date).
+ * test/report-speed.test.ts checks that both give the same rows for every date, filter and scope.
+ */
+export async function rosterRange(orgId: string, from: string, to: string, workplaceId: string | null, includeSimulated = true, sites: string[] | null = null, employment: EmploymentFilter = {}, employeeId: string | null = null, now = new Date()) {
+  if (to < from) return new Map<string, any[]>();
+  // A few pieces of the range at once (as many as a report may run, DAY_LOOKUPS_AT_ONCE): one statement for a whole
+  // month ran on one database process and took three times as long as the per-day lookups it replaced, which ran four
+  // at a time. A month is four pieces of 8 days; a year 12 pieces of 31.
+  const days = Math.round((DateTime.fromISO(to).toMillis() - DateTime.fromISO(from).toMillis()) / 86_400_000) + 1;
+  const span = Math.min(DAY_COUNT_CHUNK_DAYS, Math.max(7, Math.ceil(days / DAY_LOOKUPS_AT_ONCE)));
+  const pieces: [string, string][] = [];
+  for (let d = DateTime.fromISO(from); d.toISODate()! <= to; d = d.plus({ days: span })) {
+    const end = d.plus({ days: span - 1 }).toISODate()!;
+    pieces.push([d.toISODate()!, end < to ? end : to]);
+  }
+  const parts = await mapLimit(pieces, DAY_LOOKUPS_AT_ONCE, ([a, b]) =>
+      q(
+        // Two materialized sets joined on (employee, shift, date), as in rosterDayCounts: the range's attendance with its
+        // worked time (attendance_work), and its sessions with their absences. Joining more sets in the outer query
+        // let the planner pair them by nested loops over unindexed CTE scans (seconds per month).
+        `WITH ar AS MATERIALIZED (
+           SELECT ar.id, ar.employee_id, ar.shift_id, ar.shift_date, ar.recorded_at, ar.late_by_minutes, ar.verification_status, ar.evidence_distance_m, ar.evidence_accuracy_m, ar.risk_flags, ar.is_late,
+                  ${pendingMinutes()} AS pending_minutes,
+                  aw.worked_minutes, aw.scheduled_minutes, aw.ended_early_minutes, aw.in_progress, aw.overtime_id, aw.overtime_status, aw.overtime_claimed_minutes, aw.overtime_minutes
+           FROM attendance_records ar
+           LEFT JOIN ${workJoinForDays('$1::date', '$2::date')}
+           WHERE ar.shift_date BETWEEN $1::date AND $2::date AND ar.verification_status <> 'VOIDED' AND ($9::uuid IS NULL OR ar.employee_id = $9)
+         ), s AS MATERIALIZED (
+           SELECT s.id, s.employee_id, s.shift_id, s.shift_date, s.state, s.started_at, s.ended_at, s.last_location_at, s.termination_reason,
+                  ab.absence_count, ab.prolonged_count, ab.away_minutes
+           FROM tracking_sessions s
+           CROSS JOIN LATERAL (
+             SELECT count(*)::int AS absence_count, count(*) FILTER (WHERE a.prolonged_at IS NOT NULL)::int AS prolonged_count,
+                    COALESCE(ROUND(SUM(EXTRACT(EPOCH FROM (COALESCE(a.ended_at, now()) - a.started_at))) / 60), 0)::int AS away_minutes
+             FROM absence_intervals a WHERE a.session_id = s.id
+           ) ab
+           WHERE s.shift_date BETWEEN $1::date AND $2::date AND ($9::uuid IS NULL OR s.employee_id = $9)
+         )
+         SELECT to_char(d.day, 'YYYY-MM-DD') AS date,
+                u.id AS employee_id, u.full_name, ep.employee_code, u.is_demo, ep.employment_type, ep.contractor_agency,
+                w.id AS workplace_id, w.name AS workplace_name, sh.id AS shift_id, sh.name AS shift_name,
+                COALESCE(rev.start_time, sh.start_time) AS start_time, COALESCE(rev.end_time, sh.end_time) AS end_time, COALESCE(rev.timezone, sh.timezone) AS timezone,
+                ar.id AS attendance_id, ar.recorded_at, ar.late_by_minutes, ar.verification_status, ar.evidence_distance_m, ar.evidence_accuracy_m, ar.risk_flags,
+                (ar.is_late AND ar.verification_status <> 'PENDING_VERIFICATION') AS is_late, ar.pending_minutes,
+                s.id AS session_id, s.state, s.started_at, s.ended_at, s.last_location_at, s.termination_reason,
+                ar.worked_minutes, ar.scheduled_minutes, ar.ended_early_minutes, ar.in_progress,
+                ar.overtime_id, ar.overtime_status, ar.overtime_claimed_minutes, ar.overtime_minutes AS overtime_approved_minutes,
+                COALESCE(s.absence_count, 0) AS absence_count, COALESCE(s.prolonged_count, 0) AS prolonged_count, COALESCE(s.away_minutes, 0) AS away_minutes
+         FROM (SELECT g::date AS day FROM generate_series($1::date, $2::date, interval '1 day') g) d
+         JOIN employee_shift_assignments esa ON esa.effective_from <= d.day AND (esa.effective_to IS NULL OR esa.effective_to >= d.day)
+         JOIN users u ON u.id = esa.employee_id AND u.role = 'EMPLOYEE'
+         JOIN employee_profiles ep ON ep.user_id = u.id
+         JOIN shifts sh ON sh.id = esa.shift_id
+         LEFT JOIN LATERAL (
+           SELECT r.* FROM shift_revisions r WHERE r.shift_id = sh.id AND d.day <= r.valid_to AND (r.valid_from IS NULL OR d.day >= r.valid_from) ORDER BY r.valid_to LIMIT 1
+         ) rev ON true
+         JOIN workplaces w ON w.id = sh.workplace_id AND (w.is_active OR d.day < w.deactivated_on)
+         LEFT JOIN ar ON ar.employee_id = u.id AND ar.shift_id = sh.id AND ar.shift_date = d.day
+         LEFT JOIN s ON s.employee_id = u.id AND s.shift_id = sh.id AND s.shift_date = d.day
+         WHERE COALESCE(rev.is_active, sh.is_active)
+           AND (ep.joined_on IS NULL OR d.day >= ep.joined_on)
+           AND (CASE WHEN ep.left_on IS NOT NULL THEN d.day <= ep.left_on ELSE u.is_active END)
+           AND EXTRACT(ISODOW FROM d.day)::smallint = ANY (COALESCE(rev.days_of_week, sh.days_of_week))
+           AND ($3::uuid IS NULL OR w.id = $3) AND ($4 OR NOT u.is_demo) AND u.org_id = $5 AND ${siteFilter('w.id', '$6')}
+           AND ${employmentMatch('ep', '$7', '$8')} AND ($9::uuid IS NULL OR esa.employee_id = $9)
+         ORDER BY d.day, w.name, start_time, u.full_name`,
+        [a, b, workplaceId, includeSimulated, orgId, sites, ...employmentParams(employment), employeeId],
+      ),
+  );
+  const rows = parts.flat();
+  const { workforce } = await getSettings(orgId);
+  return withLeaveAndNoShowByDate(orgId, from, to, rows, now, (r) => workFlags(r, workforce));
 }
 
 /**
@@ -275,7 +367,9 @@ export async function periodSummary(orgId: string, from: string, until: string, 
   // Filtered by a supervisor: their workplaces and, as they see it, only their own team (approved policy, Phase I).
   const asThem = <T,>(fn: () => Promise<T>) => (scope.supervisorId ? asSupervisor(scope.supervisorId, fn) : fn());
   const employment = { employmentType: scope.employmentType ?? null, agency: scope.agency ?? null };
-  const rowsByDay = await mapLimit(dates, DAY_LOOKUPS_AT_ONCE, async (date) => asThem(async () => withLeaveAndNoShow(orgId, date, await roster(orgId, date, workplaceId, includeSimulated, sites, employment, scope.employeeId ?? null))));
+  // Every day's roster from one range lookup (rosterRange: the same rows as roster + withLeaveAndNoShow per day).
+  const ranged = dates.length ? await asThem(() => rosterRange(orgId, dates[0]!, dates[dates.length - 1]!, workplaceId, includeSimulated, sites, employment, scope.employeeId ?? null)) : new Map<string, any[]>();
+  const rowsByDay = dates.map((d) => ranged.get(d) ?? []);
   for (const [i, date] of dates.entries()) {
     const isToday = date === today.toISODate();
     const byEmployee = new Map<string, any[]>();
@@ -467,7 +561,7 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
     path: '/hours',
     summary: 'Days worked, total hours and overtime per employee for a date range (preview of the CSV exports)',
     access: 'admin',
-    afterAuth: [exportLimiter],
+    afterAuth: [exportLimiter, heavyExport()],
     query: hoursQuery,
     handler: async ({ query, user }) => {
       const { rows, policy } = await hoursFor(user, query);
@@ -479,7 +573,7 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
     path: '/hours.csv',
     summary: 'Attendance summary CSV: Employee Name, Total Days Worked, Total Hours Worked',
     access: 'admin',
-    afterAuth: [exportLimiter],
+    afterAuth: [exportLimiter, heavyExport()],
     raw: true,
     query: hoursQuery,
     handler: async ({ query, res, user, req }) => {
@@ -494,7 +588,7 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
     path: '/overtime.csv',
     summary: 'Overtime CSV: Employee Name, Total Overtime Hours (overtime is part of total hours, not extra)',
     access: 'admin',
-    afterAuth: [exportLimiter],
+    afterAuth: [exportLimiter, heavyExport()],
     raw: true,
     query: hoursQuery,
     handler: async ({ query, res, user, req }) => {
@@ -584,7 +678,7 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
     path: '/monthly',
     summary: 'Per-employee month totals: present, late, leave, holidays, absent, hours, overtime',
     access: 'admin',
-    afterAuth: [exportLimiter],
+    afterAuth: [exportLimiter, heavyExport()],
     ownerOnly: true,
     allow: PAY_ADMINS, // the month's attendance totals pay is worked out from
     query: z.object({ month: z.string().regex(/^\d{4}-\d{2}$/, 'Expected YYYY-MM'), workplaceId: z.guid().optional(), supervisorId: z.guid().optional(), employeeId: z.guid().optional(), ...employmentQuery, includeSimulated: z.enum(['true', 'false']).default('true'), limit: z.coerce.number().int().min(1).max(500).optional(), offset: z.coerce.number().int().min(0).default(0) }),
@@ -598,7 +692,7 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
     path: '/monthly.csv',
     summary: 'Monthly totals per employee (CSV)',
     access: 'admin',
-    afterAuth: [exportLimiter],
+    afterAuth: [exportLimiter, heavyExport()],
     ownerOnly: true,
     allow: PAY_ADMINS, // the month's attendance totals pay is worked out from
     raw: true,
@@ -650,7 +744,7 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
     path: '/attendance.csv',
     summary: 'Attendance export (CSV)',
     access: 'admin',
-    afterAuth: [exportLimiter],
+    afterAuth: [exportLimiter, heavyExport()],
     ownerOnly: true,
     raw: true,
     query: rangeQuery,
@@ -699,7 +793,7 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
     path: '/absences.csv',
     summary: 'Absence intervals export (CSV)',
     access: 'admin',
-    afterAuth: [exportLimiter],
+    afterAuth: [exportLimiter, heavyExport()],
     ownerOnly: true,
     raw: true,
     query: rangeQuery,
@@ -757,7 +851,7 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
     path: '/shift.csv',
     summary: 'Shift roster for a date, including absentees (CSV)',
     access: 'admin',
-    afterAuth: [exportLimiter],
+    afterAuth: [exportLimiter, heavyExport()],
     ownerOnly: true,
     raw: true,
     query: z.object({ date: isoDate, workplaceId: z.guid().optional(), includeSimulated: z.enum(['true', 'false']).default('false'), ...employmentQuery, format: exportFormat }),

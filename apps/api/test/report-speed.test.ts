@@ -160,6 +160,37 @@ describe('dashboard daily counts: one range lookup gives the per-day roster rows
     const p2 = await withOrg(org, () => rosterDayCounts(org, '2026-02-11', to, null, true, null, now));
     expect(norm(new Map([...p1, ...p2]))).toEqual(norm(long));
     expect(long.size).toBe(61);
+
+    // rosterRange (monthly report, statements, payroll): every column of every row, in order, equal to the per-day roster.
+    const { rosterRange } = await import('../src/modules/reports/reports.routes.js');
+    const { asSupervisor } = await import('../src/db/pool.js');
+    const sess = (await one(`SELECT id FROM tracking_sessions WHERE employee_id = $1 AND shift_date = '2026-03-03'`, [b])).id;
+    await q(`INSERT INTO absence_intervals (session_id, employee_id, workplace_id, started_at, ended_at, prolonged_at, threshold_minutes, status) VALUES ($1,$2,$3,'2026-03-03T05:00:00Z','2026-03-03T05:40:00Z','2026-03-03T05:30:00Z',15,'RETURNED'), ($1,$2,$3,'2026-03-03T07:00:00Z','2026-03-03T07:10:00Z',NULL,15,'RETURNED')`, [sess, b, base.workplaceId]);
+    const sup = (await one(`INSERT INTO users (email, password_hash, role, full_name, org_id) VALUES ('sup-range@test.local','x','ADMIN','Sup',$1) RETURNING id`, [org])).id as string;
+    await q(`INSERT INTO administrator_profiles (user_id, access, site_ids) VALUES ($1,'SUPERVISOR',$2)`, [sup, [base.workplaceId, wp2]]);
+    await q(`UPDATE employee_profiles SET supervisor_id = $1 WHERE user_id = ANY($2)`, [sup, [a, b]]);
+    await q(`UPDATE employee_profiles SET employment_type = 'CONTRACT', contractor_agency = 'Acme' WHERE user_id = $1`, [b]);
+    let full = 0;
+    const cases: Array<{ wp: string | null; sim: boolean; sites: string[] | null; emp?: string | null; employment?: { employmentType?: 'IN_HOUSE' | 'CONTRACT'; agency?: string }; asSup?: boolean }> = [
+      { wp: null, sim: true, sites: null }, { wp: null, sim: false, sites: null }, { wp: base.workplaceId, sim: true, sites: null }, { wp: null, sim: true, sites: [wp2] },
+      { wp: null, sim: true, sites: null, emp: a }, { wp: null, sim: true, sites: null, employment: { employmentType: 'CONTRACT' } }, { wp: null, sim: true, sites: null, employment: { employmentType: 'IN_HOUSE' } },
+      { wp: null, sim: true, sites: null, asSup: true },
+    ];
+    for (const k of cases) {
+      const run = <T,>(fn: () => Promise<T>) => withOrg(org, () => (k.asSup ? asSupervisor(sup, fn) : fn()));
+      const ranged = await run(() => rosterRange(org, from, to, k.wp, k.sim, k.sites, k.employment ?? {}, k.emp ?? null, now));
+      for (let day = DateTime.fromISO(from); day.toISODate()! <= to; day = day.plus({ days: 1 })) {
+        const date = day.toISODate()!;
+        const old = await run(async () => withLeaveAndNoShow(org, date, await roster(org, date, k.wp, k.sim, k.sites, k.employment ?? {}, k.emp ?? null), now));
+        expect(JSON.parse(JSON.stringify(ranged.get(date) ?? [])), `${date} ${JSON.stringify(k)}`).toEqual(JSON.parse(JSON.stringify(old)));
+        full += old.length;
+      }
+    }
+    expect(full).toBeGreaterThan(200);
+    const rangedAll = [...(await withOrg(org, () => rosterRange(org, from, to, null, true, null, {}, null, now))).values()].flat();
+    expect(rangedAll.some((r) => r.absence_count === 2 && r.prolonged_count === 1 && r.away_minutes === 50)).toBe(true);
+    expect(rangedAll.some((r) => r.employee_id === stranger.id)).toBe(false);
+    expect(norm(await withOrg(org, () => rosterRange(org, '2026-01-20', to, null, true, null, {}, null, now)))).toEqual(norm(new Map([...(await withOrg(org, () => rosterRange(org, '2026-01-20', '2026-02-10', null, true, null, {}, null, now))), ...(await withOrg(org, () => rosterRange(org, '2026-02-11', to, null, true, null, {}, null, now)))])));
   });
 });
 

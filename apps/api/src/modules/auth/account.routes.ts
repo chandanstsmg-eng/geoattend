@@ -13,7 +13,7 @@ import { asSystem, one, q } from '../../db/pool.js';
 import { config } from '../../config.js';
 import { HttpError, badRequest, conflict, notFound } from '../../lib/errors.js';
 import { ALL_ADMINS, route, type RouteDef } from '../../lib/http.js';
-import { verifyPassword } from '../../lib/password.js';
+import { failedUnlessBusy, verifyPassword } from '../../lib/password.js';
 import { audit } from '../../lib/audit.js';
 import { revokeAccountTokens } from '../../lib/account-tokens.js';
 import { ceiling } from '../../lib/rate-limits.js';
@@ -40,7 +40,8 @@ export const otpLimiters = {
 export async function assertCurrentPassword(user: Pick<AuthUser, 'id' | 'role' | 'orgId'>, password: string, req: Request, failedAction = 'auth.reauth_failed') {
   const u = await one('SELECT password_hash, locked_until FROM users WHERE id = $1', [user.id]);
   if (u.locked_until && new Date(u.locked_until) > new Date()) throw new HttpError(423, 'ACCOUNT_LOCKED', 'Too many failed attempts. Try again later.');
-  if (!(await verifyPassword(password, u.password_hash).catch(() => false))) {
+  // failedUnlessBusy: a sign-in queue that is full (503 SIGN_IN_BUSY) is not a wrong password and must not count.
+  if (!(await verifyPassword(password, u.password_hash).catch(failedUnlessBusy))) {
     const r = await one(
       `UPDATE users SET failed_login_count = CASE WHEN locked_until IS NOT NULL THEN 1 ELSE failed_login_count + 1 END,
          locked_until = CASE WHEN locked_until IS NULL AND failed_login_count + 1 >= $2 THEN now() + make_interval(mins => $3) END

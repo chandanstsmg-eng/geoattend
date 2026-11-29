@@ -23,12 +23,19 @@ import PDFDocument from 'pdfkit';
 import { DateTime } from 'luxon';
 import { HttpError } from './errors.js';
 import { DEFAULT_TIMEZONE } from './dates.js';
+import { yieldToEventLoop } from './busy.js';
 
 export const EXPORT_FORMATS = ['csv', 'xlsx', 'pdf'] as const;
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
 
 /** Largest PDF table (all sections together): about 70 landscape pages. Larger ranges: Excel. */
 export const PDF_MAX_ROWS = 2000;
+/**
+ * Rows written (Excel) or laid out (PDF) between two turns of the event loop: building a file is synchronous work on
+ * the API's only JavaScript thread, and a 300-sheet workbook held every other request for over a second
+ * (docs/audit/PERFORMANCE_TEST_REPORT.md P2).
+ */
+const ROWS_PER_TURN = 200;
 /** Excel's own limit is 1,048,576 rows per sheet; this leaves room for the title block. */
 export const XLSX_MAX_ROWS = 1_000_000;
 
@@ -209,6 +216,13 @@ async function sendXlsx(res: any, f: ReportFile) {
   wb.created = f.generatedAt ?? new Date();
   const used = new Set<string>();
   let total = 0;
+  let written = 0;
+  /** Every ROWS_PER_TURN rows (all sheets together): give other requests a turn, and wait while the client is behind. */
+  const breathe = async () => {
+    if (++written % ROWS_PER_TURN) return;
+    if (res.writableNeedDrain && !res.destroyed) await new Promise<void>((resolve) => { res.once('drain', resolve); res.once('close', resolve); });
+    await yieldToEventLoop();
+  };
   for (const s of f.sections) {
     const pieces = s.pieces ?? [async () => s.rows ?? []];
     let first = pieces.length ? await pieces[0]!() : [];
@@ -253,12 +267,16 @@ async function sendXlsx(res: any, f: ReportFile) {
         res.destroy(); // already streaming: a broken download, never a silently cut file
         throw tooMany('xlsx', total, XLSX_MAX_ROWS);
       }
-      for (const r of batch) write(r);
+      for (const r of batch) {
+        write(r);
+        await breathe();
+      }
     }
     first = [];
     const t = totalsRow(s);
     if (t) write(t, true);
     ws.commit();
+    await breathe();
   }
   try {
     await f.record?.(total);
@@ -366,6 +384,7 @@ export async function renderPdf(f: ReportFile, sections: Array<Section & { all: 
   });
 
   const generated = generatedText(f);
+  let laidOut = 0;
   const pageWidth = () => doc.page.width - MARGIN.left - MARGIN.right;
   const bottom = () => doc.page.height - MARGIN.bottom;
 
@@ -451,14 +470,15 @@ export async function renderPdf(f: ReportFile, sections: Array<Section & { all: 
       doc.font('body').fontSize(fontSize + 0.5).fillColor('#555555').text('No rows for this selection.', MARGIN.left + PAD, y + 6);
       y = doc.y + 4;
     }
-    body.forEach((cells, n) => {
+    for (const [n, cells] of body.entries()) {
       if (!fits(rowHeight(cells, false))) {
         doc.addPage();
         y = pageHeader(s, false);
         tableHeader();
       }
       drawRow(cells, { fill: n % 2 ? '#F5F7FA' : undefined });
-    });
+      if (++laidOut % ROWS_PER_TURN === 0) await yieldToEventLoop();
+    }
     const t = totalsRow(s);
     if (t) {
       const cells = s.columns.map((c, i) => textOf(cellOf(t, c, i), types[i]!));

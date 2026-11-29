@@ -7,6 +7,7 @@ import swaggerUi from 'swagger-ui-dist';
 import { config } from './config.js';
 import { logger } from './lib/logger.js';
 import { HttpError, isDatabaseUnavailable } from './lib/errors.js';
+import { BusyError } from './lib/busy.js';
 import { buildOpenApi } from './lib/openapi.js';
 import { getPool } from './db/pool.js';
 import { refreshLimiters } from './lib/rate-limits.js';
@@ -234,6 +235,7 @@ export function createApp() {
       return res.destroy();
     }
     if (err instanceof HttpError) {
+      if (err instanceof BusyError) res.setHeader('Retry-After', String(err.retryAfterSec));
       return res.status(err.status).json({ error: { code: err.code, message: err.message, ...(err.details !== undefined ? { details: err.details } : {}) } });
     }
     if (err?.type === 'entity.too.large') return res.status(413).json({ error: { code: 'PAYLOAD_TOO_LARGE', message: 'Request body too large' } });

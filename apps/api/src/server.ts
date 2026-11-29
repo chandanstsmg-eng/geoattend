@@ -1,3 +1,4 @@
+import './lib/threadpool.js'; // first: records libuv's thread-pool size (UV_THREADPOOL_SIZE at start) before .env is loaded
 import net from 'node:net';
 import { assertRuntimeConfig, config, sampleData } from './config.js';
 import { startSampleHeartbeat } from './modules/jobs/sample-heartbeat.js';
@@ -6,6 +7,7 @@ import { ensureDatabase, LOG_FILE } from './db/postgres.js';
 import { closePool, databaseRoleProblems, getPool, initPool, prepareTenantLogin } from './db/pool.js';
 import { migrate } from './db/migrate.js';
 import { createApp } from './app.js';
+import { tuneServer } from './lib/http-server.js';
 import { startSweeper } from './modules/jobs/sweeper.js';
 import { assertFieldKey } from './lib/field-crypto.js';
 
@@ -35,6 +37,7 @@ async function main() {
   const server = app.listen(config.port, '0.0.0.0', () => {
     logger.info(`TimeSync API on http://localhost:${config.port}  (docs: /api/docs)${config.demoMode ? '  — DEMO MODE: simulator enabled' : ''}`);
   });
+  tuneServer(server);
   const stopSweeper = config.jobs.enabled ? startSweeper() : async () => undefined;
   const stopSample = sampleData ? startSampleHeartbeat() : () => undefined;
 

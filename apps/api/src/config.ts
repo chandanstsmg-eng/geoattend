@@ -326,6 +326,13 @@ export function productionConfigErrors(env: Record<string, string | undefined>) 
   if (get('JWT_SECRET') && get('JWT_SECRET') === get('STORAGE_SIGNING_KEY')) e.push('JWT_SECRET and STORAGE_SIGNING_KEY must be different.');
   const fieldKey = fieldKeyProblem(get('FIELD_ENCRYPTION_KEY'));
   if (fieldKey) e.push(fieldKey);
+  // The backup key is needed only where backups run (scripts/backup*.ts refuse to run in production without it);
+  // when it is set anywhere, it must be usable and must not be the field key (losing one must not expose the other).
+  const backupKey = get('BACKUP_ENCRYPTION_KEY');
+  if (backupKey) {
+    if (!fieldKeyBytes(backupKey) || PLACEHOLDER.test(backupKey)) e.push('BACKUP_ENCRYPTION_KEY must be exactly 32 random bytes, base64-encoded (openssl rand -base64 32) or as 64 hex characters.');
+    else if (fieldKeyBytes(get('FIELD_ENCRYPTION_KEY'))?.equals(fieldKeyBytes(backupKey)!)) e.push('BACKUP_ENCRYPTION_KEY must be different from FIELD_ENCRYPTION_KEY.');
+  }
   if (!get('DATABASE_URL')) e.push('DATABASE_URL is required: the built-in database is for development only.');
   else if (PLACEHOLDER.test(get('DATABASE_URL'))) e.push('DATABASE_URL still contains a placeholder value.');
   if (!get('APP_DATABASE_URL')) e.push('APP_DATABASE_URL is required: the restricted database login for requests and jobs (see docs/COMPANY-ISOLATION.md).');

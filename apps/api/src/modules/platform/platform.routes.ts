@@ -15,7 +15,7 @@ import { config } from '../../config.js';
 import { one, q, tx, type Queryable } from '../../db/pool.js';
 import { HttpError, badRequest, conflict, notFound, unauthorized } from '../../lib/errors.js';
 import { idParams, isoDate, mount, route } from '../../lib/http.js';
-import { DUMMY_HASH, hashPassword, needsRehash, passwordPolicyError, verifyPassword } from '../../lib/password.js';
+import { DUMMY_HASH, failedUnlessBusy, hashPassword, needsRehash, passwordPolicyError, verifyPassword } from '../../lib/password.js';
 import { audit } from '../../lib/audit.js';
 import { emailTaken } from '../../lib/tenancy.js';
 import { writeNewCompanyPayrollSettings } from '../payroll/defaults.js';
@@ -106,13 +106,13 @@ mount(platformAuthRouter, '/api/v1/platform/auth', 'platform', [
       const a = await one('SELECT * FROM platform_admins WHERE lower(email) = lower($1)', [body.email]);
       const generic = unauthorized('Incorrect email or password.');
       if (!a) {
-        await verifyPassword(body.password, DUMMY_HASH).catch(() => false);
+        await verifyPassword(body.password, DUMMY_HASH).catch(failedUnlessBusy);
         throw generic;
       }
       const locked = !!a.locked_until && new Date(a.locked_until) > new Date();
       // Locked and guessed at past the budget: the password is not even compared (a dummy hash keeps the timing).
       const guessedOut = locked && a.failed_login_count >= LOCK_AFTER + LOCKED_GUESSES;
-      if (!(await verifyPassword(body.password, guessedOut ? DUMMY_HASH : a.password_hash).catch(() => false)) || guessedOut) {
+      if (!(await verifyPassword(body.password, guessedOut ? DUMMY_HASH : a.password_hash).catch(failedUnlessBusy)) || guessedOut) {
         if (locked && !guessedOut) {
           // Counted (the lock is never stretched), so guessing during a lock runs out; recorded once when it does.
           const r = await one('UPDATE platform_admins SET failed_login_count = failed_login_count + 1 WHERE id = $1 AND locked_until > now() RETURNING failed_login_count', [a.id]);

@@ -5,7 +5,7 @@ import { asSystem, one, q, tx } from '../../db/pool.js';
 import { config, sampleData } from '../../config.js';
 import { HttpError, badRequest, notFound, unauthorized } from '../../lib/errors.js';
 import { ALL_ADMINS, idParams, mount, route } from '../../lib/http.js';
-import { DUMMY_HASH, hashPassword, needsRehash, passwordPolicyError, verifyPassword } from '../../lib/password.js';
+import { DUMMY_HASH, failedUnlessBusy, hashPassword, needsRehash, passwordPolicyError, verifyPassword } from '../../lib/password.js';
 import { audit } from '../../lib/audit.js';
 import { checkDeviceAtLogin } from '../devices/devices.routes.js';
 import { getSettings } from '../settings/settings.service.js';
@@ -152,13 +152,13 @@ mount(authRouter, '/api/v1/auth', 'auth', [
       const u = await one('SELECT u.*, o.status AS org_status FROM users u JOIN organizations o ON o.id = u.org_id WHERE lower(u.email) = lower($1)', [body.email]);
       const generic = unauthorized('Incorrect email or password.');
       if (!u) {
-        await verifyPassword(body.password, DUMMY_HASH).catch(() => false); // equalise timing
+        await verifyPassword(body.password, DUMMY_HASH).catch(failedUnlessBusy); // equalise timing
         throw generic;
       }
       const locked = !!u.locked_until && new Date(u.locked_until) > new Date();
       // Locked and guessed at past the budget: the password is not even compared (a dummy hash keeps the timing).
       const guessedOut = locked && u.failed_login_count >= LOCK_AFTER + LOCKED_GUESSES;
-      if (!(await verifyPassword(body.password, guessedOut ? DUMMY_HASH : u.password_hash).catch(() => false)) || guessedOut) {
+      if (!(await verifyPassword(body.password, guessedOut ? DUMMY_HASH : u.password_hash).catch(failedUnlessBusy)) || guessedOut) {
         // While locked the lock is never stretched; once it expires the count starts again.
         if (!locked) {
           const r = await one(

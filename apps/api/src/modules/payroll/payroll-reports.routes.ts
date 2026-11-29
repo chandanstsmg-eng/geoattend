@@ -14,6 +14,7 @@ import { orgToday } from '../../lib/dates.js';
 import type { AuthUser } from '../../lib/auth.js';
 import { badRequest, HttpError, notFound } from '../../lib/errors.js';
 import { mount, PAY_ADMINS, route } from '../../lib/http.js';
+import { heavyExport } from '../../lib/busy.js';
 import { assertInOrg } from '../../lib/tenancy.js';
 import { exportLimiter } from '../reports/report-files.js';
 import { assertOwnPayroll, assertPayrollEnabled } from './guard.js';
@@ -51,7 +52,7 @@ mount(payrollReportsRouter, '/api/v1/payroll', 'payroll', [
     path: '/reports/payslips/:file',
     summary: "Every payslip of an approved month: YYYY-MM.pdf (one PDF, a payslip per page) or YYYY-MM.zip (a PDF per employee)",
     access: 'admin',
-    afterAuth: [exportLimiter],
+    afterAuth: [exportLimiter, heavyExport()],
     ownerOnly: true,
     allow: PAY_ADMINS,
     raw: true,
@@ -84,7 +85,7 @@ mount(payrollReportsRouter, '/api/v1/payroll', 'payroll', [
     path: '/reports/ytd',
     summary: 'Year-to-date pay statement (approved months): month by month gross, each earning and deduction, reimbursements, net, totals; `month` ends it at that month of the FY',
     access: 'admin',
-    afterAuth: [exportLimiter],
+    afterAuth: [exportLimiter, heavyExport()],
     ownerOnly: true,
     allow: PAY_ADMINS,
     query: ytdQuery,
@@ -102,7 +103,7 @@ mount(payrollReportsRouter, '/api/v1/payroll', 'payroll', [
     path: '/reports/reimbursements',
     summary: 'Reimbursements paid with salary (approved months) by period and employee, with totals by employee and by month',
     access: 'admin',
-    afterAuth: [exportLimiter],
+    afterAuth: [exportLimiter, heavyExport()],
     ownerOnly: true,
     allow: PAY_ADMINS,
     query: z.object({ from: monthValue.optional(), to: monthValue.optional(), employeeId: z.guid().optional(), format }),
@@ -123,7 +124,7 @@ mount(payrollReportsRouter, '/api/v1/payroll', 'payroll', [
     path: '/reports/pf-statement',
     summary: 'PF statement for a financial year (approved months): PF wages, employee share, employer EPF and EPS (worked out for the statement), UAN and PF number; not an ECR or challan',
     access: 'admin',
-    afterAuth: [exportLimiter],
+    afterAuth: [exportLimiter, heavyExport()],
     ownerOnly: true,
     allow: PAY_ADMINS,
     query: statementQuery,
@@ -141,7 +142,7 @@ mount(payrollReportsRouter, '/api/v1/payroll', 'payroll', [
     path: '/reports/it-statement',
     summary: 'Income tax statement for a financial year (approved months): PAN, taxable gross (reimbursements excluded), TDS by month; not Form 16',
     access: 'admin',
-    afterAuth: [exportLimiter],
+    afterAuth: [exportLimiter, heavyExport()],
     ownerOnly: true,
     allow: PAY_ADMINS,
     query: statementQuery,
@@ -163,7 +164,7 @@ mount(meReportsRouter, '/api/v1/me', 'me', [
     path: '/reports/ytd',
     summary: 'My year-to-date pay statement (processed months: those whose payslips are published)',
     access: 'employee',
-    afterAuth: [exportLimiter],
+    afterAuth: [exportLimiter, heavyExport()],
     query: ownYtdQuery,
     handler: async ({ query, user, req, res }) => {
       assertOwnPayroll(user, 'Statement'); // payroll on and in the company's plan (as /me/payslips), their own id only
@@ -178,7 +179,7 @@ mount(meReportsRouter, '/api/v1/me', 'me', [
     path: '/reports/it-statement',
     summary: 'My income tax statement (salary and TDS, processed months); not Form 16',
     access: 'employee',
-    afterAuth: [exportLimiter],
+    afterAuth: [exportLimiter, heavyExport()],
     query: ownQuery,
     handler: async ({ query, user, req, res }) => {
       assertOwnPayroll(user, 'Statement'); // payroll on and in the company's plan (as /me/payslips), their own id only
