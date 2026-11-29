@@ -17,13 +17,16 @@ import { embeddedBinary, ensureDatabase } from '../src/db/postgres.js';
 import { clientEnvironment } from '../src/db/restore-target.js';
 import { sha256, writeManifest, type BackupManifest } from '../src/lib/backups.js';
 import { dumpToFile, ensurePrivateDir, openBackup, resolveBackupKey } from '../src/lib/backup-io.js';
+import { backupFieldKeyId } from '../src/lib/backup-keys.js';
 import { errorText, redact } from '../src/lib/redact.js';
 
 const createdAt = new Date().toISOString();
 const dir = config.backups.dir;
 ensurePrivateDir(dir);
 let key: Buffer | null;
+let fieldKeyId: string;
 try {
+  fieldKeyId = backupFieldKeyId(process.env, config.isProduction); // which FIELD_ENCRYPTION_KEY a restore will need
   const resolved = resolveBackupKey(process.env, config.isProduction);
   key = resolved.key;
   if (resolved.warning) console.warn(`  WARNING: ${resolved.warning}`);
@@ -34,7 +37,7 @@ try {
 const file = path.join(dir, `geoattend-${createdAt.replace(/[:.]/g, '-')}.dump${key ? '.enc' : ''}`);
 if (fs.existsSync(file)) throw new Error(`${file} already exists; a backup is never overwritten.`);
 
-const manifest: BackupManifest = { version: 1, kind: 'dump', status: 'FAILED', createdAt, finishedAt: createdAt, files: [] };
+const manifest: BackupManifest = { version: 1, kind: 'dump', status: 'FAILED', createdAt, finishedAt: createdAt, files: [], fieldKeyId };
 const finish = async (status: BackupManifest['status'], error?: string) => {
   manifest.files = fs.existsSync(file) ? [{ path: path.basename(file), size: fs.statSync(file).size, sha256: await sha256(file) }] : [];
   Object.assign(manifest, { status, finishedAt: new Date().toISOString() }, error ? { error } : {});
@@ -48,7 +51,7 @@ try {
   const env = { ...process.env, PGPASSWORD: client.password };
   // PG_BIN, when set, wins; else PATH for an external server, else the embedded package.
   const tool = async (name: 'pg_dump' | 'pg_restore') => (external && !process.env.PG_BIN ? name : await embeddedBinary(name));
-  const enc = await dumpToFile({ pgDump: await tool('pg_dump'), args: ['--format=custom', '--no-owner', client.url], env, file, key, createdAt });
+  const enc = await dumpToFile({ pgDump: await tool('pg_dump'), args: ['--format=custom', '--no-owner', client.url], env, file, key, fieldKeyId, createdAt });
   if (enc) manifest.encryption = enc;
   manifest.files = [{ path: path.basename(file), size: fs.statSync(file).size, sha256: await sha256(file) }];
   const opened = await openBackup(file, key, { manifest }); // decrypts and checks the tag: the stored file is what is read

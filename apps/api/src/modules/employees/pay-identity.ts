@@ -17,7 +17,7 @@ import { one, q, tx, type Queryable } from '../../db/pool.js';
 import { audit } from '../../lib/audit.js';
 import type { AuthUser } from '../../lib/auth.js';
 import { HttpError, notFound } from '../../lib/errors.js';
-import { decryptField, encryptField } from '../../lib/field-crypto.js';
+import { bankAccountContext, decryptField, encryptField } from '../../lib/field-crypto.js';
 import { idParams, PAY_ADMINS, route } from '../../lib/http.js';
 import { Outbox } from '../notifications/live-hub.js';
 import { notify } from '../notifications/notify.js';
@@ -90,7 +90,7 @@ export async function readIdentity(employeeId: string, db?: Queryable) {
   return maskedIdentity(employeeId, r);
 }
 
-const accountContext = (employeeId: string) => `employee_pay_identity.bank_account:${employeeId}`;
+const accountContext = bankAccountContext;
 
 /** A masked copy for the audit log: what changed, never a full number. */
 const forAudit = ({ updatedAt: _a, updatedBy: _b, ...m }: MaskedIdentity) => m;

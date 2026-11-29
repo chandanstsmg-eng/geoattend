@@ -23,6 +23,7 @@
     "db:backup:prune": "tsx scripts/backup-prune.ts",
     "db:schema-doc": "tsx scripts/schema-doc.ts",
     "db:restore": "tsx scripts/restore.ts",
+    "keys:fingerprint": "tsx scripts/key-fingerprint.ts",
     "openapi": "tsx scripts/openapi.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",

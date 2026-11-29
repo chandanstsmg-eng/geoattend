@@ -17,7 +17,8 @@
  *    SHA-256 (uploads ask for server-side encryption, BACKUP_S3_SSE, default AES256), then removes off-site copies beyond the newest BACKUP_OFFSITE_KEEP. Nothing is removed unless the
  *    new copy was verified first.
  *
- * Settings (environment): DATABASE_URL (the database to back up), PG_BIN (folder holding pg_dump and
+ * Settings (environment): BACKUP_ENCRYPTION_KEY (required in production), FIELD_ENCRYPTION_KEY or FIELD_ENCRYPTION_KEY_ID
+ * (its fingerprint is recorded, never the key; required in production), BACKUP_S3_SSE, DATABASE_URL (the database to back up), PG_BIN (folder holding pg_dump and
  * pg_restore of the server's major version; else they must be on PATH), BACKUP_VERIFY_DATABASE_URL,
  * BACKUP_S3_BUCKET, BACKUP_S3_ENDPOINT (non-AWS), BACKUP_S3_REGION, BACKUP_S3_ACCESS_KEY_ID,
  * BACKUP_S3_SECRET_ACCESS_KEY, BACKUP_S3_FORCE_PATH_STYLE, BACKUP_S3_PREFIX, BACKUP_OFFSITE_KEEP.
@@ -34,6 +35,7 @@ import { ensureDatabase } from '../src/db/postgres.js';
 import { clientEnvironment, databaseName, ensureTenantRole, prepareRestoreTarget, withDatabase } from '../src/db/restore-target.js';
 import { sha256, writeManifest, type BackupManifest } from '../src/lib/backups.js';
 import { dumpToFile, ensurePrivateDir, openBackup, resolveBackupKey } from '../src/lib/backup-io.js';
+import { backupFieldKeyId } from '../src/lib/backup-keys.js';
 import { offsitePutOptions } from '../src/lib/backup-offsite.js';
 import { errorText, redact } from '../src/lib/redact.js';
 
@@ -47,7 +49,9 @@ const dir = config.backups.dir;
 ensurePrivateDir(dir);
 // Refuses to start in production without a backup key: an unencrypted dump of personal data must not be made there.
 let backupKey: Buffer | null;
+let fieldKeyId: string;
 try {
+  fieldKeyId = backupFieldKeyId(process.env, config.isProduction); // which FIELD_ENCRYPTION_KEY a restore will need
   const resolved = resolveBackupKey(process.env, config.isProduction);
   backupKey = resolved.key;
   offsitePutOptions(process.env); // a wrong BACKUP_S3_SSE is refused before the dump, not after it
@@ -71,7 +75,7 @@ async function countTables(c: pg.Client): Promise<Counts> {
   return out;
 }
 
-const manifest: BackupManifest = { version: 1, kind: 'dump', status: 'FAILED', createdAt, finishedAt: createdAt, files: [] };
+const manifest: BackupManifest = { version: 1, kind: 'dump', status: 'FAILED', createdAt, finishedAt: createdAt, files: [], fieldKeyId };
 const describeFile = async () => {
   manifest.files = fs.existsSync(file) ? [{ path: path.basename(file), size: fs.statSync(file).size, sha256: await sha256(file) }] : [];
 };
@@ -91,7 +95,7 @@ async function dumpAndCount(sourceUrl: string): Promise<Counts> {
     const snapshot = (await c.query('SELECT pg_export_snapshot() AS s')).rows[0].s as string;
     const counts = await countTables(c);
     const client = clientEnvironment(sourceUrl);
-    const enc = await dumpToFile({ pgDump: bin('pg_dump'), args: ['--format=custom', '--no-owner', `--snapshot=${snapshot}`, client.url], env: { ...process.env, PGPASSWORD: client.password }, file, key: backupKey, createdAt });
+    const enc = await dumpToFile({ pgDump: bin('pg_dump'), args: ['--format=custom', '--no-owner', `--snapshot=${snapshot}`, client.url], env: { ...process.env, PGPASSWORD: client.password }, file, key: backupKey, fieldKeyId, createdAt });
     if (enc) manifest.encryption = enc;
     await c.query('COMMIT');
     return counts;

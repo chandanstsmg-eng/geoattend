@@ -21,13 +21,31 @@ Put these in `/etc/geoattend/backup.env`, chmod 600; the template is `deploy/bac
 |---|---|
 | `DATABASE_URL` | The production database (the owner login) |
 | `PG_BIN` | Folder with `pg_dump` and `pg_restore` of the **same major version as the server**, or newer |
-| `BACKUP_DIR` | Local folder for dumps and manifests. Created `0700`; dumps and manifests are created `0600` (owner only). **On Windows** Node cannot set POSIX modes: files inherit the folder's ACL, so restrict the folder once, e.g. `icacls D:ackups /inheritance:r /grant:r "%USERNAME%:(OI)(CI)F" "SYSTEM:(OI)(CI)F"` |
+| `BACKUP_DIR` | Local folder for dumps and manifests. Created `0700`; dumps and manifests are created `0600` (owner only). **On Windows** Node cannot set POSIX modes: files inherit the folder's ACL, so restrict the folder once, e.g. `icacls D:\backups /inheritance:r /grant:r "%USERNAME%:(OI)(CI)F" "SYSTEM:(OI)(CI)F"` |
 | `BACKUP_ENCRYPTION_KEY` | **Required in production** (the backup scripts refuse to run without it). 32 random bytes, base64 (`openssl rand -base64 32`). Wraps each dump's random AES-256-GCM key. Without it no encrypted backup can be restored, so keep it outside the server and the bucket (see *Keys* below). Must differ from `FIELD_ENCRYPTION_KEY`. Outside production, unset means an unencrypted dump with a warning |
 | `BACKUP_S3_SSE`, `BACKUP_S3_SSE_KMS_KEY_ID` | Server-side encryption asked of the bucket: `AES256` (default), `aws:kms`, or `none` for S3-compatible servers that reject the header |
 | `BACKUP_VERIFY_DATABASE_URL` | A login that may create databases, ideally on **another** PostgreSQL server. The owner login cannot create databases. That server also needs the role `geoattend_tenant` (the dump's policies name it): create it once, `CREATE ROLE geoattend_tenant NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;`, unless the login may create roles. Without it every run failed (audit, 29 Nov 2026) |
-| `FIELD_ENCRYPTION_KEY` | **Not in the dump, and not needed by the backup.** Employees' bank account numbers are stored encrypted with it; a restored database without the same key cannot show them. Keep a copy in a secret store separate from the dump bucket ([audit/BACKUP_AND_RECOVERY_PLAN.md](audit/BACKUP_AND_RECOVERY_PLAN.md)) |
+| `FIELD_ENCRYPTION_KEY` or `FIELD_ENCRYPTION_KEY_ID` | **The key is never put in a backup.** Employees' bank account numbers are stored encrypted with it; a restored database without the same key cannot show them. Each backup records the key's **fingerprint** (`fieldKeyId`, an HMAC keyed by the key, never the key) in its manifest and encrypted header, and `db:restore` refuses a different key. The job needs only the fingerprint: set `FIELD_ENCRYPTION_KEY_ID` to what `npm run keys:fingerprint -w @geoattend/api` prints on a machine that holds the key. Required in production |
 | `BACKUP_S3_BUCKET`, `BACKUP_S3_REGION`, `BACKUP_S3_ENDPOINT` (non-AWS), `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`, `BACKUP_S3_FORCE_PATH_STYLE`, `BACKUP_S3_PREFIX` | Off-site storage. Use a bucket in another account or provider from the servers, with versioning or object lock, and credentials that can only write to that prefix |
 | `BACKUP_OFFSITE_KEEP` | Off-site dumps to keep |
+
+## Keys (custody)
+
+Two keys decide whether a backup is any use. Neither is in any backup, and neither may be stored with the backups.
+
+| Key | Without it | Where it must live |
+|---|---|---|
+| `BACKUP_ENCRYPTION_KEY` | **no encrypted backup can be restored at all** | the backup job's settings (`/etc/geoattend/backup.env`, chmod 600, or the backup machine's secret store) **and** the custody copies below |
+| `FIELD_ENCRYPTION_KEY` | restored bank account numbers unreadable (payslips still show the last 4); they must be collected again | the API's settings (Vercel: an environment variable marked *Sensitive*; own server: `.env`, mode 600) **and** the custody copies below |
+
+Custody procedure (do it before launch, and again at every change of either key):
+
+1. Put both keys in the company password manager, in an entry readable by **two named people**, labelled with their fingerprints (`npm run keys:fingerprint -w @geoattend/api`; a fingerprint is safe to write anywhere).
+2. Make a sealed offline copy (printed, or on an encrypted USB stick) of both keys with their fingerprints and the date; two people hold it, in a different place from the servers and from the backup bucket.
+3. Never put a key in the backup bucket, in a ticket, chat, e-mail or the repository. `JWT_SECRET` (platform 2FA secrets) and the database passwords belong in the same password-manager entry (audit/BACKUP_AND_RECOVERY_PLAN.md).
+4. At each restore drill, check the fingerprints in the password manager against `fieldKeyId` / `encryption.keyId` of the newest manifest.
+
+**Current state (29 Nov 2026, not verified by the audit):** the Vercel API's `FIELD_ENCRYPTION_KEY` is a Vercel environment variable, and the copy made when it was set up is a text file in `D:\vdeploy\secrets` on the development machine (that folder was deliberately not opened). That is one copy on one laptop: move it into the password manager and the sealed copy as above. `BACKUP_ENCRYPTION_KEY` does not exist yet: generate it (`openssl rand -base64 32`) on the machine that will run the backups.
 
 **Photos are not in the database dump.** Protect the photo bucket separately with versioning or replication, and never set a lifecycle rule that expires objects ([DEPLOYMENT.md](DEPLOYMENT.md)).
 
@@ -44,6 +62,7 @@ Put these in `/etc/geoattend/backup.env`, chmod 600; the template is `deploy/bac
 2. **Get the dump.** Download the newest off-site dump whose manifest says `RESTORE_PROVEN`, and check its SHA-256 against the manifest.
 3. **Restore into a new database:** `npm run db:restore -w @geoattend/api -- <file.dump.enc> geoattend_restored` with `BACKUP_ENCRYPTION_KEY` (and the source's `FIELD_ENCRYPTION_KEY`) set. It verifies the manifest's SHA-256, decrypts into a private temporary folder, verifies the AES-GCM tag, and only then creates the database and runs `pg_restore`; a wrong key or an altered file creates nothing. A legacy plain `.dump` (made before encryption) is still restored, with a warning. By hand, for a plain dump: `createdb geoattend_restored`, then `pg_restore --no-owner --exit-on-error --dbname=…/geoattend_restored <file>`. Create the `geoattend_tenant` role first if the server lacks it (see [COMPANY-ISOLATION.md](COMPANY-ISOLATION.md)). Never restore over a database that exists.
 4. **Check the data.** Compare row counts with the manifest's figures, then open the dashboard with a test owner.
+   The restore compares the backup's `fieldKeyId` with the configured `FIELD_ENCRYPTION_KEY` before creating anything (a mismatch is refused; `RESTORE_ALLOW_FIELD_KEY_MISMATCH=true` restores anyway, without usable account numbers), and after restoring decrypts one stored account number: exit code 2 means the key does not open them, so do not switch over.
 5. **Switch over.** Point `DATABASE_URL` and `APP_DATABASE_URL` at the restored database and start the API. Migrations run on start; a restored backup from before a migration is brought up to date.
 6. **Record it.** Note the time of the backup used, and tell the companies affected about any lost hours.
 

@@ -31,6 +31,8 @@ export interface BackupManifest {
   files: Array<{ path: string; size: number; sha256: string }>;
   /** How the dump is encrypted (lib/backup-crypto.ts). Absent: a plain dump, from before encryption at rest. */
   encryption?: import('./backup-crypto.js').EncryptionRecord;
+  /** Fingerprint of the FIELD_ENCRYPTION_KEY the dump's bank account numbers need (lib/backup-keys.ts). Never the key. */
+  fieldKeyId?: string;
   /** The off-site copy, read back and checked byte for byte (scripts/backup-production.ts). */
   offsite?: { bucket: string; key: string; sha256: string; verifiedAt: string };
 }

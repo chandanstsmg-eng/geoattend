@@ -246,7 +246,7 @@ describe.skipIf(!haveTools)('db:backup and db:restore scripts (PG_BIN)', () => {
   }, 120_000);
 
   it('production refuses an unencrypted backup; elsewhere a plain one is made, and old plain dumps still restore', async () => {
-    const p = await script('backup.ts', [], { NODE_ENV: 'production', BACKUP_ENCRYPTION_KEY: '' });
+    const p = await script('backup.ts', [], { NODE_ENV: 'production', BACKUP_ENCRYPTION_KEY: '', FIELD_ENCRYPTION_KEY_ID: keyFingerprint(K2, 'field') });
     expect(p.code).toBe(1);
     expect(p.out).toMatch(/BACKUP_ENCRYPTION_KEY is required/);
     const r = await script('backup.ts', [], { BACKUP_ENCRYPTION_KEY: '' });
