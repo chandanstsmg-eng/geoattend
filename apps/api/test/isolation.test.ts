@@ -32,7 +32,9 @@ const NOT_TENANT_DATA = ['schema_migrations', 'job_state', 'job_failures', 'job_
   // Addresses that bounced or complained (migration 053): platform data, checked by the e-mail sender on the owner login.
   'email_suppressions',
   // Billing plans and the gap-free invoice number counters (migration 051) are the platform's, not any company's.
-  'billing_plans', 'invoice_sequences'];
+  'billing_plans', 'invoice_sequences',
+  // One-time codes (migration 050): security data, reached only by the owner login (sign-up and reset have no company yet).
+  'otp_challenges'];
 
 async function company(name: string, orgId?: string) {
   const org = orgId ?? (await one(`INSERT INTO organizations (name) VALUES ($1) RETURNING id`, [name])).id;
@@ -331,10 +333,21 @@ describe('every route', () => {
       '/api/v1/auth/forgot-password',
       '/api/v1/auth/invitation',
       '/api/v1/auth/login',
+      // The code step of a sign-in the company protects with a one-time code: needs the token the password gave (lib/otp.ts).
+      '/api/v1/auth/login/verify-otp',
       '/api/v1/auth/logout',
+      // Server settings for the sign-in screens (SMS available, code length); nothing about any account.
+      '/api/v1/auth/options',
+      // A new code for a challenge someone already holds.
+      '/api/v1/auth/otp/resend',
+      // Reset by one-time code: same answer whether or not the account exists (decoys).
+      '/api/v1/auth/password-reset/confirm-otp',
+      '/api/v1/auth/password-reset/request-otp',
       '/api/v1/auth/refresh',
       '/api/v1/auth/reset-password',
       '/api/v1/auth/signup',
+      // The future owner's e-mail code, before the company exists.
+      '/api/v1/auth/signup/request-otp',
       // E-mail provider webhooks (migration 053): authenticated by the provider's signature (SNS) or Basic credentials (Postmark).
       '/api/v1/email-events/postmark',
       '/api/v1/email-events/ses',

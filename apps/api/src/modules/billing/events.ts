@@ -5,7 +5,7 @@
 import { one, q, type Queryable } from '../../db/pool.js';
 import { audit } from '../../lib/audit.js';
 import { rupees } from './money.js';
-import { creditBalance, type StandingChange } from './subscriptions.js';
+import { creditBalance, RENEWAL_PAYMENT_PENDING, type StandingChange } from './subscriptions.js';
 import { issueInvoiceForInstalment, outstandingOf, setInvoiceSettlement } from './invoices.js';
 import { invoiceFile } from './documents.js';
 import { billingData, billingRecipients, payLink, sendBilling, supportContact } from './notify.js';
@@ -48,37 +48,56 @@ export async function issueAndNotify(db: Queryable, instalmentId: string, issueD
       support: await supportContact(db),
       subject: `TimeSync invoice ${invoice.number}: ${rupees(Number(invoice.total_paise))} due ${invoice.due_date}`,
       lines: [`Your TimeSync invoice ${invoice.number} is attached.`],
+      extra: { invoiceId: invoice.id },
     }),
   });
   return { invoice, created };
 }
 
-/** Read-only for non-payment begins or ends: tell the company (once per change). */
+/** One "access limited" mail: queued once per subscription and state (dedupe key), with what happened and what to do. */
+async function limitedMail(db: Queryable, c: StandingChange, state: string, reason: string, company: string, to: string[], support: { email: string | null; phone: string | null }) {
+  await sendBilling(db, {
+    template: 'subscription_suspended',
+    orgId: c.orgId,
+    to,
+    dedupeKey: `billing-suspended:${c.subscriptionId ?? c.orgId}:${state}`,
+    data: billingData({
+      company,
+      outstandingPaise: c.amountDuePaise,
+      payLink: `${payLink('').replace(/\?invoice=$/, '')}`,
+      support,
+      subject: 'Your TimeSync account is view only',
+      lines: [reason, 'Your data is kept. Administrators can still sign in, view and export; changes are paused. Employees keep recording attendance.'],
+      extra: { reason, ...(c.subscriptionId ? { subscriptionId: c.subscriptionId } : {}) },
+    }),
+  });
+}
+
+/**
+ * The subscription ended (EXPIRED), or read-only for non-payment begins or ends: tell the company, once per
+ * subscription and state.
+ */
 export async function afterStandingChange(db: Queryable, c: StandingChange) {
-  if (c.readOnlyBefore === c.readOnlyAfter) return;
+  const expired = c.statusAfter === 'EXPIRED' && c.statusBefore !== 'EXPIRED';
+  if (c.readOnlyBefore === c.readOnlyAfter && !expired) return;
   const support = await supportContact(db);
   const company = await companyName(db, c.orgId);
   const to = await billingRecipients(c.orgId, db);
+  const sub = c.subscriptionId ? await one(`SELECT ends_on, status, suspended_reason FROM subscriptions WHERE id = $1`, [c.subscriptionId], db) : null;
+  if (expired) {
+    await audit({ actor: null, orgId: c.orgId, action: 'billing.subscription.expired', resourceType: 'subscription', resourceId: c.subscriptionId, after: { endsOn: sub?.ends_on ?? null } }, db);
+    await limitedMail(db, c, 'EXPIRED', `Your TimeSync subscription ended on ${sub?.ends_on}. Your data is kept and you can view and export it; renew, or pay the renewal invoice under Billing, to make changes again.`, company, to, support);
+  }
+  if (c.readOnlyBefore === c.readOnlyAfter) return;
   await audit({ actor: null, orgId: c.orgId, action: c.readOnlyAfter ? 'billing.read_only.start' : 'billing.read_only.end', resourceType: 'organization', resourceId: c.orgId, after: { pastDueSince: c.pastDueSince, amountDuePaise: c.amountDuePaise, subscriptionStatus: c.statusAfter } }, db);
   if (c.readOnlyAfter) {
-    await sendBilling(db, {
-      template: 'subscription_suspended',
-      orgId: c.orgId,
-      to,
-      dedupeKey: `billing-readonly:${c.orgId}:${c.pastDueSince ?? c.statusAfter}`,
-      data: billingData({
-        company,
-        outstandingPaise: c.amountDuePaise,
-        payLink: `${payLink('').replace(/\?invoice=$/, '')}`,
-        support,
-        subject: 'Your TimeSync account is read-only until payment is received',
-        lines: [
-          c.statusAfter === 'SUSPENDED' ? 'Your TimeSync subscription has been suspended.' : `Your TimeSync payment has been overdue since ${c.pastDueSince} and the grace period has ended.`,
-          'Your data is kept. Administrators can still sign in, view and export; changes are paused. Employees keep recording attendance.',
-          'Pay the outstanding amount to restore full access at once.',
-        ],
-      }),
-    });
+    const pendingRenewal = sub?.status === 'SUSPENDED' && sub.suspended_reason === RENEWAL_PAYMENT_PENDING;
+    const [state, reason] = pendingRenewal
+      ? ['RENEWAL_PENDING', 'Your TimeSync subscription is renewed. Pay the first renewal invoice under Billing to make changes again.']
+      : c.statusAfter === 'SUSPENDED'
+        ? ['SUSPENDED', `TimeSync access is suspended${sub?.suspended_reason ? `: ${String(sub.suspended_reason).slice(0, 80)}` : ''}. Pay any outstanding amount or contact TimeSync support.`]
+        : [`READ_ONLY:${c.pastDueSince}`, `A TimeSync payment has been overdue since ${c.pastDueSince} and the grace period has ended. Pay it under Billing to make changes again.`];
+    await limitedMail(db, c, state, reason, company, to, support);
   } else {
     await sendBilling(db, {
       template: 'subscription_reactivated',

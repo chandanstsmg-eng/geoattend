@@ -38,6 +38,9 @@ The second layer exists for the day the first has a bug.
 | Platform administration (`/api/v1/platform`, migration 032) | For platform super administrators only (separate accounts, key and cookies, [lib/platform-auth.ts](../apps/api/src/lib/platform-auth.ts)). Reads company registration, status, plan, active-people counts and owners' names and addresses; never attendance, locations, photos, leave or pay |
 | Reset and invitation links (`forgot-password`, `reset-password`, `invitation`, `accept-invitation`) | Nobody is signed in yet; the one-time token decides whose account it is |
 | Reading a company's edition name and the platform settings | Platform data, which the restricted login cannot read at all |
+| E-mail delivery (sender job, provider webhooks `/api/v1/email-events/*`, platform e-mail log `/api/v1/platform/email`, auth-mail records, suppression checks; migration 053) | Platform infrastructure across companies. The company login may only insert and read its own company's messages (`email_messages` row security); `email_suppressions` is platform data |
+| Billing (billing job, ledger, plan and seller settings, platform billing `/api/v1/platform/billing`; migration 051) | The platform bills companies; it reads and writes only billing tables (subscriptions, instalments, invoices, receipts, billing profile). Company billing routes run on the company login with row security |
+| Payments (gateway webhooks `/api/v1/payments/webhooks/*`, recording a verified payment, reconciliation, platform payments `/api/v1/platform/payments`; migration 052) | Nobody is signed in when the gateway calls; the signature decides, and the payment is matched to its company through the invoice. `webhook_events` rows become visible to a company only once matched to it |
 | Migrations and scripts | They change the schema, or run by hand |
 
 ## Adding to the system

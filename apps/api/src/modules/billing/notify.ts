@@ -76,20 +76,85 @@ export function billingData(d: {
   };
 }
 
-/** Queues one template to each recipient. Returns the first message id (null when deduplicated or not sent). */
+const filled = (v: unknown) => v !== undefined && v !== null && v !== '';
+
+/**
+ * The field names of the mail templates (API-CONTRACT-MAIL.md: companyName, planName, issueDate, totalPaise, …) filled
+ * in from billingData's names and from the invoice (`invoiceId`) and subscription (`subscriptionId`, else the company's
+ * current one) the mail is about. Values the caller gave are kept. Without these the templates refuse the data
+ * (EmailDataError) and the mail is never queued.
+ */
+export async function mailFields(db: Queryable, orgId: string | null, data: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const d: Record<string, unknown> = { ...data };
+  const put = (k: string, v: unknown) => {
+    if (!filled(d[k]) && filled(v)) d[k] = v;
+  };
+  put('companyName', d.company);
+  put('planName', d.plan);
+  put('payUrl', d.payLink);
+  const inv =
+    typeof d.invoiceId === 'string'
+      ? await one(
+          `SELECT number, issue_date, due_date, period_from, period_to, total_paise, paid_paise, credited_paise, kind, status, subscription_id,
+                  CASE WHEN kind = 'TAX_INVOICE' AND status IN ('ISSUED', 'PARTIALLY_PAID') THEN GREATEST(0, total_paise - paid_paise - credited_paise) ELSE 0 END AS outstanding
+           FROM invoices WHERE id = $1`,
+          [d.invoiceId],
+          db,
+        )
+      : null;
+  if (inv) {
+    put('invoiceNumber', inv.number);
+    put('issueDate', inv.issue_date);
+    put('dueDate', inv.due_date ?? inv.issue_date);
+    put('periodFrom', inv.period_from);
+    put('periodTo', inv.period_to);
+    put('totalPaise', Number(inv.total_paise));
+    put('paidPaise', Number(inv.paid_paise));
+    put('outstandingPaise', Number(inv.outstanding));
+    put('invoiceUrl', payLink(d.invoiceId as string));
+  }
+  const subId = typeof d.subscriptionId === 'string' ? d.subscriptionId : (inv?.subscription_id ?? null);
+  const sub = subId
+    ? await one(`SELECT plan_snapshot, starts_on, ends_on, commitment_paise, billing_frequency FROM subscriptions WHERE id = $1`, [subId], db)
+    : orgId
+      ? await one(`SELECT plan_snapshot, starts_on, ends_on, commitment_paise, billing_frequency FROM subscriptions WHERE org_id = $1 AND current`, [orgId], db)
+      : null;
+  if (sub) {
+    put('planName', sub.plan_snapshot?.name);
+    put('startsOn', sub.starts_on);
+    put('endsOn', sub.ends_on);
+    put('commitmentPaise', Number(sub.commitment_paise));
+    put('billingFrequency', sub.billing_frequency);
+  }
+  put('planName', 'TimeSync');
+  if (orgId) put('companyName', (await one('SELECT name FROM organizations WHERE id = $1', [orgId], db))?.name);
+  return d;
+}
+
+/**
+ * Tests never swallow a billing mail error: a data/contract mismatch (EmailDataError) must fail the test that caused it.
+ * A test that checks the production behaviour (logged, not thrown) sets BILLING_MAIL_ERRORS=log.
+ */
+export const billingMailErrorsThrow = () => process.env.NODE_ENV === 'test' && process.env.BILLING_MAIL_ERRORS !== 'log';
+
+/**
+ * Queues one template to each recipient. Returns the first message id (null when deduplicated or not sent).
+ * Default: a failure is logged and the caller goes on (a mail problem must not undo a payment or an invoice).
+ * `strict`: a failure throws, for callers that record the mail as sent (reminders) and must retry it instead.
+ */
 export async function sendBilling(
   db: Queryable,
-  e: { template: EmailTemplate; orgId: string | null; to: string[]; data: Record<string, unknown>; dedupeKey: string; attachments?: EmailAttachment[] },
+  e: { template: EmailTemplate; orgId: string | null; to: string[]; data: Record<string, unknown>; dedupeKey: string; attachments?: EmailAttachment[]; strict?: boolean },
 ) {
   let first: string | null = null;
+  const data = e.to.length ? await mailFields(db, e.orgId, e.data) : e.data;
   for (const to of e.to) {
     try {
-      const id = await queueEmail({ template: e.template, to, data: e.data, orgId: e.orgId, dedupeKey: `${e.dedupeKey}:${to.toLowerCase()}`, attachments: e.attachments, category: 'billing' }, db);
+      const id = await queueEmail({ template: e.template, to, data, orgId: e.orgId, dedupeKey: `${e.dedupeKey}:${to.toLowerCase()}`, attachments: e.attachments, category: 'billing' }, db);
       first ??= id;
     } catch (err) {
-      // The stub sends at once over SMTP; a mail server problem must not undo a payment or an invoice. The outbox
-      // (mail agent) queues inside the transaction instead, so this only catches transport errors.
       logger.error({ err, template: e.template, orgId: e.orgId }, 'billing e-mail could not be queued');
+      if (e.strict || billingMailErrorsThrow()) throw err;
     }
   }
   return first;

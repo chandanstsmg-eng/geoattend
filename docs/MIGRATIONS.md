@@ -4,6 +4,57 @@ Migrations are the numbered files in `apps/api/src/db/migrations`. Each runs onc
 
 Before applying one to a database that matters, follow "Before any risky migration" in [RUNBOOK.md](RUNBOOK.md).
 
+## 054_manual_payment_reference_platform_unique
+
+A bank reference (UTR, cheque number) recorded as a manual payment is unique on the **whole platform**, compared without
+white space and case (`"utr 1234"` = `"UTR1234"`), the same rule as `normalizeReference` in
+`modules/payments/service.ts`. The per-company index of 052 (`org_id, upper(reference)`) is replaced by a unique index on
+`upper(regexp_replace(reference, '[[:space:]]', '', 'g'))`.
+
+- **Not purely additive:** if existing rows already share a reference, the migration stops with a message naming it
+  (nothing changes); correct the duplicate (it is two records of one transfer) and restart the API.
+- Rollback: [migrations/054_rollback.sql](migrations/054_rollback.sql) (back to one reference per company; no data
+  changes). Covered by `apps/api/test/migration-rollback-chain.test.ts`; the rule by `test/payments-flows.test.ts`.
+
+## 053_email_delivery
+
+E-mail outbox and delivery history (`email_messages`, `email_attachments`, company data under row-level security) and
+`email_suppressions` (platform data). See [billing/EMAIL_DELIVERY_REPORT.md](billing/EMAIL_DELIVERY_REPORT.md).
+Additive. Rollback: [migrations/053_rollback.sql](migrations/053_rollback.sql).
+
+## 052_payments
+
+Payment orders, payments, refunds, manual payments and webhook events (company data under row-level security;
+`webhook_events` visible to a company only once matched to it). See
+[billing/PAYMENT_GATEWAY_REPORT.md](billing/PAYMENT_GATEWAY_REPORT.md). Additive. Rollback:
+[migrations/052_rollback.sql](migrations/052_rollback.sql).
+
+## 051_billing_core
+
+Plans, subscriptions, instalments, invoices and credit notes, receipts, billing profiles, the ledger and the reminder
+log; `billing_plans` and `invoice_sequences` are platform data. Billing standing columns on `organizations`. See
+[billing/DESIGN.md](billing/DESIGN.md) and [billing/AUTOMATED_BILLING_REPORT.md](billing/AUTOMATED_BILLING_REPORT.md).
+Additive. Rollback: [migrations/051_rollback.sql](migrations/051_rollback.sql).
+
+## 050_otp_and_account_security
+
+One-time codes and account security (phase 16; [billing/DESIGN.md](billing/DESIGN.md) › OTP,
+[billing/API-CONTRACT-AUTH.md](billing/API-CONTRACT-AUTH.md)). 044–049 are reserved for the prod-audit session.
+
+- `otp_challenges`: purpose, channel, HMAC hashes of the code and destination (never the code), the destination
+  encrypted for "resend", expiry, attempts/max, resend time, consumed/superseded, decoy flag, ip, device id. Security
+  data with no company: only the owner login reaches it; the restricted login has no rights (listed as non-company data
+  in `test/isolation.test.ts`, like `platform_login_challenges`).
+- `users.email_verified_at`; `users.phone` + `users.phone_verified_at` — the **verified** sign-in/recovery mobile
+  (E.164, unique, set together). Profile contact phones are untouched and not copied (they were never verified).
+  Backfill: `email_verified_at` for people who already used a one-time link sent to their address.
+- `account_contact_changes` (pending e-mail/mobile change until its code is entered; company through the user, RLS like
+  `account_tokens`) and `account_deletion_requests` (`org_id`, RLS; one open request per person; never executed by the API).
+- `refresh_tokens.user_agent` (shown in the sessions list).
+- The company setting `security.loginOtp` (OFF | ADMINS | ALL) is an ordinary `application_settings` section; no row = OFF.
+- Rollback: [migrations/050_rollback.sql](migrations/050_rollback.sql) (loses open codes, verified mobiles and the
+  deletion-request history). Covered by `apps/api/test/migration-rollback-chain.test.ts`.
+
 ## 043_admin_sites_in_company
 
 A trigger on `administrator_profiles`: every entry of `site_ids` must be a workplace of the administrator's own company,

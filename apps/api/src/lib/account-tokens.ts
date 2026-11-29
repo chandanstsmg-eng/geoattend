@@ -9,7 +9,8 @@ import crypto from 'node:crypto';
 import { config } from '../config.js';
 import { asSystem, one, q, tx, type Queryable } from '../db/pool.js';
 import { logger } from './logger.js';
-import { mailer } from './mailer.js';
+import { queueEmail } from './email/index.js';
+import { emailProvider } from './email/providers/index.js';
 
 export type TokenPurpose = 'INVITE' | 'PASSWORD_RESET';
 export const TOKEN_TTL_MINUTES: Record<TokenPurpose, number> = { INVITE: 7 * 24 * 60, PASSWORD_RESET: 60 };
@@ -76,24 +77,55 @@ export async function consumeAccountToken<T>(raw: string, purpose: TokenPurpose,
 /** Messages "sent" while running tests, so tests can follow a link without a mail server. */
 export const testOutbox: Array<{ to: string; subject: string; text: string }> = [];
 
+/** Development only: the configured provider does not deliver (outbox / none), so show the text in the API log. */
+function devLog(to: string, subject: string, text: string) {
+  const p = emailProvider().name;
+  if (!config.isProduction && !config.isTest && (p === 'outbox' || p === 'none')) logger.warn({ to, subject, text }, `Development only: EMAIL_PROVIDER=${p} does not deliver, so this account e-mail's text is shown here.`);
+}
+
 /**
- * E-mails an account message. Without SMTP it is not sent: in development the message is written to the API
- * log so the link can be followed; in production nothing is logged (the link is a password) and false comes back.
+ * E-mails an account message in plain text (invitations: there is no invitation template yet) through the configured
+ * provider (EMAIL_PROVIDER: ses, smtp, postmark). It is sent at once, not queued, and not stored: the link in it is a
+ * password. False when it could not be sent; in production nothing about it is logged.
  */
 export async function sendAccountMail(to: string, subject: string, text: string): Promise<boolean> {
   if (config.isTest) {
     testOutbox.push({ to, subject, text });
     return true;
   }
-  if (!config.email.smtpUrl) {
-    if (!config.isProduction) logger.warn({ to, subject, text }, 'Development only: no SMTP_URL, so this account e-mail was not sent. Its text is shown here instead.');
-    return false;
-  }
+  devLog(to, subject, text);
+  const provider = emailProvider();
+  if (provider.name === 'none' || provider.name === 'outbox') return false;
   try {
-    await mailer().sendMail({ from: config.email.from, to, subject, text });
+    const html = `<pre style="font-family:inherit;white-space:pre-wrap">${text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)}</pre>`;
+    await provider.send({ id: crypto.randomUUID(), template: 'account_link', category: 'auth', from: config.email.from, to, replyTo: config.email.replyTo || null, subject, html, text, attachments: [] });
     return true;
   } catch (err) {
     logger.error({ err: (err as Error).message, subject }, 'Account e-mail could not be sent');
+    return false;
+  }
+}
+
+/**
+ * E-mails a password-reset link through the shared mail queue (template `password_reset`, sent at once; the link is
+ * never stored — the outbox keeps metadata only for secret templates). True when the provider accepted it.
+ */
+export async function sendPasswordResetMail(u: { email: string; full_name: string | null; org_id?: string | null }, link: { url: string }): Promise<boolean> {
+  const subject = 'Reset your TimeSync password';
+  const text = resetText({ fullName: u.full_name ?? '', url: link.url });
+  if (config.isTest) testOutbox.push({ to: u.email, subject, text });
+  devLog(u.email, subject, text);
+  try {
+    const id = await queueEmail({
+      template: 'password_reset',
+      to: u.email,
+      orgId: u.org_id ?? null,
+      category: 'auth',
+      data: { resetUrl: link.url, expiresInMinutes: TOKEN_TTL_MINUTES.PASSWORD_RESET, recipientName: u.full_name || null, subject, text },
+    });
+    return id !== null;
+  } catch (err) {
+    logger.error({ err: (err as Error).message }, 'Password reset e-mail could not be sent');
     return false;
   }
 }

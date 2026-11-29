@@ -20,7 +20,7 @@ import { audit } from '../../lib/audit.js';
 import { emailTaken } from '../../lib/tenancy.js';
 import { writeNewCompanyPayrollSettings } from '../payroll/defaults.js';
 import { tempPassword } from '../employees/employees.routes.js';
-import { issueAccountToken, resetText, sendAccountMail, sendInvitation, unusablePassword } from '../../lib/account-tokens.js';
+import { issueAccountToken, sendInvitation, sendPasswordResetMail, unusablePassword } from '../../lib/account-tokens.js';
 import { FEATURES, STANDING_COLUMNS, getPlatformSettings, invalidatePlatformSettings, normalizeFeatures, standingFromRow } from '../../lib/company.js';
 import {
   CHALLENGE_MAX_ATTEMPTS,
@@ -758,7 +758,7 @@ mount(platformRouter, '/api/v1/platform', 'platform', [
       if (!u.last_login_at) throw conflict('NOT_SIGNED_IN_YET', 'This owner has never signed in: send the invitation again instead.');
       // The link goes to the owner's own address only. It is not shown here: whoever holds it can take over the account.
       const link = await tx((db) => issueAccountToken(u.id, 'PASSWORD_RESET', null, db));
-      const emailed = await sendAccountMail(u.email, 'Reset your TimeSync password', resetText({ fullName: u.full_name, url: link.url }));
+      const emailed = await sendPasswordResetMail({ email: u.email, full_name: u.full_name, org_id: params.id }, link);
       await record(platform, req, { action: 'platform.company.owner_password_reset', orgId: params.id, targetType: 'user', targetId: u.id, after: { emailed } });
       return {
         emailed,

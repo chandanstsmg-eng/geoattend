@@ -1,0 +1,220 @@
+[
+  {
+    "id": "M1 owner A lists invoices: none of B",
+    "ok": true,
+    "evidence": {
+      "a": [
+        "TSCN/2627/000001",
+        "TS/2627/000007",
+        "TS/2627/000006",
+        "TS/2627/000005",
+        "TS/2627/000001",
+        "TS/2627/000004"
+      ],
+      "bNumbers": [
+        "TS/2627/000002"
+      ]
+    }
+  },
+  {
+    "id": "M2 owner A cannot get / download B invoice, invoice PDF, receipt PDF (404)",
+    "ok": true,
+    "evidence": [
+      404,
+      404,
+      404
+    ]
+  },
+  {
+    "id": "M3 owner A receipts and payments lists contain nothing of B",
+    "ok": true,
+    "evidence": {
+      "receipts": [
+        "TSRC/2627/000004",
+        "TSRC/2627/000003",
+        "TSRC/2627/000002",
+        "TSRC/2627/000001"
+      ],
+      "ledger": 6,
+      "gateway": 5
+    }
+  },
+  {
+    "id": "M4 owner A cannot read B schedule (subscriptionId of B)",
+    "ok": true,
+    "evidence": {
+      "status": 200,
+      "body": "{\"subscriptionId\":null,\"instalments\":[]}"
+    }
+  },
+  {
+    "id": "M5 owner A cannot start payment of B invoice (404)",
+    "ok": true,
+    "evidence": [
+      [
+        404,
+        "NOT_FOUND"
+      ],
+      [
+        404,
+        "NOT_FOUND"
+      ],
+      [
+        404,
+        "NOT_FOUND"
+      ]
+    ]
+  },
+  {
+    "id": "M6 owner A cannot complete/verify/cancel B order; B invoice untouched",
+    "ok": true,
+    "evidence": {
+      "mockComplete": 404,
+      "verify": [
+        404,
+        "NOT_FOUND"
+      ],
+      "cancel": 404,
+      "bPaid": 100
+    }
+  },
+  {
+    "id": "M7 forged checkout signature refused (own order: 400 INVALID_SIGNATURE)",
+    "ok": true,
+    "evidence": {
+      "ownOrder": [
+        400,
+        "INVALID_SIGNATURE"
+      ],
+      "bOrder": 404
+    }
+  },
+  {
+    "id": "M8 owner A cannot change B billing e-mail (company route ignores/refuses orgId; platform route 401)",
+    "ok": true,
+    "evidence": {
+      "companyRouteWithOrgId": [
+        400,
+        "VALIDATION_FAILED"
+      ],
+      "platformRoute": 401,
+      "bEmail": null
+    }
+  },
+  {
+    "id": "M9 owner A cannot change own outstanding / plan / discount (crafted requests)",
+    "ok": true,
+    "evidence": {
+      "PUT /billing/profile + outstanding/discount/plan keys": 400,
+      "POST /platform/billing/companies/A/subscriptions": 401,
+      "POST /platform/billing/companies/A/subscription/renew (discount)": 401,
+      "POST waive own instalment": 401,
+      "POST void own invoice": 401,
+      "PATCH plan price": 401,
+      "POST manual payment on own invoice": 401,
+      "POST /billing/subscription (no such company route)": 404,
+      "PATCH /billing/invoices/:id": 404
+    }
+  },
+  {
+    "id": "M10 accountant: every billing GET 200; profile/pay/cancel 403 (read-only)",
+    "ok": true,
+    "evidence": {
+      "gets": [
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200
+      ],
+      "writes": [
+        [
+          403,
+          "ACCESS_DENIED"
+        ],
+        [
+          403,
+          "ACCESS_DENIED"
+        ],
+        [
+          403,
+          "ACCESS_DENIED"
+        ]
+      ]
+    }
+  },
+  {
+    "id": "M11 supervisorA: all billing routes 403",
+    "ok": true,
+    "evidence": [
+      403,
+      403,
+      403,
+      403,
+      403
+    ]
+  },
+  {
+    "id": "M11 managerA: all billing routes 403",
+    "ok": true,
+    "evidence": [
+      403,
+      403,
+      403,
+      403,
+      403
+    ]
+  },
+  {
+    "id": "M12 employee (mobile token): billing 403, platform 401",
+    "ok": true,
+    "evidence": [
+      403,
+      403,
+      401
+    ]
+  },
+  {
+    "id": "M13 43 platform billing/payments/email routes x (unauthenticated, owner, accountant): all 401/403",
+    "ok": true,
+    "evidence": {
+      "bad": [],
+      "sample": [
+        [
+          "GET /billing/dashboard",
+          401
+        ],
+        [
+          "GET /billing/plans",
+          401
+        ],
+        [
+          "POST /billing/plans",
+          401
+        ],
+        [
+          "GET /billing/plans/:x",
+          401
+        ],
+        [
+          "PATCH /billing/plans/:x",
+          401
+        ]
+      ]
+    }
+  },
+  {
+    "id": "M14 company bearer token on platform route: 401",
+    "ok": true,
+    "evidence": 401
+  },
+  {
+    "id": "M15 platform session on company billing route: 401 (no company context)",
+    "ok": true,
+    "evidence": 401
+  }
+]

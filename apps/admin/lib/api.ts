@@ -3,6 +3,8 @@
  * Next.js) with httpOnly auth cookies. State-changing requests carry the
  * double-submit CSRF token. A 401 triggers one single-flight refresh + retry.
  */
+import { signedOutReason } from './auth-flow';
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -81,6 +83,11 @@ export async function api<T = any>(path: string, opts: { method?: Method; body?:
   }
   if (res.status === 204) return undefined as T;
   const json = await res.json().catch(() => null);
+  // The platform suspended the company: its sessions are over. Treat it as signed out and say why on the sign-in screen.
+  if (signedOutReason(res.status, json?.error?.code) === 'suspended' && !path.startsWith('/auth/login') && typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
+    await fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken() }, body: '{}' }).catch(() => undefined);
+    window.location.href = '/login?reason=suspended';
+  }
   if (!res.ok) throw new ApiError(res.status, json?.error?.code ?? 'HTTP_' + res.status, failureMessage({ status: res.status, apiMessage: json?.error?.message }), json?.error?.details);
   return json as T;
 }

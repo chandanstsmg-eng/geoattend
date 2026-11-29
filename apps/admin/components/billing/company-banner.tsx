@@ -43,6 +43,8 @@ export function PaymentPendingBanner({ me, role }: { me: Me; role: AdminRole }) 
             readOnlyFrom: f.readOnlyFrom,
             nextDueOn: f.nextPayment?.dueOn,
             nextDuePaise: f.nextPayment?.outstandingPaise || f.nextPayment?.amountPaise,
+            renewalAwaitingPayment: sub.awaitingRenewalPayment,
+            duePaise: f.outstandingPaise,
           },
           today,
           { isOwner: role === 'OWNER', fmtDate },

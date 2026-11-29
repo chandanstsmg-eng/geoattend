@@ -2,7 +2,8 @@
  * Real test of each external integration, with the settings this server would use (environment / .env).
  *
  *   npm run integrations:check -w @geoattend/api -- [--email you@company.in] [--expo-token ExponentPushToken[…]]
- *                                                   [--whatsapp-to 91XXXXXXXXXX] [--only smtp,expo,…]
+ *                                                   [--whatsapp-to 91XXXXXXXXXX] [--sms-to 91XXXXXXXXXX (E.164, + optional)]
+ *                                                   [--only email,payments,sms,expo,…]
  *
  * Every line ends in one of:
  *   PASS      the outside service proved it: an object written, read back by checksum and removed.
@@ -39,22 +40,71 @@ const env = (k: string, d = '') => (process.env[k] ?? d).trim();
 const stamp = new Date().toISOString();
 const failText = (err: unknown) => redact(errorText(err)).slice(0, 300);
 
-async function smtp() {
-  if (!config.email.smtpUrl) return report('SMTP e-mail', 'BLOCKED', 'SMTP_URL is not set');
+/** E-mail through the provider the API would use (EMAIL_PROVIDER: ses | smtp | postmark | outbox). */
+async function email() {
+  const p = config.email.provider;
+  const name = `E-mail (${p})`;
+  if (p === 'none') return report(name, 'BLOCKED', 'no e-mail provider: set EMAIL_PROVIDER (ses, smtp or postmark)');
+  if (p === 'outbox') return report(name, 'BLOCKED', 'EMAIL_PROVIDER=outbox keeps mail on the server (development and tests only)');
   const to = arg('email');
-  const t = nodemailer.createTransport({ url: config.email.smtpUrl, connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 30_000 } as any);
-  try {
-    await t.verify();
-  } catch (err) {
-    return report('SMTP e-mail', 'FAIL', `login to the mail server failed: ${failText(err)}`);
+  if (p === 'smtp') {
+    if (!config.email.smtpUrl) return report(name, 'BLOCKED', 'SMTP_URL is not set');
+    const t = nodemailer.createTransport({ url: config.email.smtpUrl, connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 30_000 } as any);
+    try {
+      await t.verify();
+    } catch (err) {
+      return report(name, 'FAIL', `login to the mail server failed: ${failText(err)}`);
+    }
+    if (!to) return report(name, 'BLOCKED', 'mail server login works; give --email <address> to send a test');
+  } else if (!to) {
+    return report(name, 'BLOCKED', 'give --email <address> to send a test (the provider proves its credentials only by sending)');
   }
-  if (!to) return report('SMTP e-mail', 'BLOCKED', 'mail server login works; give --email <address> to send a test');
   try {
-    const info = await t.sendMail({ from: config.email.from, to, subject: '[TimeSync] Integration test', text: `Test message sent at ${stamp} by integrations:check. Reply not needed.` });
-    if (!info.accepted?.length) return report('SMTP e-mail', 'FAIL', `server rejected ${to}: ${JSON.stringify(info.rejected)}`);
-    report('SMTP e-mail', 'ACCEPTED', `server accepted it for ${to} (id ${info.messageId}); confirm it is in the inbox, not spam`);
+    const { emailProvider } = await import('../src/lib/email/providers/index.js');
+    const r = await emailProvider().send({ id: randomUUID(), template: 'integration_check', category: 'system', from: config.email.from, to, replyTo: config.email.replyTo || null, subject: '[TimeSync] Integration test', html: `<p>Test message sent at ${stamp} by integrations:check. Reply not needed.</p>`, text: `Test message sent at ${stamp} by integrations:check. Reply not needed.`, attachments: [] });
+    report(name, 'ACCEPTED', `provider accepted it for ${to} (id ${r.providerMessageId ?? '?'}); confirm it is in the inbox, not spam`);
   } catch (err) {
-    report('SMTP e-mail', 'FAIL', failText(err));
+    report(name, 'FAIL', failText(err));
+  }
+}
+
+/** Payment gateway (PAYMENT_GATEWAY): a read-only call (list the last hour of payments) proves the keys. Moves no money. */
+async function payments() {
+  const g = config.payments.gateway;
+  if (!g) return report('Payment gateway', 'BLOCKED', 'PAYMENT_GATEWAY is not set (no online payments; bank transfers only)');
+  if (g === 'mock') return report('Payment gateway', 'BLOCKED', 'PAYMENT_GATEWAY=mock is for development and tests only');
+  if (!config.payments.razorpayWebhookSecret) report('Razorpay webhook', 'BLOCKED', 'RAZORPAY_WEBHOOK_SECRET is not set: payment webhooks would be refused');
+  try {
+    const { currentGateway } = await import('../src/modules/payments/gateway.js');
+    const gw = currentGateway();
+    if (!gw) return report('Payment gateway', 'BLOCKED', 'online payments are off');
+    const items = await gw.listPayments({ from: new Date(Date.now() - 3_600_000), to: new Date() });
+    report('Payment gateway', 'PASS', `${gw.name} answered with these keys (${gw.keyId.startsWith('rzp_live_') ? 'live' : 'test'} mode, ${items.length} payment(s) in the last hour)`);
+  } catch (err) {
+    report('Payment gateway', 'FAIL', failText(err));
+  }
+}
+
+/** SMS sign-in codes (SMS_PROVIDER). lib/sms comes with the auth work: until it is on this branch, this only reports. */
+async function sms() {
+  const p = env('SMS_PROVIDER').toLowerCase();
+  if (!p) return report('SMS', 'BLOCKED', 'SMS_PROVIDER is not set');
+  if (p === 'log') return report('SMS', 'BLOCKED', 'SMS_PROVIDER=log only writes to the log (development and tests)');
+  const raw = arg('sms-to');
+  const to = raw && !raw.startsWith('+') ? `+${raw}` : raw; // E.164, as lib/sms expects
+  let mod: any;
+  try {
+    const path = '../src/lib/sms/index.js';
+    mod = await import(path);
+  } catch {
+    return report('SMS', 'BLOCKED', `SMS_PROVIDER=${p}, but this build has no SMS module yet`);
+  }
+  if (!to) return report('SMS', 'BLOCKED', 'give --sms-to <number with country code> to send a test code');
+  try {
+    const r = await mod.sendSms({ to, template: 'otp', data: { code: '000000', expiresInMinutes: 5, purpose: 'integration test' } });
+    report('SMS', 'ACCEPTED', `provider accepted it (id ${r?.providerMessageId ?? '?'}); confirm it arrived on ${to}`);
+  } catch (err) {
+    report('SMS', 'FAIL', failText(err));
   }
 }
 
@@ -136,7 +186,10 @@ async function bucket(name: string, b: { bucket: string; region: string; endpoin
 }
 
 const checks: [string, () => Promise<unknown>][] = [
-  ['smtp', smtp],
+  ['email', email],
+  ['smtp', email], // the old name of the e-mail check
+  ['payments', payments],
+  ['sms', sms],
   ['expo', expo],
   ['whatsapp', whatsapp],
   ['webhook', webhook],

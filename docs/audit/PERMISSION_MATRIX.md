@@ -86,6 +86,26 @@ API_SECURITY_REPORT.md, AUTHZ-01.
 | GET | `/api/v1/auth/sessions` | 401 | yes | team | sites | yes | yes | 401 |
 | POST | `/api/v1/auth/sessions/:id/revoke` | 401 | yes | team | sites | yes | yes | 401 |
 | POST | `/api/v1/auth/sessions/revoke-others` | 401 | yes | team | sites | yes | yes | 401 |
+| POST | `/api/v1/auth/sessions/revoke-all` | 401 | yes | team | sites | yes | yes | 401 |
+| POST | `/api/v1/auth/login/verify-otp` | yes | yes (public) | yes (public) | yes (public) | yes (public) | yes (public) | - |
+| POST | `/api/v1/auth/otp/resend` | yes | yes (public) | yes (public) | yes (public) | yes (public) | yes (public) | - |
+| POST | `/api/v1/auth/signup/request-otp` | yes | yes (public) | yes (public) | yes (public) | yes (public) | yes (public) | - |
+| GET | `/api/v1/auth/options` | yes | yes (public) | yes (public) | yes (public) | yes (public) | yes (public) | - |
+| POST | `/api/v1/auth/password-reset/request-otp` | yes | yes (public) | yes (public) | yes (public) | yes (public) | yes (public) | - |
+| POST | `/api/v1/auth/password-reset/confirm-otp` | yes | yes (public) | yes (public) | yes (public) | yes (public) | yes (public) | - |
+| GET | `/api/v1/auth/account` | 401 | yes | team | sites | yes | yes | 401 |
+| POST | `/api/v1/auth/account/email/request-verify` | 401 | yes | team | sites | yes | yes | 401 |
+| POST | `/api/v1/auth/account/email/verify` | 401 | yes | team | sites | yes | yes | 401 |
+| POST | `/api/v1/auth/account/email/request-change` | 401 | yes | team | sites | yes | yes | 401 |
+| POST | `/api/v1/auth/account/email/confirm-change` | 401 | yes | team | sites | yes | yes | 401 |
+| POST | `/api/v1/auth/account/phone/request-change` | 401 | yes | team | sites | yes | yes | 401 |
+| POST | `/api/v1/auth/account/phone/confirm-change` | 401 | yes | team | sites | yes | yes | 401 |
+| POST | `/api/v1/auth/account/phone/remove` | 401 | yes | team | sites | yes | yes | 401 |
+| POST | `/api/v1/auth/account/deletion-request` | 401 | yes | team | sites | yes | yes | 401 |
+| GET | `/api/v1/auth/account/deletion-request` | 401 | yes | team | sites | yes | yes | 401 |
+| POST | `/api/v1/auth/account/deletion-request/cancel` | 401 | yes | team | sites | yes | yes | 401 |
+| GET | `/api/v1/auth/deletion-requests` | 401 | 403 | 403 | 403 | 403 | yes | 401 |
+| POST | `/api/v1/auth/deletion-requests/resolve` | 401 | 403 | 403 | 403 | 403 | yes | 401 |
 | GET | `/api/v1/leave/mine` | 401 | yes | 403 | 403 | 403 | 403 | 401 |
 | POST | `/api/v1/leave/mine` | 401 | yes | 403 | 403 | 403 | 403 | 401 |
 | POST | `/api/v1/leave/mine/:id/cancel` | 401 | yes | 403 | 403 | 403 | 403 | 401 |

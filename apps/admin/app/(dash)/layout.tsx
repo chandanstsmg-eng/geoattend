@@ -203,7 +203,7 @@ const initials = (name: string) =>
     .map((p) => p[0]!.toUpperCase())
     .join('');
 
-function UserMenu({ me, role, onAway, onSessions, onSignOut }: { me: Me; role: AdminRole; onAway: () => void; onSessions: () => void; onSignOut: () => void }) {
+function UserMenu({ me, role, onAway, onSignOut }: { me: Me; role: AdminRole; onAway: () => void; onSignOut: () => void }) {
   const isOwner = role === 'OWNER';
   const away = isAway(me.access?.awayUntil);
   const back = useSetAway();
@@ -245,7 +245,7 @@ function UserMenu({ me, role, onAway, onSessions, onSignOut }: { me: Me; role: A
           ? { label: <>I’m back <span className="ml-auto text-xs text-gray-500">away until {fmtDate(me.access!.awayUntil)}</span></>, icon: <Plane />, onSelect: () => back.mutate(null) }
           : { label: 'Set away status…', icon: <Plane />, onSelect: onAway },
         { label: 'Notifications', icon: <Bell />, href: '/notifications' },
-        { label: 'Signed-in devices', icon: <MonitorSmartphone />, onSelect: onSessions },
+        { label: 'Account & security', icon: <MonitorSmartphone />, href: '/account' },
         ...(isOwner ? [{ label: 'Settings', icon: <Settings />, href: '/settings' }] : []),
         'separator',
         { label: 'Sign out', icon: <LogOut />, onSelect: onSignOut },
@@ -260,7 +260,6 @@ function Shell({ children, me }: { children: ReactNode; me: Me }) {
   const [open, setOpen] = useState(false); // phone / tablet drawer
   const [prefs, setPrefs] = useState(loadPrefs);
   const [awayOpen, setAwayOpen] = useState(false);
-  const [sessionsOpen, setSessionsOpen] = useState(false);
   const [tip, setTip] = useState<{ label: string; top: number } | null>(null);
   // Phone menu as a dialog: focus moves into it when it opens, the page behind is inert while it is open,
   // and closing it yourself (Escape, the X, the backdrop) returns focus to the menu button.
@@ -490,7 +489,7 @@ function Shell({ children, me }: { children: ReactNode; me: Me }) {
           {ops && <span className="hidden sm:inline-flex"><LiveIndicator /></span>}
           <BellButton />
           <span className="hidden h-6 w-px bg-gray-200 sm:block" aria-hidden />
-          <UserMenu me={me} role={role} onAway={() => setAwayOpen(true)} onSessions={() => setSessionsOpen(true)} onSignOut={signOut} />
+          <UserMenu me={me} role={role} onAway={() => setAwayOpen(true)} onSignOut={signOut} />
         </div>
       </header>
       {ops && <SosBanner />}
@@ -499,7 +498,6 @@ function Shell({ children, me }: { children: ReactNode; me: Me }) {
       {me.sampleData && <SampleBanner />}
       <main id="main" tabIndex={-1} inert={open || undefined} className="mx-auto max-w-[1600px] outline-none px-4 pb-[max(2rem,env(safe-area-inset-bottom))] pt-5 sm:px-6 lg:px-8 lg:pt-6">{path === '/' && homeFor(role) !== '/' ? <Spinner label="Opening your dashboard…" /> : closed ? <NotForRole role={role} /> : children}</main>
       <AwayDialog open={awayOpen} onOpenChange={setAwayOpen} />
-      <SessionsDialog open={sessionsOpen} onOpenChange={setSessionsOpen} />
     </div>
   );
 }
@@ -556,7 +554,6 @@ function SampleBanner() {
 }
 
 import { ChangePassword } from '@/components/change-password';
-import { SessionsDialog } from '@/components/sessions-dialog';
 import { usePayrollApprovals } from '@/components/payroll-approvals';
 import { SubscriptionBanner } from '@/components/subscription-banner';
 import { PaymentPendingBanner } from '@/components/billing/company-banner';

@@ -166,7 +166,8 @@ const subMail = (orgId: string, template: 'subscription_activated' | 'subscripti
     orgId,
     to: await billingRecipients(orgId, db),
     dedupeKey: `billing-${template}:${key}`,
-    data: billingData({ company: (await one('SELECT name FROM organizations WHERE id = $1', [orgId], db))?.name ?? '', support: await supportContact(db), subject, lines }),
+    // `key` is the subscription's id for activated / renewed: the mail shows that subscription's plan and dates.
+    data: billingData({ company: (await one('SELECT name FROM organizations WHERE id = $1', [orgId], db))?.name ?? '', support: await supportContact(db), subject, lines, extra: { subscriptionId: key } }),
   });
 
 const companyParams = z.object({ id: z.guid(), instalmentId: z.guid() });
@@ -438,16 +439,37 @@ mount(platformBillingRouter, '/api/v1/platform/billing', 'platform-billing', [
   route({
     method: 'post',
     path: '/companies/:id/subscription/renew',
-    summary: 'Renew: the next term starts the day after the current one ends (or today); optionally on another plan',
+    summary:
+      'Renew: the next term starts the day after the current one ends (or today); optionally on another plan. A lapsed subscription (ended, suspended, read-only for non-payment) stays view only until the first renewal invoice is paid, unless `reactivateNow` (reason required)',
     access: 'platform',
     params: idParams,
-    body: z.object({ planId: z.guid().optional(), startsOn: isoDate.optional(), discountPaise: z.number().int().min(0).max(1e12).optional(), discountReason: z.string().trim().max(500).optional(), reason: z.string().trim().max(500).optional() }).strict(),
+    body: z
+      .object({
+        planId: z.guid().optional(),
+        startsOn: isoDate.optional(),
+        discountPaise: z.number().int().min(0).max(1e12).optional(),
+        discountReason: z.string().trim().max(500).optional(),
+        reason: z.string().trim().max(500).optional(),
+        reactivateNow: z.boolean().optional(),
+      })
+      .strict()
+      .refine((b) => !b.reactivateNow || (b.reason?.length ?? 0) >= 3, { message: 'Give the reason for reactivating before payment.', path: ['reason'] }),
     handler: ({ params, body, platform, req }) =>
-      change(params.id, platform, req, record, 'platform.billing.subscription.renew', async (db, today) => {
+      change(params.id, platform, req, record, body.reactivateNow ? 'platform.billing.subscription.renew_reactivate_now' : 'platform.billing.subscription.renew', async (db, today) => {
         const r = await renewSubscription(db, params.id, body, platform.id, today);
         return {
-          before: { subscriptionId: r.previous.id, endsOn: r.previous.ends_on },
-          after: { subscriptionId: r.subscription.id, plan: r.plan.code, startsOn: r.subscription.starts_on, endsOn: r.subscription.ends_on, commitmentPaise: Number(r.subscription.commitment_paise), discountPaise: Number(r.subscription.discount_paise) },
+          before: { subscriptionId: r.previous.id, endsOn: r.previous.ends_on, status: r.previous.status },
+          after: {
+            subscriptionId: r.subscription.id,
+            plan: r.plan.code,
+            startsOn: r.subscription.starts_on,
+            endsOn: r.subscription.ends_on,
+            commitmentPaise: Number(r.subscription.commitment_paise),
+            discountPaise: Number(r.subscription.discount_paise),
+            lapsed: r.lapsed,
+            awaitingPayment: r.awaitingPayment,
+            reactivatedBeforePayment: r.lapsed && !r.awaitingPayment,
+          },
           reason: body.reason ?? null,
           mail: subMail(params.id, 'subscription_renewed', r.subscription.id, `Your TimeSync subscription is renewed`, [`Renewed: ${r.plan.name}, ${r.subscription.starts_on} to ${r.subscription.ends_on}.`]),
         };

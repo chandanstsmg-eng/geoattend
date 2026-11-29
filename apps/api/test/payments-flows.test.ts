@@ -341,6 +341,14 @@ describe('platform: manual payments, refunds, reconciliation', () => {
     expect(r.body).toMatchObject({ gateway: 'MANUAL', status: 'CAPTURED', amountPaise: 50000, orgId: B.org, manual: { reference: 'UTR-2026-0001', receivedOn: '2026-11-28' } });
     expect(verifiedFor(inv.id)).toEqual([expect.objectContaining({ provider: 'MANUAL', amountPaise: 50000, reference: 'UTR-2026-0001', orgId: B.org })]);
     expect((await send(platform, 'post', '/api/v1/platform/payments/manual', { ...body, reference: 'utr-2026-0001' }).expect(409)).body.error.code).toBe('DUPLICATE_REFERENCE');
+    // One reference is one payment on the whole platform: another company, spaces and case do not make it new.
+    const other = await invoice(A.org, 30000);
+    const dup = await send(platform, 'post', '/api/v1/platform/payments/manual', { ...body, invoiceId: other.id, amountPaise: 1000, reference: ' utr-2026 -0001 ' }).expect(409);
+    expect(dup.body.error).toMatchObject({ code: 'DUPLICATE_REFERENCE', message: expect.stringContaining('another company') });
+    expect(await one(`SELECT count(*)::int AS n FROM manual_payments WHERE invoice_id = $1`, [other.id])).toEqual({ n: 0 });
+    // The database holds the same rule (migration 054), even for a writer that skips the code's check.
+    const second = await send(platform, 'post', '/api/v1/platform/payments/manual', { ...body, invoiceId: other.id, amountPaise: 1000, reference: 'UTR-2026-0002' }).expect(201);
+    await expect(q(`UPDATE manual_payments SET reference = ' utr-2026 -0001 ' WHERE payment_id = $1`, [second.body.id])).rejects.toMatchObject({ code: '23505' });
     expect((await send(platform, 'post', '/api/v1/platform/payments/manual', { ...body, reference: 'UTR-2', amountPaise: 80000 }).expect(409)).body.error.code).toBe('AMOUNT_EXCEEDS_OUTSTANDING');
     expect(await one(`SELECT count(*)::int AS n FROM platform_audit_logs WHERE action = 'payment.manual_recorded' AND target_id = $1`, [r.body.id])).toEqual({ n: 1 });
     expect(await one(`SELECT count(*)::int AS n FROM audit_logs WHERE action = 'payment.manual_recorded' AND resource_id = $1 AND org_id = $2`, [r.body.id, B.org])).toEqual({ n: 1 });
@@ -404,6 +412,20 @@ describe('platform: manual payments, refunds, reconciliation', () => {
     expect((await send(platform, 'get', `/api/v1/platform/payments/reconciliation?from=2026-01-01&to=2026-03-31`).expect(400)).body.error.code).toBe('VALIDATION_FAILED');
   });
 
+  it('the daily reconciliation job fails while a capture is missing here, and is skipped without a real gateway', async () => {
+    const { reconcileYesterday } = await import('../src/modules/payments/reconcile.js');
+    const { JOBS } = await import('../src/modules/jobs/sweeper.js');
+    expect(JOBS.find((j) => j.name === 'payments-reconcile')).toMatchObject({ everyMs: 86_400_000 });
+    const tomorrow = new Date(Date.now() + 86_400_000); // so "yesterday" is today
+    expect(await reconcileYesterday(tomorrow, () => null)).toEqual({ skipped: true });
+    expect(await reconcileYesterday(tomorrow, () => ({ name: 'MOCK' }))).toEqual({ skipped: true });
+    // A capture of our order we never heard of (the mock gateway stands in for Razorpay's answer).
+    const inv = await invoice(A.org, 13000);
+    const lost = mockGateway.complete((await checkout(A.owner, inv.id)).orderId, 'success');
+    await expect(reconcileYesterday(tomorrow, () => ({ name: 'RAZORPAY' }))).rejects.toThrow(/difference\(s\).*MISSING_LOCALLY/);
+    await send(platform, 'post', '/api/v1/platform/payments/sync', { gatewayPaymentId: lost.razorpay_payment_id }).expect(200);
+  });
+
   it('lists every company’s payments and the webhook log', async () => {
     const all = await send(platform, 'get', `/api/v1/platform/payments?orgId=${A.org}&limit=500`).expect(200);
     expect(all.body.total).toBeGreaterThan(0);
@@ -411,5 +433,20 @@ describe('platform: manual payments, refunds, reconciliation', () => {
     const ev = await send(platform, 'get', '/api/v1/platform/payments/webhook-events?signatureValid=false').expect(200);
     expect(ev.body.items.length).toBeGreaterThan(0);
     expect(ev.body.items.every((e: any) => e.signatureValid === false)).toBe(true);
+  });
+});
+
+describe('a company that is read-only for non-payment', () => {
+  it('can still pay: start a checkout, verify it, ask for a link — while other changes stay refused', async () => {
+    const R = await company(app, 'Read-only payer');
+    const inv = await invoice(R.org, 50000);
+    await q(`UPDATE organizations SET billing_read_only = true, billing_due_paise = 50000 WHERE id = $1`, [R.org]);
+    expect((await R.owner.agent.get('/api/v1/auth/me').expect(200)).body.plan.subscription.readOnly).toBe(true);
+    expect((await send(R.owner, 'post', '/api/v1/holidays', { date: '2031-01-01', name: 'X' })).body.error.code).toBe('SUBSCRIPTION_EXPIRED');
+    const o = await checkout(R.owner, inv.id);
+    const h = mockGateway.complete(o.orderId, 'success');
+    expect((await send(R.owner, 'post', '/api/v1/billing/payments/verify', h).expect(200)).body.status).toBe('PAID');
+    const inv2 = await invoice(R.org, 20000);
+    await send(R.owner, 'post', `/api/v1/billing/invoices/${inv2.id}/payment-link`, {}).expect(200);
   });
 });

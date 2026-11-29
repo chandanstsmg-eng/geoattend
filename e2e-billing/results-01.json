@@ -1,0 +1,199 @@
+[
+  {
+    "id": "B1.0 settings defaults",
+    "ok": true,
+    "evidence": {
+      "enabled": true,
+      "offsets": [
+        -7,
+        -3,
+        -1,
+        0,
+        1,
+        3,
+        7
+      ],
+      "notifyPlatformAdmins": true
+    }
+  },
+  {
+    "id": "B1.1 create plan E2E_MONTHLY",
+    "ok": true,
+    "evidence": {
+      "status": 201,
+      "id": "6ced5603-e648-437d-8e38-09d0878a7499",
+      "billingType": "MONTHLY",
+      "instalments": 1
+    }
+  },
+  {
+    "id": "B1.1 create plan E2E_ANNUAL",
+    "ok": true,
+    "evidence": {
+      "status": 201,
+      "id": "b5d88ded-3e16-42e4-b370-c5a4ee2c3fed",
+      "billingType": "ANNUAL",
+      "instalments": 1
+    }
+  },
+  {
+    "id": "B1.1 create plan E2E_ANNUAL_12",
+    "ok": true,
+    "evidence": {
+      "status": 201,
+      "id": "eedd8db7-4d9e-4b53-bb32-6db2b9b76fb9",
+      "billingType": "ANNUAL_MONTHLY_INSTALMENTS",
+      "instalments": 12
+    }
+  },
+  {
+    "id": "B1.1b duplicate plan code refused",
+    "ok": true,
+    "evidence": {
+      "code": "PLAN_CODE_TAKEN",
+      "message": "Another plan already has this code."
+    }
+  },
+  {
+    "id": "B1.2 assign instalment plan to A",
+    "ok": true,
+    "evidence": {
+      "status": 201,
+      "sub": "ACTIVE",
+      "freq": "MONTHLY"
+    }
+  },
+  {
+    "id": "B1.2 assign monthly plan to B",
+    "ok": true,
+    "evidence": {
+      "status": 201,
+      "n": 1,
+      "endsOn": "2026-12-28"
+    }
+  },
+  {
+    "id": "B1.2 assign annual plan to C",
+    "ok": true,
+    "evidence": {
+      "status": 201,
+      "n": 1,
+      "amt": 1800000
+    }
+  },
+  {
+    "id": "B1.3 A schedule: 12 x Rs 2,000 monthly from start",
+    "ok": true,
+    "evidence": [
+      "2026-11-29",
+      "2026-12-29",
+      "2027-01-29",
+      "2027-02-28",
+      "2027-03-29",
+      "2027-04-29",
+      "2027-05-29",
+      "2027-06-29",
+      "2027-07-29",
+      "2027-08-29",
+      "2027-09-29",
+      "2027-10-29"
+    ]
+  },
+  {
+    "id": "B1.3 A commitment Rs 24,000, ends after 12 months",
+    "ok": true,
+    "evidence": {
+      "commitment": 2400000,
+      "startsOn": "2026-11-29",
+      "endsOn": "2027-11-28"
+    }
+  },
+  {
+    "id": "B1.4 billing job run",
+    "ok": true,
+    "evidence": {
+      "ok": true,
+      "result": {
+        "companies": 3,
+        "renewed": 0,
+        "invoices": 0,
+        "reminders": 0,
+        "overdue": 0
+      }
+    }
+  },
+  {
+    "id": "B1.4 first instalment invoiced only (not the whole year)",
+    "ok": true,
+    "evidence": [
+      [
+        1,
+        "DUE",
+        "TS/2627/000001"
+      ],
+      [
+        2,
+        "SCHEDULED",
+        null
+      ],
+      [
+        3,
+        "SCHEDULED",
+        null
+      ]
+    ]
+  },
+  {
+    "id": "B1.4 invoice number format <=16 chars",
+    "ok": true,
+    "evidence": {
+      "number": "TS/2627/000001",
+      "len": 14,
+      "title": "Invoice",
+      "supplyType": "NO_GST",
+      "total": 200000
+    }
+  },
+  {
+    "id": "B1.5 activation + invoice_generated mails queued for A",
+    "ok": true,
+    "evidence": [
+      {
+        "template": "subscription_activated",
+        "to_address": "demo.admin@example.test",
+        "status": "QUEUED",
+        "att": 0
+      },
+      {
+        "template": "subscription_activated",
+        "to_address": "owner-a@e2e.test",
+        "status": "QUEUED",
+        "att": 0
+      },
+      {
+        "template": "payment_reminder",
+        "to_address": "demo.admin@example.test",
+        "status": "QUEUED",
+        "att": 0
+      },
+      {
+        "template": "payment_reminder",
+        "to_address": "owner-a@e2e.test",
+        "status": "QUEUED",
+        "att": 0
+      },
+      {
+        "template": "invoice_generated",
+        "to_address": "demo.admin@example.test",
+        "status": "QUEUED",
+        "att": 1
+      },
+      {
+        "template": "invoice_generated",
+        "to_address": "owner-a@e2e.test",
+        "status": "QUEUED",
+        "att": 1
+      }
+    ]
+  }
+]

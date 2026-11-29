@@ -12,6 +12,8 @@ export default defineConfig({
       // Tests run without a .env (CI, fresh checkouts) and never use the developer's secrets.
       JWT_SECRET: 'test-only-jwt-secret-not-used-anywhere-else',
       STORAGE_SIGNING_KEY: 'test-only-signing-key-not-used-anywhere-else',
+      // A developer .env copied from .env.example turns this on; tests that need the sign-up code set config.otp themselves.
+      SIGNUP_EMAIL_OTP: 'false',
     },
     testTimeout: 30_000,
     hookTimeout: 120_000,

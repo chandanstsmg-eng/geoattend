@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { refreshRequestFor, sessionIsGone, singleFlight } from './auth-rules.ts';
+import { refreshRequestFor, requestHeaders, sessionIsGone, singleFlight } from './auth-rules.ts';
 
 test('a retry of the same refresh repeats its request id; a new token gets a new id', () => {
   let n = 0;
@@ -39,4 +39,23 @@ test('a failed refresh can be tried again', async () => {
   });
   await assert.rejects(refresh());
   assert.equal(await refresh(), 'token');
+});
+
+test('every API call names the install id (X-Device-Id), so per-device code limits cover forgot password and resend', () => {
+  const id = '3f2b6c1e-8d2a-4c55-9a51-0d6c7f1a2b3c';
+  // forgot password / resend: public, JSON body, no token
+  assert.deepEqual(requestHeaders({ json: true, token: null, deviceId: id }), { Accept: 'application/json', 'Content-Type': 'application/json', 'X-Device-Id': id });
+  // signed-in GET
+  assert.deepEqual(requestHeaders({ json: false, token: 'tok', deviceId: id }), { Accept: 'application/json', Authorization: 'Bearer tok', 'X-Device-Id': id });
+  // no id (secure storage unavailable) or one the server would ignore: header left out
+  assert.equal(requestHeaders({ json: false, token: null, deviceId: null })['X-Device-Id'], undefined);
+  assert.equal(requestHeaders({ json: false, token: null, deviceId: 'short' })['X-Device-Id'], undefined);
+});
+test('403 COMPANY_SUSPENDED is a lost sign-in, and the sign-in screen says why', async () => {
+  const { isSuspended, signOutNotice } = await import('./auth-rules.ts');
+  assert.equal(isSuspended(403, 'COMPANY_SUSPENDED'), true);
+  assert.equal(isSuspended(403, 'FORBIDDEN'), false);
+  assert.equal(isSuspended(401, 'COMPANY_SUSPENDED'), false);
+  assert.match(signOutNotice('COMPANY_SUSPENDED'), /suspended/);
+  assert.match(signOutNotice('unauthorized after refresh'), /expired/);
 });

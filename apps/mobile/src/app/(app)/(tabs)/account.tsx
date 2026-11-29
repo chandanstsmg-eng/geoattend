@@ -62,7 +62,13 @@ export default function AccountScreen() {
       await api('/auth/change-password', { method: 'POST', body: { currentPassword: current, newPassword: next } });
       // The server revokes every refresh token (including this phone's): sign in again with the new password.
       const email = user?.email ?? emp?.email;
-      if (email) await signIn(email, next).catch(() => undefined);
+      // A company that asks for a code at sign-in: this phone signs in again from the sign-in screen.
+      const again = email ? await signIn(email, next).catch(() => undefined) : undefined;
+      if (again?.otp) {
+        Alert.alert('Password changed', 'Sign in again with your new password and the code we send you.');
+        await signOut();
+        return;
+      }
       setCurrent('');
       setNext('');
       setConfirm('');
@@ -118,6 +124,12 @@ export default function AccountScreen() {
         <Field label="Repeat new password" value={confirm} onChangeText={setConfirm} secureTextEntry autoComplete="new-password" error={pwError} />
         {pwDone ? <Banner tone="success" title="Password changed" message="Other devices have been signed out. This phone stays signed in." /> : null}
         <Button title="Change password" variant="secondary" onPress={changePassword} loading={pwBusy} />
+      </Card>
+
+      <Card>
+        <H2>Sign-in & security</H2>
+        <Body>Your verified e-mail and mobile number, signed-in devices, signing out everywhere, and deleting your account.</Body>
+        <Button title="Sign-in & security" variant="secondary" onPress={() => router.push('/security')} />
       </Card>
 
       <Card>

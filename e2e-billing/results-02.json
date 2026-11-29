@@ -1,0 +1,116 @@
+[
+  {
+    "id": "B2.1 Pay now -> mock checkout -> \"Payment received and confirmed\"",
+    "ok": true,
+    "evidence": "screens e2e-01..03"
+  },
+  {
+    "id": "B2.1b no page errors",
+    "ok": true,
+    "evidence": []
+  },
+  {
+    "id": "B2.2 invoice PAID, outstanding 0",
+    "ok": true,
+    "evidence": {
+      "number": "TS/2627/000001",
+      "status": "PAID",
+      "paid": 200000,
+      "receipts": [
+        "TSRC/2627/000001"
+      ]
+    }
+  },
+  {
+    "id": "B2.3 receipt issued (TSRC/yyzz/nnnnnn)",
+    "ok": true,
+    "evidence": [
+      {
+        "number": "TSRC/2627/000001",
+        "amount": 200000,
+        "provider": "MOCK",
+        "method": "upi",
+        "reference": "pay_mock_C200000_9c11999763826f"
+      }
+    ]
+  },
+  {
+    "id": "B2.3b receipt PDF downloads",
+    "ok": true,
+    "evidence": {
+      "status": 200,
+      "bytes": 15064
+    }
+  },
+  {
+    "id": "B2.4 amount paid vs commitment: Rs 2,000 paid, Rs 22,000 remaining",
+    "ok": true,
+    "evidence": {
+      "commitment": 2400000,
+      "paid": 200000,
+      "remaining": 2200000,
+      "paidN": 1,
+      "next": "2026-12-29"
+    }
+  },
+  {
+    "id": "B2.5 payment_successful mail with receipt + invoice PDF attached",
+    "ok": true,
+    "evidence": [
+      {
+        "to": "owner-a@e2e.test",
+        "status": "SENT",
+        "provider": "outbox",
+        "subject": "Payment received: ₹2,000.00 for invoice TS/2627/000001",
+        "att": [
+          {
+            "f": "receipt-TSRC-2627-000001.pdf",
+            "type": "application/pdf",
+            "size": 15064,
+            "magic": "%PDF-"
+          },
+          {
+            "f": "invoice-TS-2627-000001.pdf",
+            "type": "application/pdf",
+            "size": 17309,
+            "magic": "%PDF-"
+          }
+        ]
+      },
+      {
+        "to": "demo.admin@example.test",
+        "status": "SENT",
+        "provider": "outbox",
+        "subject": "Payment received: ₹2,000.00 for invoice TS/2627/000001",
+        "att": [
+          {
+            "f": "receipt-TSRC-2627-000001.pdf",
+            "type": "application/pdf",
+            "size": 15064,
+            "magic": "%PDF-"
+          },
+          {
+            "f": "invoice-TS-2627-000001.pdf",
+            "type": "application/pdf",
+            "size": 17309,
+            "magic": "%PDF-"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "B2.6 payment row: MOCK, CAPTURED, verified via checkout, applied",
+    "ok": true,
+    "evidence": [
+      {
+        "gateway": "MOCK",
+        "gateway_payment_id": "pay_mock_C200000_9c11999763826f",
+        "status": "CAPTURED",
+        "amount_paise": "200000",
+        "verified_via": "CHECKOUT",
+        "applied": true
+      }
+    ]
+  }
+]

@@ -15,7 +15,7 @@ import { presentInvoice } from './invoices.js';
 import { invoiceFile, invoiceView, receiptFile, receiptsOf, sendPdf } from './documents.js';
 import { getSeller } from './settings.js';
 import { presentProfile, profileBody, saveProfile } from './profile.js';
-import { supportContact } from './notify.js';
+import { billingMailErrorsThrow, supportContact } from './notify.js';
 import { queueEmail } from '../../lib/email/index.js';
 
 const READERS = ['OWNER', 'ACCOUNTANT'] as const;
@@ -45,7 +45,8 @@ mount(billingRouter, '/api/v1/billing', 'billing', [
         const due = Number(org?.billing_due_paise ?? 0);
         const firstOpen = await one(`SELECT id, due_date FROM invoices WHERE org_id = $1 AND kind = 'TAX_INVOICE' AND status IN ('ISSUED', 'PARTIALLY_PAID') ORDER BY due_date, number LIMIT 1`, [user.orgId], db);
         let banner = null;
-        if (subscription?.status === 'SUSPENDED') banner = { kind: 'SUSPENDED', message: 'Your subscription is suspended. Your data is kept; changes are paused until it is reactivated.' };
+        if (subscription?.awaitingRenewalPayment) banner = { kind: 'RENEWAL_PENDING', message: `Your TimeSync subscription is renewed. Pay the first renewal invoice${due > 0 ? ` (${rupees(due)})` : ''} to make changes again; until then the dashboard is view only. Your data is kept.` };
+        else if (subscription?.status === 'SUSPENDED') banner = { kind: 'SUSPENDED', message: 'Your subscription is suspended. Your data is kept; changes are paused until it is reactivated.' };
         else if (org?.billing_read_only) banner = { kind: 'READ_ONLY', message: `Payment of ${rupees(due)} is overdue and the grace period has ended. You can view and export; pay to make changes again.` };
         else if (org?.billing_past_due_since) banner = { kind: 'OVERDUE', message: `Payment of ${rupees(due)} is overdue since ${org.billing_past_due_since}. Pay by ${subscription?.figures.readOnlyFrom ?? ''} to avoid read-only access.` };
         else if (due > 0) banner = { kind: 'PAYMENT_DUE', message: `${rupees(due)} is due on ${firstOpen?.due_date ?? org?.billing_next_due_on}.` };
@@ -178,8 +179,12 @@ mount(billingRouter, '/api/v1/billing', 'billing', [
           orgId: user.orgId,
           category: 'billing',
           dedupeKey: `billing-email-change:${user.orgId}:${Date.now()}`,
-          data: { subject: 'Your TimeSync billing e-mail was changed', text: `${user.fullName} (${user.email}) changed the billing e-mail of your company from ${old} to ${body.billingEmail}. If this was not expected, contact TimeSync support.`, changedBy: user.email, newEmail: body.billingEmail },
-        }).catch(() => null);
+          // `event` and `occurredAt` are the template's required fields (API-CONTRACT-MAIL.md); without them the mail is refused.
+          data: { event: `The billing e-mail of your company was changed to ${body.billingEmail} by ${user.email}`, occurredAt: new Date().toISOString(), recipientName: null, subject: 'Your TimeSync billing e-mail was changed', text: `${user.fullName} (${user.email}) changed the billing e-mail of your company from ${old} to ${body.billingEmail}. If this was not expected, contact TimeSync support.`, changedBy: user.email, newEmail: body.billingEmail },
+        }).catch((err) => {
+          if (billingMailErrorsThrow()) throw err;
+          return null;
+        });
       }
       return r.after;
     },

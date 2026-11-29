@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { asRole, canOpen, canSeePay, homeFor, needsSites, pageRoles } from './roles.ts';
 
 test('an accountant opens pay pages only', () => {
-  for (const p of ['/accountant', '/payroll', '/payroll/payslip/abc', '/employees', '/reports', '/notifications', '/privacy']) assert.ok(canOpen('ACCOUNTANT', p), p);
+  for (const p of ['/accountant', '/payroll', '/payroll/payslip/abc', '/employees', '/reports', '/notifications', '/privacy', '/account']) assert.ok(canOpen('ACCOUNTANT', p), p);
   for (const p of ['/', '/map', '/attendance', '/approvals', '/roster', '/team', '/settings', '/audit', '/reports/employee-month', '/workplaces/1', '/announcements', '/something-new']) assert.ok(!canOpen('ACCOUNTANT', p), p);
 });
 
