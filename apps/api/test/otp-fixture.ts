@@ -8,7 +8,8 @@ import { otpTestOutbox } from '../src/lib/otp.js';
 const defaults = { ...config.otp };
 /** Generous limits for tests about something else; each limit test lowers its own. */
 export function relaxOtpLimits() {
-  Object.assign(config.otp, { ...defaults, perDestinationHour: 1000, perAccountHour: 1000, perDeviceHour: 1000, perIpHour: 1000 });
+  // The sign-up switch is a test's own choice (describe-level), not a limit.
+  Object.assign(config.otp, { ...defaults, signupEmailOtp: config.otp.signupEmailOtp, perDestinationHour: 1000, perAccountHour: 1000, perDeviceHour: 1000, perIpHour: 1000 });
 }
 export function restoreOtpDefaults() {
   Object.assign(config.otp, defaults);
