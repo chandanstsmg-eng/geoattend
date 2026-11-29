@@ -1,6 +1,7 @@
 /**
  * Payments API (docs/billing/API-CONTRACT-PAYMENTS.md).
- *  - billingPaymentsRouter  → /api/v1/billing             company owners: pay an invoice, verify checkout, history
+ *  - billingPaymentsRouter  → /api/v1/billing             company owners: pay an invoice, verify checkout (the history
+ *                                                         is billing-core's GET /api/v1/billing/payments)
  *  - paymentWebhooksRouter  → /api/v1/payments/webhooks   the gateway; raw body, mounted before the JSON parser
  *  - platformPaymentsRouter → /api/v1/platform/payments   platform administrators: all payments, manual transfers,
  *                                                         refunds, payment links, reconciliation, webhook log
@@ -13,7 +14,10 @@ import { one, q } from '../../db/pool.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { idParams, isoDate, mount, paging, route, uuid } from '../../lib/http.js';
 import { ceiling } from '../../lib/rate-limits.js';
-import { currentGateway, requireGateway } from './gateway.js';
+import { DateTime } from 'luxon';
+import { DEFAULT_TIMEZONE } from '../../lib/dates.js';
+import { platformAudit } from '../../lib/platform-auth.js';
+import { currentGateway } from './gateway.js';
 import { mockGateway } from './mock.js';
 import { reconcile } from './reconcile.js';
 import { cancelCheckout, getPayment, listPayments, recordManualPayment, refundPayment, startPayment, syncPayment, verifyCheckout } from './service.js';
@@ -40,6 +44,7 @@ mount(billingPaymentsRouter, '/api/v1/billing', 'Billing payments', [
     ownerOnly: true,
     afterAuth: [payLimiter],
     params: idParams,
+    scope: 'invoice',
     body: z.object({ mode: z.enum(['checkout', 'link']).default('checkout') }).strict(),
     handler: ({ user, params, body, req }) => startPayment(params.id, body.mode, owner(user, req)),
   }),
@@ -51,6 +56,7 @@ mount(billingPaymentsRouter, '/api/v1/billing', 'Billing payments', [
     ownerOnly: true,
     afterAuth: [payLimiter],
     params: idParams,
+    scope: 'invoice',
     body: z.object({}).strict(),
     handler: ({ user, params, req }) => startPayment(params.id, 'link', owner(user, req)),
   }),
@@ -89,24 +95,6 @@ mount(billingPaymentsRouter, '/api/v1/billing', 'Billing payments', [
       return mockGateway.complete(body.orderId, body.outcome);
     },
   }),
-  route({
-    method: 'get',
-    path: '/payments',
-    summary: "The company's own payments, newest first",
-    access: 'admin',
-    ownerOnly: true,
-    query: z.object({ invoiceId: uuid.optional(), ...paging }),
-    handler: ({ query }) => listPayments(query, false),
-  }),
-  route({
-    method: 'get',
-    path: '/payments/:id',
-    summary: 'One of the company’s payments',
-    access: 'admin',
-    ownerOnly: true,
-    params: idParams,
-    handler: ({ params }) => getPayment(params.id, false),
-  }),
 ]);
 
 // ── Gateway webhooks (raw body; mounted before express.json) ──
@@ -129,6 +117,7 @@ paymentWebhooksRouter.post(
 // ── Platform administrators ──
 export const platformPaymentsRouter = Router();
 const day = isoDate;
+const orgOfInvoice = async (invoiceId: string) => ((await one(`SELECT org_id FROM invoices WHERE id = $1`, [invoiceId])) as { org_id: string } | null)?.org_id ?? null;
 
 mount(platformPaymentsRouter, '/api/v1/platform/payments', 'Platform payments', [
   route({
@@ -186,10 +175,12 @@ mount(platformPaymentsRouter, '/api/v1/platform/payments', 'Platform payments', 
       method: z.enum(['bank_transfer', 'cheque', 'cash', 'upi_direct']).default('bank_transfer'),
     }),
     handler: async ({ body, platform, req, res }) => {
-      if (body.receivedOn > new Date().toISOString().slice(0, 10)) throw new HttpError(400, 'VALIDATION_FAILED', 'The date received cannot be in the future.');
-      const id = await recordManualPayment(body, platform.id, req);
+      // Received dates are Indian bank dates (the platform bills in India).
+      if (body.receivedOn > DateTime.now().setZone(DEFAULT_TIMEZONE).toISODate()!) throw new HttpError(400, 'VALIDATION_FAILED', 'The date received cannot be in the future.');
+      const m = await recordManualPayment(body, platform.id, req);
+      await platformAudit({ adminId: platform.id, action: 'payment.manual_recorded', orgId: m.orgId, targetType: 'payment', targetId: m.id, after: m.after, reason: body.proofNote, req });
       res.status(201);
-      return getPayment(id, true);
+      return getPayment(m.id, true);
     },
   }),
   route({
@@ -199,7 +190,11 @@ mount(platformPaymentsRouter, '/api/v1/platform/payments', 'Platform payments', 
     access: 'platform',
     afterAuth: [payLimiter],
     body: z.object({ invoiceId: uuid }),
-    handler: ({ body, platform, req }) => startPayment(body.invoiceId, 'link', { kind: 'platform', adminId: platform.id, req }),
+    handler: async ({ body, platform, req }) => {
+      const l = await startPayment(body.invoiceId, 'link', { kind: 'platform', adminId: platform.id, req });
+      if (!l.reused) await platformAudit({ adminId: platform.id, action: 'payment.link_created', orgId: await orgOfInvoice(l.invoiceId), targetType: 'payment_order', targetId: l.attemptId, after: { invoiceId: l.invoiceId, amountPaise: l.amountPaise }, req });
+      return l;
+    },
   }),
   route({
     method: 'post',
@@ -208,9 +203,10 @@ mount(platformPaymentsRouter, '/api/v1/platform/payments', 'Platform payments', 
     access: 'platform',
     afterAuth: [payLimiter],
     body: z.object({ gatewayPaymentId }),
-    handler: ({ body, platform, req }) => {
-      requireGateway();
-      return syncPayment(body.gatewayPaymentId, platform.id, req);
+    handler: async ({ body, platform, req }) => {
+      const r = await syncPayment(body.gatewayPaymentId, platform.id, req);
+      await platformAudit({ adminId: platform.id, action: 'payment.synced', orgId: r.orgId, targetType: 'payment', targetId: r.paymentId, after: { gatewayPaymentId: body.gatewayPaymentId, status: r.status, applied: r.applied }, req });
+      return r;
     },
   }),
   route({
@@ -230,7 +226,8 @@ mount(platformPaymentsRouter, '/api/v1/platform/payments', 'Platform payments', 
     params: idParams,
     body: z.object({ amountPaise: z.number().int().positive().optional(), reason: z.string().trim().min(3).max(500) }),
     handler: async ({ params, body, platform, req, res }) => {
-      const refund = await refundPayment(params.id, body, platform.id, req);
+      const refund = await refundPayment(params.id, body, platform.id);
+      await platformAudit({ adminId: platform.id, action: 'payment.refund_requested', orgId: refund.org_id, targetType: 'refund', targetId: refund.id, after: { paymentId: params.id, amountPaise: Number(refund.amount_paise), status: refund.status }, reason: body.reason, req });
       res.status(201);
       return {
         refund: { id: refund.id, gatewayRefundId: refund.gateway_refund_id, amountPaise: Number(refund.amount_paise), status: refund.status },

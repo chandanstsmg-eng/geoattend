@@ -14,6 +14,7 @@ import { asSystem, one, q, tx } from '../../db/pool.js';
 import { logger } from '../../lib/logger.js';
 import { audit } from '../../lib/audit.js';
 import { currentGateway, type GatewayEvent, type PaymentGateway } from './gateway.js';
+import { billingLock } from '../billing/subscriptions.js';
 import { applyRefundOnce, recordGatewayPayment } from './service.js';
 
 export interface WebhookAnswer {
@@ -94,13 +95,15 @@ async function processEvent(c: pg.PoolClient, g: PaymentGateway, e: GatewayEvent
     case 'order.paid':
     case 'payment_link.paid': {
       if (!e.payment) return { result: 'IGNORED_NO_PAYMENT', orgId: null };
-      let order = e.linkId ? await one(`SELECT * FROM payment_orders WHERE gateway = $1 AND gateway_link_id = $2 FOR UPDATE`, [g.name, e.linkId], c) : null;
+      // Lock order (service.ts): the company's billing lock before any row lock; recordGatewayPayment locks the order.
+      let order = e.linkId ? await one(`SELECT * FROM payment_orders WHERE gateway = $1 AND gateway_link_id = $2`, [g.name, e.linkId], c) : null;
       if (order && e.payment.orderId && !order.gateway_order_id) {
+        await billingLock(c, order.org_id);
         // A payment link's payments run on an order the gateway made for the link; remember it.
         await q(`UPDATE payment_orders SET gateway_order_id = $2, updated_at = now() WHERE id = $1`, [order.id, e.payment.orderId], c);
         order = { ...order, gateway_order_id: e.payment.orderId };
       }
-      if (!order && e.payment.orderId) order = await one(`SELECT * FROM payment_orders WHERE gateway = $1 AND gateway_order_id = $2 FOR UPDATE`, [g.name, e.payment.orderId], c);
+      if (!order && e.payment.orderId) order = await one(`SELECT * FROM payment_orders WHERE gateway = $1 AND gateway_order_id = $2`, [g.name, e.payment.orderId], c);
       // Not an order of ours (another integration on the same gateway account, or a link payment before payment_link.paid).
       if (!order) return { result: 'IGNORED_UNKNOWN_ORDER', orgId: null };
       const r = await recordGatewayPayment(c, order, e.payment, 'WEBHOOK');
@@ -109,21 +112,28 @@ async function processEvent(c: pg.PoolClient, g: PaymentGateway, e: GatewayEvent
     case 'refund.processed':
     case 'refund.failed': {
       if (!e.refund) return { result: 'IGNORED_NO_REFUND', orgId: null };
-      let refund = e.refund.notes.refund_id && /^[0-9a-f-]{36}$/.test(e.refund.notes.refund_id) ? await one(`SELECT * FROM refunds WHERE id = $1 AND gateway = $2 FOR UPDATE`, [e.refund.notes.refund_id, g.name], c) : null;
-      refund ??= await one(`SELECT * FROM refunds WHERE gateway = $1 AND gateway_refund_id = $2 FOR UPDATE`, [g.name, e.refund.id], c);
+      // Lock order (service.ts): find the company first, take its billing lock, then lock rows.
+      let refund = e.refund.notes.refund_id && /^[0-9a-f-]{36}$/.test(e.refund.notes.refund_id) ? await one(`SELECT id, org_id FROM refunds WHERE id = $1 AND gateway = $2`, [e.refund.notes.refund_id, g.name], c) : null;
+      refund ??= await one(`SELECT id, org_id FROM refunds WHERE gateway = $1 AND gateway_refund_id = $2`, [g.name, e.refund.id], c);
+      if (refund) {
+        await billingLock(c, refund.org_id);
+        refund = await one(`SELECT * FROM refunds WHERE id = $1 FOR UPDATE`, [refund.id], c);
+      }
       if (!refund) {
         // Made on the gateway's dashboard, not through TimeSync: recorded so the books follow the money.
-        let p = await one(`SELECT * FROM payments WHERE gateway = $1 AND gateway_payment_id = $2 FOR UPDATE`, [g.name, e.refund.paymentId], c);
+        let p = await one(`SELECT * FROM payments WHERE gateway = $1 AND gateway_payment_id = $2`, [g.name, e.refund.paymentId], c);
         // Webhooks may arrive out of order: a refund of a payment on one of our orders whose capture we have not heard of
         // yet. The event carries the payment (contains ["refund","payment"]): record it first, then the refund.
         if (!p && e.payment && e.payment.id === e.refund.paymentId && e.payment.orderId) {
-          const order = await one(`SELECT * FROM payment_orders WHERE gateway = $1 AND gateway_order_id = $2 FOR UPDATE`, [g.name, e.payment.orderId], c);
+          const order = await one(`SELECT * FROM payment_orders WHERE gateway = $1 AND gateway_order_id = $2`, [g.name, e.payment.orderId], c);
           if (order) {
             await recordGatewayPayment(c, order, e.payment, 'WEBHOOK');
-            p = await one(`SELECT * FROM payments WHERE gateway = $1 AND gateway_payment_id = $2 FOR UPDATE`, [g.name, e.refund.paymentId], c);
+            p = await one(`SELECT * FROM payments WHERE gateway = $1 AND gateway_payment_id = $2`, [g.name, e.refund.paymentId], c);
           }
         }
         if (!p) return { result: 'IGNORED_UNKNOWN_PAYMENT', orgId: null };
+        await billingLock(c, p.org_id);
+        p = await one(`SELECT * FROM payments WHERE id = $1 FOR UPDATE`, [p.id], c);
         if (!p.applied_at) return { result: 'IGNORED_PAYMENT_NOT_APPLIED', orgId: p.org_id };
         if (e.type === 'refund.failed') return { result: 'IGNORED_FAILED_UNKNOWN_REFUND', orgId: p.org_id };
         refund = await one(

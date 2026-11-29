@@ -14,7 +14,7 @@ export const send = (a: Agent, method: 'post' | 'get', url: string, body?: unkno
 let seq = 0;
 export async function company(app: Express, name: string) {
   const org = (await one(`INSERT INTO organizations (name) VALUES ($1) RETURNING id`, [name])).id as string;
-  const base = await seedBase(org, `${name.toLowerCase()}-${crypto.randomUUID()}@test.local`);
+  const base = await seedBase(org, `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${crypto.randomUUID()}@test.local`);
   await testSettings(org);
   const owner = await adminAgent(app, base.adminEmail);
   return { org, ownerId: base.adminId, owner, workplaceId: base.workplaceId };

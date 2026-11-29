@@ -68,20 +68,15 @@ order remains reusable.
 ### `POST /api/v1/billing/invoices/:id/payment-link`
 Same as `pay` with `mode: "link"` (for the "pay by link" button and reminder emails). Response as above.
 
-### `GET /api/v1/billing/payments?invoiceId=&limit=&offset=`
-The company's own transactions, newest first:
-```json
-{ "items": [ {
-  "id": "uuid", "invoiceId": "uuid", "invoiceNumber": "…", "gateway": "RAZORPAY|MOCK|MANUAL",
-  "gatewayPaymentId": "pay_…", "status": "CREATED|AUTHORIZED|CAPTURED|FAILED|REFUNDED|PARTIALLY_REFUNDED",
-  "amountPaise": 236000, "refundedPaise": 0, "currency": "INR",
-  "method": "upi|card|netbanking|wallet|bank_transfer|…", "instrument": "Visa •••• 1007" | "UPI success@…" | null,
-  "errorCode": null, "errorDescription": null, "verifiedAt": "iso", "createdAt": "iso",
-  "refunds": [ { "id", "amountPaise", "status": "PENDING|PROCESSED|FAILED", "reason", "createdAt" } ]
-} ], "total": 1 }
-```
+### Payment item (platform routes below)
+`{ id, invoiceId, invoiceNumber, gateway: "RAZORPAY|MOCK|MANUAL", gatewayPaymentId, status: "CREATED|AUTHORIZED|CAPTURED|FAILED|REFUNDED|PARTIALLY_REFUNDED", amountPaise, refundedPaise, currency, method, instrument: "Visa •••• 1007" | "UPI su•••@razorpay" | null, errorCode, errorDescription, verifiedAt, createdAt, refunds: [{ id, amountPaise, status: "PENDING|PROCESSED|FAILED", reason, createdAt }] }`
 
-### `GET /api/v1/billing/payments/:id` — one item as above.
+### Company payment history
+Served by billing-core: `GET /api/v1/billing/payments` (docs/billing/API-CONTRACT-CORE.md) returns the ledger entries
+(`items`) and this area's `payments` rows (`gatewayPayments`: `id, invoice_id, gateway, gateway_payment_id, status,
+amount_paise, refunded_paise, method, card_network, card_last4, vpa_masked, bank, wallet, error_code,
+error_description, verified_at, created_at`). Never card numbers. (An earlier draft of this contract listed
+`GET /billing/payments` and `/billing/payments/:id` here; they were dropped to avoid two routes on one path.)
 
 ### `POST /api/v1/billing/payments/mock/complete` (development / tests only; 404 unless `PAYMENT_GATEWAY=mock`, never in production)
 Request `{ "orderId": "order_mock_…", "outcome": "success" | "failure" }` → `{ "razorpay_order_id", "razorpay_payment_id", "razorpay_signature" }`

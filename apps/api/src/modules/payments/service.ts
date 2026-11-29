@@ -8,6 +8,9 @@
  *    redirect or handler alone never marks anything paid.
  *  - The ledger is called at most once per payment (payments.applied_at under the payment's row lock; the ledger is
  *    idempotent on paymentId as a second guard), and at most once per refund (refunds.applied_at).
+ *  - Lock order, everywhere: the company's billing lock (billing-core's `billingLock`, which the ledger also takes), then
+ *    the order, then the payment (or refund), then the invoice (inside the ledger). One order means no deadlocks between
+ *    checkout verification, webhooks, refunds and billing-core's own jobs.
  *  - Gateway calls are made outside database transactions: an order row is written first (PENDING, with its receipt
  *    and idempotency key), the gateway is called, and the row is completed. A second request meanwhile sees the
  *    PENDING row (one open order per invoice, unique index) and is told to retry; it never creates a second order.
@@ -19,8 +22,8 @@ import { config } from '../../config.js';
 import { asSystem, one, q, tx, type Queryable } from '../../db/pool.js';
 import { audit } from '../../lib/audit.js';
 import { conflict, HttpError, notFound } from '../../lib/errors.js';
-import { platformAudit } from '../../lib/platform-auth.js';
 import { applyRefund, applyVerifiedPayment, recordFailedPayment } from '../billing/ledger.js';
+import { billingLock } from '../billing/subscriptions.js';
 import { GatewayError, requireGateway, type GatewayName, type GatewayPayment, type PaymentGateway } from './gateway.js';
 
 type Client = pg.PoolClient;
@@ -52,6 +55,14 @@ export interface InvoiceRow {
  */
 export async function lockInvoice(db: Queryable, invoiceId: string): Promise<InvoiceRow | null> {
   return one<InvoiceRow>(`SELECT id, org_id, number, kind, status, total_paise, paid_paise, credited_paise FROM invoices WHERE id = $1 FOR UPDATE`, [invoiceId], db);
+}
+
+/** The company's billing lock, then the invoice under a row lock (null when there is no such invoice). */
+async function lockInvoiceForBilling(db: Client, invoiceId: string): Promise<InvoiceRow | null> {
+  const org = await one(`SELECT org_id FROM invoices WHERE id = $1`, [invoiceId], db);
+  if (!org) return null;
+  await billingLock(db, org.org_id);
+  return lockInvoice(db, invoiceId);
 }
 
 /** What is left to pay: the total less payments and credit notes. */
@@ -105,7 +116,8 @@ async function startPaymentAsSystem(invoiceId: string, mode: 'checkout' | 'link'
   const g = requireGateway();
   const kind = mode === 'link' ? 'LINK' : 'ORDER';
   const phase1 = await tx(async (c) => {
-    const inv = await lockInvoice(c, invoiceId);
+    if (actor.kind === 'owner' && !(await one(`SELECT 1 FROM invoices WHERE id = $1 AND org_id = $2`, [invoiceId, actor.orgId], c))) throw notFound('Invoice');
+    const inv = await lockInvoiceForBilling(c, invoiceId);
     if (!inv || (actor.kind === 'owner' && inv.org_id !== actor.orgId)) throw notFound('Invoice');
     assertPayable(inv);
     const amount = outstandingOf(inv);
@@ -191,7 +203,7 @@ async function contactFor(orgId: string, actor: Actor): Promise<{ name?: string;
 async function auditFor(actor: Actor, orgId: string, action: string, type: string, id: string, after: unknown, db?: Queryable) {
   if (actor.kind === 'owner') await audit({ actor: { id: actor.userId, role: 'ADMIN', orgId }, orgId, action, resourceType: type, resourceId: id, after, req: actor.req }, db);
   else if (actor.kind === 'platform') {
-    await platformAudit({ adminId: actor.adminId, action, orgId, targetType: type, targetId: id, after, req: actor.req }, db);
+    // The platform audit entry is written by the platform route itself (payments.routes.ts).
     await audit({ actor: null, orgId, action, resourceType: type, resourceId: id, after, reason: 'TimeSync platform administrator', req: actor.req }, db);
   } else await audit({ actor: null, orgId, action, resourceType: type, resourceId: id, after }, db);
 }
@@ -208,7 +220,9 @@ const RANK: Record<string, number> = { CREATED: 0, FAILED: 1, AUTHORIZED: 2, CAP
  * capture of the right amount in the right currency, records it against the invoice through the ledger — once.
  * Runs on `c`, the caller's transaction; concurrent callers for the same payment are serialised by its row lock.
  */
-export async function recordGatewayPayment(c: Client, order: any, gp: GatewayPayment, via: 'CHECKOUT' | 'WEBHOOK' | 'SYNC'): Promise<RecordOutcome> {
+export async function recordGatewayPayment(c: Client, found: any, gp: GatewayPayment, via: 'CHECKOUT' | 'WEBHOOK' | 'SYNC'): Promise<RecordOutcome> {
+  await billingLock(c, found.org_id);
+  const order = await one(`SELECT * FROM payment_orders WHERE id = $1 FOR UPDATE`, [found.id], c);
   await q(
     `INSERT INTO payments (org_id, invoice_id, order_id, gateway, gateway_payment_id, status, amount_paise, currency, gateway_created_at)
      VALUES ($1,$2,$3,$4,$5,'CREATED',$6,$7,$8) ON CONFLICT (gateway, gateway_payment_id) DO NOTHING`,
@@ -313,7 +327,7 @@ export async function cancelCheckout(orderId: string, actor: Actor & { kind: 'ow
 export async function syncPayment(gatewayPaymentId: string, adminId: string, req?: Request) {
   return asSystem(() => syncPaymentAsSystem(gatewayPaymentId, adminId, req));
 }
-async function syncPaymentAsSystem(gatewayPaymentId: string, adminId: string, req?: Request) {
+async function syncPaymentAsSystem(gatewayPaymentId: string, _adminId: string, _req?: Request) {
   const g = requireGateway();
   let gp: GatewayPayment;
   try {
@@ -323,15 +337,16 @@ async function syncPaymentAsSystem(gatewayPaymentId: string, adminId: string, re
   }
   const order = gp.orderId ? await one(`SELECT * FROM payment_orders WHERE gateway = $1 AND gateway_order_id = $2`, [g.name, gp.orderId]) : null;
   if (!order) throw new HttpError(404, 'UNKNOWN_ORDER', 'This payment is not for an order TimeSync created.');
-  const r = await tx((c) => recordGatewayPayment(c, order, gp, 'SYNC'));
-  await platformAudit({ adminId, action: 'payment.synced', orgId: r.orgId, targetType: 'payment', targetId: r.paymentId, after: { gatewayPaymentId, status: r.status, applied: r.applied }, req });
-  return r;
+  return tx((c) => recordGatewayPayment(c, order, gp, 'SYNC'));
 }
 
 // ── Refunds ──
 
 /** Applies a refund the gateway confirmed (or a manual one): payment balances, then the ledger's credit note — once. */
 export async function applyRefundOnce(c: Client, refundId: string) {
+  const org = await one(`SELECT org_id FROM refunds WHERE id = $1`, [refundId], c);
+  if (!org) return { applied: false };
+  await billingLock(c, org.org_id);
   const r = await one(`SELECT * FROM refunds WHERE id = $1 FOR UPDATE`, [refundId], c);
   if (!r || r.applied_at) return { applied: false };
   const p = await one(`SELECT * FROM payments WHERE id = $1 FOR UPDATE`, [r.payment_id], c);
@@ -344,10 +359,12 @@ export async function applyRefundOnce(c: Client, refundId: string) {
 }
 
 /** A platform administrator refunds all or part of a captured payment: the gateway first, then the ledger. */
-export async function refundPayment(paymentId: string, input: { amountPaise?: number; reason: string }, adminId: string, req?: Request) {
+export async function refundPayment(paymentId: string, input: { amountPaise?: number; reason: string }, adminId: string) {
   const phase1 = await tx(async (c) => {
+    const org = await one(`SELECT org_id FROM payments WHERE id = $1`, [paymentId], c);
+    if (!org) throw notFound('Payment');
+    await billingLock(c, org.org_id);
     const p = await one(`SELECT * FROM payments WHERE id = $1 FOR UPDATE`, [paymentId], c);
-    if (!p) throw notFound('Payment');
     if (!['CAPTURED', 'PARTIALLY_REFUNDED'].includes(p.status) || !p.applied_at) throw conflict('NOT_REFUNDABLE', 'Only a captured payment recorded against its invoice can be refunded.');
     const reserved = Number((await one(`SELECT COALESCE(sum(amount_paise), 0)::bigint AS s FROM refunds WHERE payment_id = $1 AND status IN ('PENDING', 'PROCESSED')`, [p.id], c))!.s);
     const refundable = Number(p.amount_paise) - reserved;
@@ -376,13 +393,13 @@ export async function refundPayment(paymentId: string, input: { amountPaise?: nu
       throw gatewayFailure(err);
     }
     refund = await tx(async (c) => {
+      await billingLock(c, p.org_id);
       // The webhook may have recorded it already (refund.processed carries our refund id in its notes).
       await q(`UPDATE refunds SET gateway_refund_id = $2, status = CASE WHEN status = 'PROCESSED' THEN status ELSE $3 END, updated_at = now() WHERE id = $1`, [refund.id, gr.id, gr.status === 'processed' ? 'PENDING' : gr.status === 'failed' ? 'FAILED' : 'PENDING'], c);
       if (gr.status === 'processed') await applyRefundOnce(c, refund.id);
       return one(`SELECT * FROM refunds WHERE id = $1`, [refund.id], c);
     });
   }
-  await platformAudit({ adminId, action: 'payment.refund_requested', orgId: p.org_id, targetType: 'refund', targetId: refund.id, after: { paymentId: p.id, amountPaise: Number(refund.amount_paise), status: refund.status }, reason: input.reason, req });
   return refund;
 }
 
@@ -394,7 +411,7 @@ export async function recordManualPayment(
   req?: Request,
 ) {
   return tx(async (c) => {
-    const inv = await lockInvoice(c, input.invoiceId);
+    const inv = await lockInvoiceForBilling(c, input.invoiceId);
     if (!inv) throw notFound('Invoice');
     assertPayable(inv);
     if (input.amountPaise > outstandingOf(inv)) throw conflict('AMOUNT_EXCEEDS_OUTSTANDING', 'The amount is more than the invoice has outstanding.', { outstandingPaise: outstandingOf(inv) });
@@ -416,9 +433,8 @@ export async function recordManualPayment(
     await applyVerifiedPayment(c, { paymentId: p.id, orgId: inv.org_id, invoiceId: inv.id, amountPaise: input.amountPaise, method: input.method, provider: 'MANUAL', reference, paidAt: new Date(`${input.receivedOn}T00:00:00Z`) });
     await q(`UPDATE payments SET applied_at = now() WHERE id = $1`, [p.id], c);
     const after = { invoiceId: inv.id, invoiceNumber: inv.number, amountPaise: input.amountPaise, method: input.method, reference, receivedOn: input.receivedOn };
-    await platformAudit({ adminId, action: 'payment.manual_recorded', orgId: inv.org_id, targetType: 'payment', targetId: p.id, after, reason: input.proofNote, req }, c);
     await audit({ actor: null, orgId: inv.org_id, action: 'payment.manual_recorded', resourceType: 'payment', resourceId: p.id, after, reason: 'Recorded by a TimeSync platform administrator', req }, c);
-    return p.id as string;
+    return { id: p.id as string, orgId: inv.org_id, after };
   });
 }
 

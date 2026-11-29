@@ -297,11 +297,11 @@ describe('who may do what', () => {
     await send(B.owner, 'post', '/api/v1/billing/payments/mock/complete', { orderId: o.orderId, outcome: 'success' }).expect(404);
     expect(verifiedFor(inv.id)).toEqual([]);
     const mine = await send(A.owner, 'post', '/api/v1/billing/payments/verify', h).expect(200);
-    await send(B.owner, 'get', `/api/v1/billing/payments/${mine.body.paymentId}`).expect(404);
-    const list = await send(B.owner, 'get', '/api/v1/billing/payments').expect(200);
-    expect(list.body.items.map((p: any) => p.id)).not.toContain(mine.body.paymentId);
-    const own = await send(A.owner, 'get', `/api/v1/billing/payments/${mine.body.paymentId}`).expect(200);
-    expect(own.body).toMatchObject({ status: 'CAPTURED', amountPaise: 8800, invoiceNumber: inv.number, instrument: 'UPI su•••@razorpay' });
+    // The company's history is billing-core's GET /billing/payments, which includes our payments table (company scope).
+    const theirs = await send(B.owner, 'get', '/api/v1/billing/payments').expect(200);
+    expect(theirs.body.gatewayPayments.map((p: any) => p.id)).not.toContain(mine.body.paymentId);
+    const own = await send(A.owner, 'get', '/api/v1/billing/payments').expect(200);
+    expect(own.body.gatewayPayments.find((p: any) => p.id === mine.body.paymentId)).toMatchObject({ status: 'CAPTURED', amount_paise: 8800, vpa_masked: 'su•••@razorpay' });
   });
 
   it('employees, supervisors, managers and accountants are refused', async () => {
@@ -309,12 +309,10 @@ describe('who may do what', () => {
     const emp = await createEmployee({ workplaceId: A.workplaceId, orgId: A.org });
     const token = await mobileLogin(app, emp.email);
     await request(app).post(`/api/v1/billing/invoices/${inv.id}/pay`).set('Authorization', `Bearer ${token}`).send({}).expect(403);
-    await request(app).get('/api/v1/billing/payments').set('Authorization', `Bearer ${token}`).expect(403);
     for (const role of ['SUPERVISOR', 'MANAGER', 'ACCOUNTANT'] as const) {
       const a = await roleAgent(app, A.org, role, A.workplaceId);
       expect((await send(a, 'post', `/api/v1/billing/invoices/${inv.id}/pay`, {})).status, role).toBe(403);
       expect((await send(a, 'post', '/api/v1/billing/payments/verify', { razorpay_order_id: 'order_x', razorpay_payment_id: 'pay_x', razorpay_signature: 'a'.repeat(64) })).status, role).toBe(403);
-      expect((await send(a, 'get', '/api/v1/billing/payments')).status, role).toBe(403);
     }
     await request(app).post(`/api/v1/billing/invoices/${inv.id}/pay`).send({}).expect(401);
     expect(await q(`SELECT 1 FROM payment_orders WHERE invoice_id = $1`, [inv.id])).toEqual([]);
