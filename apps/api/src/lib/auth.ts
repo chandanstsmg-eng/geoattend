@@ -277,9 +277,11 @@ export function requireAuth(role?: Role) {
         throw new HttpError(
           403,
           'SUBSCRIPTION_EXPIRED',
-          unpaid
+          unpaid && user.company.subscription.billing?.pastDueSince
             ? 'A TimeSync payment is overdue, so the dashboard is view only. Your data is kept and you can still view and export it; pay the overdue invoice under Billing to make changes again.'
-            : 'Your TimeSync subscription has ended. Your data is kept and you can still view and export it; renew to make changes again.',
+            : unpaid
+              ? 'The dashboard is view only until the TimeSync invoice under Billing is paid (a renewal, or access suspended by TimeSync). Your data is kept and you can still view and export it.'
+              :'Your TimeSync subscription has ended. Your data is kept and you can still view and export it; renew to make changes again.',
         );
       }
       (req as any).user = user;

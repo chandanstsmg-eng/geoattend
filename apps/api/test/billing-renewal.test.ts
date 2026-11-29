@@ -78,7 +78,9 @@ describe('a lapsed subscription', () => {
     expect(inv).toBeTruthy(); // the renewal invoice is issued even though the subscription is suspended
     let me = (await c.owner.agent.get('/api/v1/auth/me').expect(200)).body.plan.subscription;
     expect(me).toMatchObject({ readOnly: true, billing: { readOnly: true } });
-    expect((await c.owner.agent.post('/api/v1/holidays').set('X-CSRF-Token', c.owner.csrf).send({ date: '2031-01-01', name: 'X' })).status).toBe(403);
+    const refused = await c.owner.agent.post('/api/v1/holidays').set('X-CSRF-Token', c.owner.csrf).send({ date: '2031-01-01', name: 'X' });
+    expect(refused.status).toBe(403);
+    expect(refused.body.error.message).toContain('until the TimeSync invoice under Billing is paid');
     // The owner can still pay: billing routes stay open.
     await c.owner.agent.get('/api/v1/billing/summary').expect(200);
     expect((await suspendedMails(c.org)).some((m: any) => m.dedupe_key.includes(':RENEWAL_PENDING:'))).toBe(true);
