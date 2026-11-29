@@ -6,9 +6,9 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Clock, MapPinned, ShieldCheck } from 'lucide-react';
 import { post } from '@/lib/api';
 import { safeNext } from '@/lib/safe-next';
-import type { Challenge } from '@/lib/auth-flow';
+import { signInNotice, type Challenge } from '@/lib/auth-flow';
 import { OtpStep } from '@/components/otp';
-import { Button, Field, InlineError, Input } from '@/components/ui';
+import { Button, Callout, Field, InlineError, Input } from '@/components/ui';
 import { Lockup } from '@/components/brand';
 
 function LoginForm() {
@@ -74,8 +74,10 @@ function LoginForm() {
       </div>
     );
 
+  const notice = signInNotice(params.get('reason'));
   return (
     <form onSubmit={submit} className="space-y-4">
+      {notice && <Callout tone="warning">{notice}</Callout>}
       <Field label="Email">
         <Input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
       </Field>

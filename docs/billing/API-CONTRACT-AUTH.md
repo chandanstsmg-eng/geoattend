@@ -39,6 +39,12 @@ always show "If an account uses this address/number, we sent a 6-digit code".
 
 `code` is a string of `codeLength` digits (6 by default, `OTP_LENGTH`; leading zeros allowed). Size the input from `codeLength`.
 
+### `GET /options` — public
+
+→ `200 { "smsAvailable": boolean, "codeLength": number }`. These are server settings only and say nothing about any account. Before
+sign-in, the forgot-password screens (web and app) offer "Mobile number" only when `smsAvailable` is true. Without an
+answer, they offer e-mail only.
+
 ### `POST /otp/resend` — public
 
 Body `{ "challengeToken": string }` → **202 `Challenge`** (a NEW `challengeToken`; the old one stops working).
@@ -138,7 +144,10 @@ Wrong `currentPassword` counts toward the same lock as sign-in (8 wrong → 15 m
 | `POST /sessions/revoke-all` (body `{ "confirm": true }`) | `{ ok, ended }` — **every** sign-in including this one; web cookies are cleared. The UI then goes to the sign-in screen |
 
 Deactivating an employee/administrator and suspending a company end their sessions at once (every request
-re-checks; refresh is refused) — unchanged, now covered by tests.
+re-checks; refresh is refused). These are covered by tests. While a company is suspended, a request with a still-valid
+access token gets `403 COMPANY_SUSPENDED` (not 401). The clients treat it as signed out. The web dashboard signs out and
+shows the reason on `/login?reason=suspended`. The app clears its credentials as for a 401, keeps queued items, and
+shows the reason on the sign-in screen.
 
 ## Account deletion requests (no hard delete)
 

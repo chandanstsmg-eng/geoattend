@@ -13,6 +13,18 @@ export function requestHeaders(o: { json: boolean; token: string | null; deviceI
   return headers;
 }
 
+/**
+ * An answer to an ordinary call that means the sign-in is over without a refresh: 403 COMPANY_SUSPENDED (the platform
+ * suspended the company and ended its sessions). Treated like a lost sign-in: credentials cleared, queued items kept.
+ */
+export const isSuspended = (status: number, code: string | null | undefined) => status === 403 && code === 'COMPANY_SUSPENDED';
+
+/** The note on the sign-in screen after the app was signed out for `reason` (the code given to authLost). */
+export function signOutNotice(reason: string | null | undefined): string {
+  if (reason === 'COMPANY_SUSPENDED') return 'Your company’s TimeSync account is suspended, so this phone was signed out. Anything saved on it stays here. Ask your employer.';
+  return 'Your session has expired. Please sign in again.';
+}
+
 /** Only these answers to a refresh mean the sign-in is over. Anything else is a passing problem. */
 export const sessionIsGone = (status: number) => status === 400 || status === 401 || status === 403;
 

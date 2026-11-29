@@ -7,7 +7,7 @@
  */
 import { API_URL } from '../config';
 import { randomUUID } from 'expo-crypto';
-import { refreshRequestFor, requestHeaders, sessionIsGone, singleFlight } from './auth-rules';
+import { isSuspended, refreshRequestFor, requestHeaders, sessionIsGone, singleFlight } from './auth-rules';
 import { clearCredentials, getDeviceId, getRefreshRequest, getTokens, setRefreshRequest, setTokens } from '../secure';
 import type { RefreshResponse } from './types';
 
@@ -138,7 +138,12 @@ export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T
       throw await toApiError(res);
     }
   }
-  if (!res.ok) throw await toApiError(res);
+  if (!res.ok) {
+    const err = await toApiError(res);
+    // The company was suspended: the sign-in is over (as for a 401), queued items stay on the phone.
+    if (auth && isSuspended(err.status, err.code)) await authLost(err.code);
+    throw err;
+  }
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
 }

@@ -109,7 +109,8 @@ export type Verdict = 'retry' | 'signed-out' | 'blocked' | 'already-done' | 'pho
 /** What a failed attempt means for the event. */
 export function classify(e: SyncFailure): Verdict {
   if (e.status === 0 || e.status === 408 || e.status === 429 || e.status >= 500) return 'retry';
-  if (e.status === 401) return 'signed-out';
+  // 403 COMPANY_SUSPENDED ends the sign-in like a 401: the event is kept for after the next sign-in, not refused.
+  if (e.status === 401 || (e.status === 403 && e.code === 'COMPANY_SUSPENDED')) return 'signed-out';
   // A rooted phone or an emulator is refused by the server and no one can approve that away: the event is
   // refused (shown with the reason), not held forever, so it no longer blocks the shift's check-out or
   // makes the server alert the manager every few minutes (Phase I review).

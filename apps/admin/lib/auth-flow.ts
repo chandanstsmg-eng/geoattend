@@ -238,3 +238,24 @@ export function sessionLabel(s: SessionRow): { title: string; platform: string }
 export function sortSessions<T extends SessionRow>(rows: T[]): T[] {
   return [...rows].sort((a, b) => Number(b.current) - Number(a.current) || Date.parse(b.lastActiveAt) - Date.parse(a.lastActiveAt));
 }
+
+/**
+ * Why an answer means this browser is no longer signed in: `expired` (401, after a refresh failed) or `suspended`
+ * (403 COMPANY_SUSPENDED: the platform suspended the company and ended its sessions). Anything else is an ordinary error.
+ */
+export function signedOutReason(status: number, code: string | null | undefined): 'expired' | 'suspended' | null {
+  if (status === 401) return 'expired';
+  if (status === 403 && code === 'COMPANY_SUSPENDED') return 'suspended';
+  return null;
+}
+
+/** The note on the sign-in screen for `/login?reason=…`. */
+export function signInNotice(reason: string | null | undefined): string | null {
+  if (reason === 'suspended') return 'Your company’s TimeSync account is suspended, so you have been signed out. Contact TimeSync support to reactivate it.';
+  return null;
+}
+
+/** What the public sign-in screens may offer (GET /auth/options); without an answer, assume no SMS. */
+export function recoveryChannels(options: { smsAvailable?: boolean } | null | undefined): Array<'email' | 'phone'> {
+  return options?.smsAvailable === true ? ['email', 'phone'] : ['email'];
+}

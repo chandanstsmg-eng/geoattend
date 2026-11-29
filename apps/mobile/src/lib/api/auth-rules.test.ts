@@ -51,3 +51,11 @@ test('every API call names the install id (X-Device-Id), so per-device code limi
   assert.equal(requestHeaders({ json: false, token: null, deviceId: null })['X-Device-Id'], undefined);
   assert.equal(requestHeaders({ json: false, token: null, deviceId: 'short' })['X-Device-Id'], undefined);
 });
+test('403 COMPANY_SUSPENDED is a lost sign-in, and the sign-in screen says why', async () => {
+  const { isSuspended, signOutNotice } = await import('./auth-rules.ts');
+  assert.equal(isSuspended(403, 'COMPANY_SUSPENDED'), true);
+  assert.equal(isSuspended(403, 'FORBIDDEN'), false);
+  assert.equal(isSuspended(401, 'COMPANY_SUSPENDED'), false);
+  assert.match(signOutNotice('COMPANY_SUSPENDED'), /suspended/);
+  assert.match(signOutNotice('unauthorized after refresh'), /expired/);
+});
