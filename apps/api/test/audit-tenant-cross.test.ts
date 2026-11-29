@@ -325,16 +325,26 @@ describe('C5 two companies at once (pooled connections)', () => {
     expect(pool.totalCount).toBeLessThanOrEqual(15);
   });
 
-  // Finding T-04 (MEDIUM, defence in depth): db/pool.ts sends the company only when it changes on a connection
-  // (`applied` WeakMap). A statement that changes app.org_id itself outside a transaction (only possible by SQL injection,
-  // for which no route is known) is not noticed, and the next request of the first company on that pooled connection
-  // would run as the second. Ran unskipped during the audit: it failed (the later request saw company B). Skipped until
-  // the hardening in the report (re-send the setting on every checkout, or in the same round trip) is decided, because it
-  // costs one round trip per query.
-  it.skip('C5d T-04: a company setting changed outside a transaction does not carry into the next request on that connection', async () => {
-    await withOrg(A.orgId, () => q(`SELECT set_config('app.org_id', $1, false)`, [B.orgId]));
-    const after = await withOrg(A.orgId, () => one(`SELECT current_setting('app.org_id') AS org`));
-    expect(after.org).toBe(A.orgId);
+  // Finding T-04 (MEDIUM, defence in depth): db/pool.ts used to send the company only when it changed on a connection
+  // (`applied` WeakMap), so a statement that changed app.org_id itself outside a transaction (only possible by SQL
+  // injection, for which no route is known) carried into the next request of the first company on that pooled
+  // connection. Fixed: the setting is sent on every checkout, pipelined with the first query (no extra round trip).
+  it('C5d T-04: a company setting changed outside a transaction does not carry into the next request on that connection', async () => {
+    for (let i = 0; i < 20; i++) {
+      await withOrg(A.orgId, () => q(`SELECT set_config('app.org_id', $1, false)`, [B.orgId]));
+      const after = await withOrg(A.orgId, () => one(`SELECT current_setting('app.org_id') AS org, (SELECT string_agg(id::text, ',') FROM organizations) AS visible`));
+      expect(after).toEqual({ org: A.orgId, visible: A.orgId });
+    }
+  });
+
+  it('C5e T-04: a connection left inside a transaction (stray BEGIN) is not handed to the next request', async () => {
+    for (let i = 0; i < 20; i++) {
+      await withOrg(A.orgId, () => q(`BEGIN`));
+      // Inside a transaction now() stays at its start; outside, each statement starts its own.
+      const after = await withOrg(A.orgId, () => one(`SELECT now() = statement_timestamp() AS own, current_setting('app.org_id') AS org`));
+      expect(after).toEqual({ own: true, org: A.orgId });
+    }
+    expect(getTenantPool().totalCount).toBeLessThanOrEqual(15);
   });
 });
 

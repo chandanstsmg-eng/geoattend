@@ -52,16 +52,19 @@ const boundClient = () => {
   return b && b.key === scopeKey() ? b.client : null;
 };
 
-// The company (and supervisor) each restricted connection is currently set to, so it is only sent when it changes.
-const applied = new WeakMap<pg.PoolClient, string>();
-
-async function applyCompany(client: pg.PoolClient, orgId: string, supervisorId: string | null) {
-  const key = `${orgId}|${supervisorId ?? ''}`;
-  if (applied.get(client) === key) return;
-  applied.delete(client);
-  await client.query(`SELECT set_config('app.org_id', $1, false), set_config('app.supervisor_id', $2, false)`, [orgId, supervisorId ?? '']);
-  applied.set(client, key);
-}
+/**
+ * Sets the company (and supervisor) on a restricted connection. Sent on every checkout, never trusted from an earlier
+ * use: a statement that changed app.org_id itself on a pooled connection (only possible by SQL injection) would
+ * otherwise carry into the next request that got the connection (audit finding T-04). The restricted pool runs in
+ * pipeline mode, so this is written in the same round trip as the first query and costs no extra wait. It is not
+ * awaited here: `withClient` checks its outcome before handing back any result.
+ */
+const SET_COMPANY = `SELECT set_config('app.org_id', $1, false), set_config('app.supervisor_id', $2, false)`;
+const applyCompany = (client: pg.PoolClient, orgId: string, supervisorId: string | null): Promise<Error | null> =>
+  client.query(SET_COMPANY, [orgId, supervisorId ?? '']).then(
+    () => null,
+    (err: Error) => err,
+  );
 
 let tenant: pg.Pool | null = null;
 
@@ -78,7 +81,9 @@ const ownerUrl = () => (getPool() as any).options.connectionString as string;
 
 export function getTenantPool(): pg.Pool {
   if (!tenant) {
-    tenant = newPool(config.tenantDatabaseUrl || derivedTenantUrl(ownerUrl()).url, 15);
+    // Pipeline mode: a query is written without waiting for the previous answer (each still has its own Sync, so an
+    // error affects that query only). Lets the company setting share the first query's round trip (applyCompany).
+    tenant = newPool(config.tenantDatabaseUrl || derivedTenantUrl(ownerUrl()).url, 15, true);
   }
   return tenant;
 }
@@ -137,25 +142,39 @@ async function withClient<T>(fn: (client: pg.PoolClient, markBroken: (err: Error
   const ignore = () => undefined; // a dropped connection fails the running query; it must not crash the process
   client.on('error', ignore);
   let failure: Error | undefined;
+  const setting = orgId ? applyCompany(client, orgId, currentSupervisor()) : null;
+  /** A failed company setting fails the call whatever `fn` did, and the connection is not reused. */
+  const settingFailed = async () => {
+    const err = setting && (await setting);
+    if (err) failure = err;
+    return err;
+  };
   try {
-    if (orgId) await applyCompany(client, orgId, currentSupervisor());
-    return await fn(client, (err) => (failure = err));
+    const result = await fn(client, (err) => (failure = err));
+    const err = await settingFailed();
+    if (err) throw err;
+    return result;
   } catch (err: any) {
+    const setErr = await settingFailed();
+    if (setErr) throw setErr;
     if (connectionFault(err)) failure = err;
     throw err;
   } finally {
     client.removeListener('error', ignore);
+    // A connection left inside a transaction (a stray BEGIN) must not be handed to the next request either.
+    if (!failure && orgId && client.getTransactionStatus?.() !== 'I') failure = new Error('connection left inside a transaction');
     client.release(failure);
   }
 }
 
 let pool: pg.Pool | null = null;
 
-function newPool(connectionString: string, max: number) {
+function newPool(connectionString: string, max: number, pipeline = false) {
   // Explicit timeouts: without them a request (or the watchdog) can wait forever on a dead server.
   const p = new pg.Pool({
     connectionString,
     max,
+    pipeline,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 5_000,
     query_timeout: 30_000,
