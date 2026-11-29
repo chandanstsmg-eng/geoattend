@@ -26,6 +26,15 @@ const bool = (name: string, fallback = false) => {
 };
 
 const nodeEnv = str('NODE_ENV', 'development');
+
+export type EmailProviderName = 'smtp' | 'ses' | 'postmark' | 'outbox' | 'none';
+/** The e-mail provider in use (config.email.provider). An unknown name resolves to none (and production refuses it). */
+export function emailProvider(explicit: string, smtpUrl: string, env: string): EmailProviderName {
+  if (explicit) return (['smtp', 'ses', 'postmark', 'outbox'] as const).find((p) => p === explicit) ?? 'none';
+  if (env === 'test') return 'outbox';
+  if (smtpUrl) return 'smtp';
+  return env === 'production' ? 'none' : 'outbox';
+}
 /** Express "trust proxy": a hop count, false, or a list of proxy addresses / ranges. */
 export function parseTrustProxy(value: string): boolean | number | string[] {
   const v = value.trim();
@@ -116,6 +125,43 @@ export const config = {
   email: {
     smtpUrl: str('SMTP_URL'),
     from: str('EMAIL_FROM', 'TimeSync <no-reply@example.com>'),
+    /**
+     * Who sends mail (lib/email): smtp (SMTP_URL: any company SMTP, Zoho, Google Workspace, SES SMTP), ses (Amazon SES
+     * API v2, recommended, region ap-south-1; bounces and complaints through signed SNS notifications), postmark (HTTP
+     * API, Basic-auth webhooks) or outbox (development and tests: nothing leaves the server; refused in
+     * production). Unset: outbox in tests, smtp when SMTP_URL is set, outbox in development, none in production.
+     */
+    provider: emailProvider(str('EMAIL_PROVIDER').toLowerCase(), str('SMTP_URL'), nodeEnv),
+    /** Sender of billing mail (invoices, reminders, receipts), e.g. "TimeSync Billing <billing@your-domain>". Unset: EMAIL_FROM. */
+    fromBilling: str('EMAIL_FROM_BILLING') || str('EMAIL_FROM', 'TimeSync <no-reply@example.com>'),
+    replyTo: str('EMAIL_REPLY_TO'),
+    /** Shown in every mail's footer ("Questions? Write to …"). Unset: EMAIL_REPLY_TO, else nothing is shown. */
+    supportEmail: str('EMAIL_SUPPORT_ADDRESS') || str('EMAIL_REPLY_TO'),
+    supportPhone: str('EMAIL_SUPPORT_PHONE'),
+    /** A public https:// PNG of the logo. Unset: the logo from brand/ travels inside each mail (inline, cid:). */
+    logoUrl: str('EMAIL_LOGO_URL'),
+    ses: {
+      region: str('SES_REGION') || str('AWS_REGION') || 'ap-south-1',
+      accessKeyId: str('AWS_ACCESS_KEY_ID'),
+      secretAccessKey: str('AWS_SECRET_ACCESS_KEY'),
+      sessionToken: str('AWS_SESSION_TOKEN'),
+      configurationSet: str('SES_CONFIGURATION_SET'),
+      /** Tests only: another API address. */
+      apiUrl: str('SES_API_URL'),
+      /** The SNS topic SES publishes bounces and complaints to; notifications from any other topic are refused. */
+      snsTopicArn: str('EMAIL_WEBHOOK_SNS_TOPIC_ARN'),
+    },
+    postmark: {
+      serverToken: str('POSTMARK_SERVER_TOKEN'),
+      messageStream: str('POSTMARK_MESSAGE_STREAM', 'outbound'),
+      apiUrl: str('POSTMARK_API_URL', 'https://api.postmarkapp.com'),
+    },
+    /** HTTP Basic credentials Postmark puts in the webhook URL (it does not sign webhooks). Unset: the webhook does not exist. */
+    webhookUser: str('EMAIL_WEBHOOK_USER'),
+    webhookPassword: str('EMAIL_WEBHOOK_PASSWORD'),
+    maxAttempts: Math.min(20, Math.max(1, int('EMAIL_MAX_ATTEMPTS', 6))),
+    /** Days an attachment's bytes are kept after its message is finished (invoices stay downloadable in billing). */
+    attachmentRetentionDays: Math.max(1, int('EMAIL_ATTACHMENT_RETENTION_DAYS', 30)),
     adminRecipients: str('ALERT_EMAIL_RECIPIENTS')
       .split(',')
       .map((s) => s.trim())
@@ -251,6 +297,7 @@ export function productionConfigErrors(env: Record<string, string | undefined>) 
       e.push(`${k} is not a valid connection URL.`);
     }
   }
+  e.push(...emailConfigErrors(get));
   const driver = get('STORAGE_DRIVER');
   // s3: a private bucket. db: the stored_objects table (migration 040), for hosts without a lasting disk (Vercel).
   // Both serve photos only through short-lived signed links issued by company-scoped routes. local: development only.
@@ -263,6 +310,42 @@ export function productionConfigErrors(env: Record<string, string | undefined>) 
     if (Boolean(get('S3_ACCESS_KEY_ID')) !== Boolean(get('S3_SECRET_ACCESS_KEY'))) e.push('S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY must be set together.');
     if (get('S3_ENDPOINT') && !isPublicHttps(get('S3_PUBLIC_ENDPOINT') || get('S3_ENDPOINT'))) e.push('S3_PUBLIC_ENDPOINT must be the https:// address phones can reach the bucket on.');
   }
+  return e;
+}
+/** E-mail rules for production (lib/email). Nothing is required while EMAIL_PROVIDER is unset (mail is then held, not sent). */
+function emailConfigErrors(get: (k: string) => string) {
+  const e: string[] = [];
+  const explicit = get('EMAIL_PROVIDER').toLowerCase();
+  const address = /^(?:[^<>]*<)?[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+>?$/;
+  if (explicit && !['smtp', 'ses', 'postmark', 'outbox'].includes(explicit)) e.push('EMAIL_PROVIDER must be ses, smtp or postmark.');
+  if (explicit === 'outbox') e.push('EMAIL_PROVIDER=outbox never sends mail and is for development and tests only: use ses, smtp or postmark.');
+  if (explicit === 'ses') {
+    if (!get('AWS_ACCESS_KEY_ID') || !get('AWS_SECRET_ACCESS_KEY')) e.push('AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY are required with EMAIL_PROVIDER=ses (an IAM user allowed ses:SendEmail and ses:SendRawEmail only).');
+    else if (PLACEHOLDER.test(get('AWS_SECRET_ACCESS_KEY'))) e.push('AWS_SECRET_ACCESS_KEY is still a placeholder value.');
+    if (!/^arn:aws(-[a-z]+)?:sns:[a-z0-9-]+:\d{12}:[A-Za-z0-9_-]{1,256}$/.test(get('EMAIL_WEBHOOK_SNS_TOPIC_ARN'))) e.push('EMAIL_WEBHOOK_SNS_TOPIC_ARN is required with EMAIL_PROVIDER=ses: the SNS topic of the configuration set’s bounce and complaint events.');
+    if (!get('SES_CONFIGURATION_SET')) e.push('SES_CONFIGURATION_SET is required with EMAIL_PROVIDER=ses: its event destination publishes bounces and complaints.');
+    if (get('SES_API_URL')) e.push('SES_API_URL is for tests only.');
+  }
+  if (explicit === 'smtp' && !get('SMTP_URL')) e.push('SMTP_URL is required with EMAIL_PROVIDER=smtp (smtps://user:password@host:465 or smtp://…:587).');
+  if (explicit === 'postmark') {
+    const token = get('POSTMARK_SERVER_TOKEN');
+    if (!token) e.push('POSTMARK_SERVER_TOKEN is required with EMAIL_PROVIDER=postmark (the Server API token).');
+    else if (PLACEHOLDER.test(token) || token === 'POSTMARK_API_TEST') e.push('POSTMARK_SERVER_TOKEN is a placeholder or the test token: use the server\'s real API token.');
+    if (!get('EMAIL_WEBHOOK_USER') || !get('EMAIL_WEBHOOK_PASSWORD')) e.push('EMAIL_WEBHOOK_USER and EMAIL_WEBHOOK_PASSWORD are required with EMAIL_PROVIDER=postmark: bounces and complaints must reach the API.');
+    if (get('POSTMARK_API_URL') && get('POSTMARK_API_URL') !== 'https://api.postmarkapp.com') e.push('POSTMARK_API_URL must not be changed in production.');
+  }
+  const pw = get('EMAIL_WEBHOOK_PASSWORD');
+  if (pw && (pw.length < 24 || PLACEHOLDER.test(pw))) e.push('EMAIL_WEBHOOK_PASSWORD must be at least 24 random characters (openssl rand -hex 16).');
+  else if (pw && !/^[A-Za-z0-9_-]+$/.test(pw)) e.push('EMAIL_WEBHOOK_PASSWORD must use letters, digits, "-" and "_" only (it is part of the webhook URL).');
+  if (get('EMAIL_WEBHOOK_USER') && !/^[A-Za-z0-9_-]{3,64}$/.test(get('EMAIL_WEBHOOK_USER'))) e.push('EMAIL_WEBHOOK_USER must be 3–64 letters, digits, "-" or "_".');
+  if (explicit === 'smtp' || explicit === 'ses' || explicit === 'postmark') {
+    for (const k of ['EMAIL_FROM', 'EMAIL_FROM_BILLING']) {
+      const v = get(k);
+      if (k === 'EMAIL_FROM' && !v) e.push('EMAIL_FROM is required: the sender of sign-in and system mail, on your own domain.');
+      else if (v && (!address.test(v) || /@example\.(com|org|net)\b|@localhost\b/i.test(v))) e.push(`${k} must be a real address on your sending domain (e.g. "TimeSync <no-reply@your-domain>").`);
+    }
+  }
+  if (get('EMAIL_LOGO_URL') && !isPublicHttps(get('EMAIL_LOGO_URL'))) e.push('EMAIL_LOGO_URL must be a public https:// address.');
   return e;
 }
 function bool2(v: string | undefined, fallback: boolean) {
