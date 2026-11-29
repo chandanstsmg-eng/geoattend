@@ -148,6 +148,14 @@ describe('opening a backup for a restore', () => {
     await expect(openBackup(file, K1, { manifest })).rejects.toThrow(/does not match the SHA-256 in its manifest/);
   });
 
+  it('the backup key is checked from the header first, before the whole file is hashed', async () => {
+    const { file } = await encrypted();
+    const stale = { version: 1 as const, kind: 'dump' as const, status: 'READABLE' as const, createdAt: 'x', finishedAt: 'x', files: [{ path: path.basename(file), size: 1, sha256: '0'.repeat(64) }] };
+    await expect(openBackup(file, K2, { manifest: stale })).rejects.toThrow(/Wrong BACKUP_ENCRYPTION_KEY/);
+    await expect(openBackup(file, null, { manifest: stale })).rejects.toThrow(/set BACKUP_ENCRYPTION_KEY/);
+    await expect(openBackup(file, K1, { manifest: stale })).rejects.toThrow(/SHA-256 in its manifest/);
+  });
+
   it('a legacy plain dump is still restorable, with a warning', async () => {
     const file = path.join(dir, 'geoattend-old.dump');
     fs.writeFileSync(file, payload(100));

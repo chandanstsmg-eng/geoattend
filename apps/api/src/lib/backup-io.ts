@@ -13,7 +13,7 @@ import pg from 'pg';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { backupFileKind, backupKeyBytes, createPrivateWriteStream, decryptToFile, encryptToFile, privateTempDir, type EncryptedHeader, type EncryptionRecord } from './backup-crypto.js';
+import { backupFileKind, backupKeyBytes, createPrivateWriteStream, decryptToFile, encryptToFile, keyFingerprint, privateTempDir, readHeader, type EncryptedHeader, type EncryptionRecord } from './backup-crypto.js';
 import { sha256, type BackupManifest } from './backups.js';
 import { tableFingerprints, type TableFingerprints } from './table-checksums.js';
 import { clientEnvironment } from '../db/restore-target.js';
@@ -102,11 +102,18 @@ export async function openBackup(file: string, key: Buffer | null, opts: { manif
   if (!fs.existsSync(file)) throw new Error(`Backup file not found: ${file}`);
   const manifest = opts.manifest === undefined ? readManifestFor(file) : opts.manifest;
   const warnings: string[] = [];
+  const kind = backupFileKind(file);
+  // A missing or wrong key is refused from the header, before the whole file is hashed (drill: 47 s saved at 380 MB).
+  if (kind === 'encrypted') {
+    if (!key) throw new Error('This backup is encrypted: set BACKUP_ENCRYPTION_KEY to the key it was made with.');
+    const { header } = readHeader(file);
+    const configured = keyFingerprint(key, 'backup');
+    if (header.keyId !== configured) throw new Error(`Wrong BACKUP_ENCRYPTION_KEY: this backup was encrypted with key ${header.keyId}, the configured key is ${configured}. Nothing was restored.`);
+  }
   const listed = manifest?.files?.find((f) => f.path === path.basename(file));
   if (listed) {
     if ((await sha256(file)) !== listed.sha256) throw new Error(`${path.basename(file)} does not match the SHA-256 in its manifest: it was changed or damaged. Nothing was restored.`);
   } else warnings.push('No manifest beside this file, so its SHA-256 could not be checked against one.');
-  const kind = backupFileKind(file);
   if (kind === 'plain-dump') {
     warnings.push('This backup is NOT encrypted (made before encryption at rest, or without BACKUP_ENCRYPTION_KEY). Restoring it anyway; keep such files only where nobody else can read them, and delete them once newer encrypted backups exist.');
     return { dumpPath: file, encrypted: false, header: null, manifest, warnings, cleanup: () => undefined };

@@ -21,12 +21,12 @@ import { execFileSync } from 'node:child_process';
 import { config } from '../src/config.js';
 import { embeddedBinary, ensureDatabase } from '../src/db/postgres.js';
 import { clientEnvironment, ensureTenantRole, prepareRestoreTarget } from '../src/db/restore-target.js';
-import { openBackup, resolveBackupKey } from '../src/lib/backup-io.js';
+import { openBackup, readManifestFor, resolveBackupKey } from '../src/lib/backup-io.js';
 import { checkFieldKey, configuredFieldKeyId, probeBankAccounts } from '../src/lib/backup-keys.js';
 import { compareFingerprints, tableFingerprints } from '../src/lib/table-checksums.js';
 import pg from 'pg';
 import fs from 'node:fs';
-import { privateTempDir } from '../src/lib/backup-crypto.js';
+import { backupFileKind, privateTempDir, readHeader } from '../src/lib/backup-crypto.js';
 import { extensionSkipArgs } from '../src/lib/restore-extensions.js';
 
 const [file, target] = process.argv.slice(2);
@@ -42,19 +42,22 @@ try {
   const pgRestore = config.externalDatabaseUrl && !process.env.PG_BIN ? 'pg_restore' : await embeddedBinary('pg_restore');
   // A restore never needs the key to exist (a legacy plain dump), so a missing key is only an error for an encrypted file.
   const key = (process.env.BACKUP_ENCRYPTION_KEY ?? '').trim() ? resolveBackupKey(process.env, false).key : null;
-  const t0 = Date.now();
-  const opened = await openBackup(file, key);
-  cleanup = opened.cleanup;
-  for (const w of opened.warnings) console.warn(`  WARNING: ${w}`);
-  if (opened.encrypted) console.log(`  Decrypted and verified (AES-256-GCM tag${opened.manifest?.encryption ? ', manifest SHA-256s' : ''}) in ${((Date.now() - t0) / 1000).toFixed(1)} s.`);
+  // The field key is checked from the header / manifest before the slow decryption: a wrong key fails in seconds.
+  // (The header is authenticated by the decryption below, so an altered fingerprint cannot get past it either.)
+  const recorded = (fs.existsSync(file) && backupFileKind(file) === 'encrypted' ? readHeader(file).header.fieldKeyId : undefined) ?? readManifestFor(file)?.fieldKeyId ?? null;
   const verdict = checkFieldKey({
-    recorded: opened.header?.fieldKeyId ?? opened.manifest?.fieldKeyId ?? null,
+    recorded,
     configured: configuredFieldKeyId(process.env, config.isProduction),
     production: config.isProduction,
     allowMismatch: process.env.RESTORE_ALLOW_FIELD_KEY_MISMATCH === 'true',
   });
   if (verdict.action === 'refuse') throw new Error(verdict.message);
   console[verdict.action === 'ok' ? 'log' : 'warn'](`  ${verdict.action === 'ok' ? '' : 'WARNING: '}${verdict.message}`);
+  const t0 = Date.now();
+  const opened = await openBackup(file, key);
+  cleanup = opened.cleanup;
+  for (const w of opened.warnings) console.warn(`  WARNING: ${w}`);
+  if (opened.encrypted) console.log(`  Decrypted and verified (AES-256-GCM tag${opened.manifest?.encryption ? ', manifest SHA-256s' : ''}) in ${((Date.now() - t0) / 1000).toFixed(1)} s.`);
   const liveUrl = await ensureDatabase();
   await ensureTenantRole(liveUrl); // before creating anything: a missing role must not leave an empty database behind
   const url = await prepareRestoreTarget(liveUrl, target, { production: config.isProduction, confirm: process.env.RESTORE_CONFIRM });
