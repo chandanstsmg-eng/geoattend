@@ -356,7 +356,7 @@ describe('C6 live stream', () => {
       };
       await new Promise((r) => setTimeout(r, 300));
       await q(`UPDATE sos_alerts SET status = 'RESOLVED' WHERE employee_id = $1`, [A.w1.id]); // so the next press opens a new alert
-      await send(app, A.w1.token, 'post', '/api/v1/sos/mine', { message: `Help ${A.w1.tag}` }).expect((r) => expect(r.status).toBeLessThan(300));
+      await send(app, A.w1.token, 'post', '/api/v1/sos/mine', { message: `Help ${A.w1.tag}` }).expect((r: { status: number }) => expect(r.status).toBeLessThan(300));
       await new Promise((r) => setTimeout(r, 800));
       Object.values(streams).forEach((s) => s.stop());
       expect(streams.aOwner.text()).toContain(A.w1.tag);
