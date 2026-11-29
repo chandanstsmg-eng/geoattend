@@ -240,8 +240,11 @@ async function resolveUser(req: Request): Promise<AuthUser | null> {
   return { id: u.id, role: u.role, email: u.email, fullName: u.full_name, isDemo: u.is_demo, orgId: u.org_id, access, sites: sitesFor(access, u.site_ids), via, deviceId, sessionId, mustChangePassword: u.must_change_password, company };
 }
 
-/** What an administrator of a company past its grace period may still change: their own sign-in and password. */
-const allowedWhenReadOnly = (url: string) => url.startsWith('/api/v1/auth/');
+/**
+ * What an administrator of a company past its grace period may still change: their own sign-in and password, and its
+ * billing (pay the overdue invoice, fix the billing contact) so it can get out of read-only.
+ */
+const allowedWhenReadOnly = (url: string) => url.startsWith('/api/v1/auth/') || url.startsWith('/api/v1/billing/');
 
 /** What someone on a temporary password may still do: read, sign in and out, change it, register their phone. */
 const allowedOnTemporaryPassword = (url: string) => url.startsWith('/api/v1/auth/') || url.startsWith('/api/v1/me/devices');

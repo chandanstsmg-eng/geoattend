@@ -13,7 +13,7 @@ import type { Express } from 'express';
 import { DateTime } from 'luxon';
 import { one, q } from '../src/db/pool.js';
 import { createApp } from '../src/app.js';
-import { registry } from '../src/lib/http.js';
+import { allowedRoles, registry } from '../src/lib/http.js';
 import type { Scope } from '../src/lib/tenancy.js';
 import { adminAgent, assignTeam, createEmployee, createTestDatabase, mobileLogin, PASSWORD, seedBase, testSettings, WP } from './helpers.js';
 
@@ -73,7 +73,19 @@ beforeAll(async () => {
      VALUES ($1, $2, 'LOAN', 'PENDING', 'ACCOUNTANT', 5000, 5, 5000, 5, $3, $2) RETURNING id`,
     [a.orgId, emp.id, `ORG-A-LOAN-${tag}`],
   );
+  // Billing documents of company A (migration 051), written as the platform would.
+  const invoice = await one(
+    `INSERT INTO invoices (org_id, number, kind, fy, issue_date, due_date, seller, buyer, lines, supply_type, gst_rate_bp, taxable_paise, total_paise, status)
+     VALUES ($1, $2, 'TAX_INVOICE', '2026-27', '2026-11-01', '2026-11-08', '{}', $3, '[]', 'NO_GST', 0, 100000, 100000, 'PARTIALLY_PAID') RETURNING id`,
+    [a.orgId, `T/${tag.slice(-6)}`, JSON.stringify({ name: `ORG-A-BUYER-${tag}` })],
+  );
+  const receipt = await one(
+    `INSERT INTO payment_receipts (org_id, number, invoice_id, payment_id, amount_paise, applied_paise, method, provider, reference, paid_at)
+     VALUES ($1, $2, $3, $4, 100, 100, 'upi', 'MOCK', $5, now()) RETURNING id`,
+    [a.orgId, `R/${tag.slice(-6)}`, invoice.id, `pay-${tag}`, `ORG-A-REF-${tag}`],
+  );
   Object.assign(ids, {
+    invoice: invoice.id, receipt: receipt.id,
     employee: emp.id, workplace: a.workplaceId, shift: a.shiftId, session: s.id, attendance: att.id, review: review.id,
     leave: leave.id, device: device.id, holiday: holiday.id, notification: notification.id, payslip: payslip.id, adjustment: adjustment.id, admin: a.adminId, task: task.id, sos: sos.id, broadcast: broadcast.id,
     overtime: overtime.id, loan: loan.id,
@@ -116,7 +128,7 @@ async function probeIds(who: Agent, ownerOnlyIs403: boolean) {
     const url = urlFor(r.fullPath, ids[r.def.scope!]);
     const req = (who.agent as any)[r.def.method](url).set('X-CSRF-Token', who.csrf);
     const res = r.def.method === 'get' ? await req : await req.send({});
-    const expected = ownerOnlyIs403 && r.def.ownerOnly ? 403 : 404;
+    const expected = ownerOnlyIs403 && (r.def.ownerOnly || !allowedRoles(r.def).includes('SUPERVISOR')) ? 403 : 404;
     if (res.status !== expected) leaks.push(`${r.def.method.toUpperCase()} ${r.fullPath} → ${res.status} (expected ${expected})`);
   }
   const shared = await who.agent.get(`/api/v1/tracking/sessions/${ids.session}`);
