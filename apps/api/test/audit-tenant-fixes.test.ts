@@ -66,6 +66,15 @@ describe('T-05 settings cache (modules/settings/settings.service.ts)', () => {
   });
 });
 
+describe('T-06 database check on administrator sites (handoff: migrations)', () => {
+  // administrator_profiles.site_ids is a uuid[]: the row-level write check (migration 025) verifies single-column
+  // foreign keys only, so the database itself would accept another company's workplace ids there; only the
+  // application's checkSites() (team.routes.ts) refuses them today. Needs the trigger in the report's "Handoff:
+  // migrations" (database agent, migration 040+). Then: an owner-login INSERT/UPDATE with a foreign workplace id
+  // fails with 23514, and the same through the restricted login fails too.
+  it.todo('T-06 the database refuses an administrator site that belongs to another company');
+});
+
 describe('T-03 guard', () => {
   it('employeeSite refuses a bare column, which would bind inside its own subquery', () => {
     expect(() => employeeSite('employee_id')).toThrow(/qualify/);
