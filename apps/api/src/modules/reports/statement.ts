@@ -18,7 +18,6 @@ import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { DateTime } from 'luxon';
 import { asSupervisor, one, q } from '../../db/pool.js';
-import { DAY_LOOKUPS_AT_ONCE, mapLimit } from '../../lib/concurrency.js';
 import { mount, route } from '../../lib/http.js';
 import { heavyExport } from '../../lib/busy.js';
 import { config } from '../../config.js';
@@ -30,7 +29,7 @@ import { sendReport, type Column, type Section } from '../../lib/export.js';
 import { employeeSite } from '../../lib/tenancy.js';
 import type { AuthUser } from '../../lib/auth.js';
 import { getSettings } from '../settings/settings.service.js';
-import { attended, defaultDate, isPending, monthlySummary, roster, scopeSites, withLeaveAndNoShow } from './reports.routes.js';
+import { attended, defaultDate, isPending, monthlySummary, rosterRange, scopeSites } from './reports.routes.js';
 import { loadWorkRecords, splitRecords } from './hours.js';
 import { companyName, filterLines } from './report-files.js';
 import { employmentQuery, employmentTypeLabel, type EmploymentFilter, type EmploymentType } from '../../lib/employment.js';
@@ -137,12 +136,8 @@ export async function buildStatements(s: StatementScope): Promise<Statement[]> {
   // Each day's roster, filtered and judged exactly as periodSummary does (also for the days after today, shown only).
   const sites = await scopeSites(scope);
   const asThem = <T,>(fn: () => Promise<T>) => (scope.supervisorId ? asSupervisor(scope.supervisorId, fn) : fn());
-  const byDay = await mapLimit(dates, DAY_LOOKUPS_AT_ONCE, async (date) =>
-    asThem(async () => {
-      const rows = await roster(s.orgId, date, workplaceId, s.includeSimulated, sites, employment, s.employeeId);
-      return rows.length ? withLeaveAndNoShow(s.orgId, date, rows) : [];
-    }),
-  );
+  const ranged = await asThem(() => rosterRange(s.orgId, dates[0]!, dates[dates.length - 1]!, workplaceId, s.includeSimulated, sites, employment, s.employeeId));
+  const byDay = dates.map((d) => ranged.get(d) ?? []);
 
   // Hours per employee and day from the hours engine, over the same days the monthly report counts.
   const work = new Map<string, { regular: number; overtime: number; incomplete: boolean }>();
