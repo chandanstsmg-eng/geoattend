@@ -359,13 +359,14 @@ export interface Suppression {
   createdAt: string;
 }
 export interface EmailStatus {
-  provider: 'smtp' | 'postmark' | 'outbox' | 'none' | string;
+  provider: 'ses' | 'smtp' | 'postmark' | 'outbox' | 'none' | string;
   ready: boolean;
   fromAuth: string;
   fromBilling: string;
   replyTo: string | null;
   supportEmail: string | null;
-  webhook: { path: string; configured: boolean };
+  /** `path` is null for providers without a bounce webhook (smtp, outbox, none). */
+  webhook: { path: string | null; configured: boolean };
   last24h: Record<string, number>;
 }
 
