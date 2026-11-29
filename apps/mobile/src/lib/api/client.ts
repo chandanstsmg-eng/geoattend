@@ -7,8 +7,8 @@
  */
 import { API_URL } from '../config';
 import { randomUUID } from 'expo-crypto';
-import { refreshRequestFor, sessionIsGone, singleFlight } from './auth-rules';
-import { clearCredentials, getRefreshRequest, getTokens, setRefreshRequest, setTokens } from '../secure';
+import { refreshRequestFor, requestHeaders, sessionIsGone, singleFlight } from './auth-rules';
+import { clearCredentials, getDeviceId, getRefreshRequest, getTokens, setRefreshRequest, setTokens } from '../secure';
 import type { RefreshResponse } from './types';
 
 export class ApiError extends Error {
@@ -119,10 +119,9 @@ export interface RequestOptions {
 
 export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   const { method = 'GET', body, auth = true, timeoutMs = 20_000 } = opts;
+  const deviceId = await getDeviceId().catch(() => null);
   const send = async (token: string | null) => {
-    const headers: Record<string, string> = { Accept: 'application/json' };
-    if (body !== undefined) headers['Content-Type'] = 'application/json';
-    if (auth && token) headers.Authorization = `Bearer ${token}`;
+    const headers = requestHeaders({ json: body !== undefined, token: auth ? token : null, deviceId });
     return rawFetch(`/api/v1${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }, timeoutMs);
   };
 

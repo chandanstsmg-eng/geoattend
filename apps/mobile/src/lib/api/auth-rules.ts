@@ -1,5 +1,18 @@
 /** Sign-in rules, free of React Native so they can be tested on their own. */
 
+/**
+ * Headers of every API call. The install id goes on each one as `X-Device-Id`, so the server's per-device limit on
+ * one-time codes (OTP_MAX_PER_DEVICE_HOUR) also covers the calls that do not carry `deviceId` in their body
+ * (forgot password, resend code, account changes). Without an id (secure storage unavailable) the header is left out.
+ */
+export function requestHeaders(o: { json: boolean; token: string | null; deviceId: string | null }): Record<string, string> {
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (o.json) headers['Content-Type'] = 'application/json';
+  if (o.token) headers.Authorization = `Bearer ${o.token}`;
+  if (o.deviceId && o.deviceId.length >= 8 && o.deviceId.length <= 128) headers['X-Device-Id'] = o.deviceId;
+  return headers;
+}
+
 /** Only these answers to a refresh mean the sign-in is over. Anything else is a passing problem. */
 export const sessionIsGone = (status: number) => status === 400 || status === 401 || status === 403;
 
