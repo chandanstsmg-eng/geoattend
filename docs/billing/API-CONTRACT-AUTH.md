@@ -135,7 +135,7 @@ Wrong `currentPassword` counts toward the same lock as sign-in (8 wrong → 15 m
 |---|---|
 | `POST /sessions/:id/revoke` | `{ ok }` (existing) |
 | `POST /sessions/revoke-others` | `{ ok, ended }` (existing) |
-| `POST /sessions/revoke-all` | `{ ok, ended }` — **every** sign-in including this one; web cookies are cleared. The UI then goes to the sign-in screen |
+| `POST /sessions/revoke-all` (body `{ "confirm": true }`) | `{ ok, ended }` — **every** sign-in including this one; web cookies are cleared. The UI then goes to the sign-in screen |
 
 Deactivating an employee/administrator and suspending a company end their sessions at once (every request
 re-checks; refresh is refused) — unchanged, now covered by tests.
@@ -153,7 +153,7 @@ the company owner (and, for an owner's own request, TimeSync support via the pla
 | `GET /account/deletion-request` | anyone signed in | — | `DeletionRequest | null` (latest) |
 | `POST /account/deletion-request/cancel` | anyone signed in | `{}` | `{ ok }`; 404 if none open |
 | `GET /deletion-requests?status=OPEN|ALL` | owner | — | `[{ ...DeletionRequest, user: { id, email, fullName, role } }]` (OPEN = REQUESTED + ACKNOWLEDGED; default OPEN) |
-| `POST /deletion-requests/:id/resolve` | owner | `{ status: "ACKNOWLEDGED"|"COMPLETED"|"REJECTED", note? }` | `DeletionRequest`. COMPLETED means the owner deactivated/anonymised what may be removed; the API does not delete |
+| `POST /deletion-requests/resolve` | owner | `{ id, status: "ACKNOWLEDGED"|"COMPLETED"|"REJECTED", note? }` | `DeletionRequest`. COMPLETED means the owner deactivated/anonymised what may be removed; the API does not delete |
 
 ## E-mail templates used (mail agent)
 

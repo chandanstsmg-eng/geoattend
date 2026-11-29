@@ -12,7 +12,7 @@ import { z } from 'zod';
 import { asSystem, one, q } from '../../db/pool.js';
 import { config } from '../../config.js';
 import { HttpError, badRequest, conflict, notFound } from '../../lib/errors.js';
-import { ALL_ADMINS, idParams, route, type RouteDef } from '../../lib/http.js';
+import { ALL_ADMINS, route, type RouteDef } from '../../lib/http.js';
 import { verifyPassword } from '../../lib/password.js';
 import { audit } from '../../lib/audit.js';
 import { revokeAccountTokens } from '../../lib/account-tokens.js';
@@ -359,13 +359,14 @@ export const accountRoutes: RouteDef<any, any, any>[] = [
   }),
   route({
     method: 'post',
-    path: '/deletion-requests/:id/resolve',
+    // The id is in the body (row-level security limits it to the company): no path id to declare a scope for.
+    path: '/deletion-requests/resolve',
     summary: 'Acknowledge, complete or reject an account deletion request (owner; nothing is deleted by the API)',
     access: 'admin',
     ownerOnly: true,
-    params: idParams,
-    body: z.object({ status: z.enum(['ACKNOWLEDGED', 'COMPLETED', 'REJECTED']), note: z.string().trim().max(1000).optional() }),
-    handler: async ({ user, params, body, req }) => {
+    body: z.object({ id: z.guid(), status: z.enum(['ACKNOWLEDGED', 'COMPLETED', 'REJECTED']), note: z.string().trim().max(1000).optional() }),
+    handler: async ({ user, body, req }) => {
+      const params = { id: body.id };
       const before = await one('SELECT * FROM account_deletion_requests WHERE id = $1', [params.id]);
       if (!before) throw notFound('Deletion request');
       if (!['REQUESTED', 'ACKNOWLEDGED'].includes(before.status)) throw conflict('ALREADY_RESOLVED', 'This request is already closed.');

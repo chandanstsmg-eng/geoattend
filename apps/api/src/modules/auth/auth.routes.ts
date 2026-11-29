@@ -594,6 +594,8 @@ mount(authRouter, '/api/v1/auth', 'auth', [
     summary: 'Sign out everywhere, including here (every browser and phone must sign in again)',
     access: 'authenticated',
     allow: ALL_ADMINS,
+    // Ends this sign-in too: asked for explicitly, never by an empty request.
+    body: z.object({ confirm: z.literal(true) }),
     handler: async ({ user, req, res }) => {
       const live = await q(`SELECT DISTINCT family_id, client, device_id FROM refresh_tokens WHERE user_id = $1 AND revoked_at IS NULL`, [user.id]);
       await revokeAllForUser(user.id);

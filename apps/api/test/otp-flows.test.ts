@@ -269,10 +269,10 @@ describe('account deletion requests', () => {
     const list = (await agent.get('/api/v1/auth/deletion-requests').expect(200)).body;
     const mine = list.find((x: any) => x.id === r.body.id);
     expect(mine.user).toMatchObject({ id: emp.id, email: emp.email, role: 'EMPLOYEE' });
-    await agent.post(`/api/v1/auth/deletion-requests/${r.body.id}/resolve`).set('x-csrf-token', csrf).send({ status: 'ACKNOWLEDGED' }).expect(200);
-    const done = await agent.post(`/api/v1/auth/deletion-requests/${r.body.id}/resolve`).set('x-csrf-token', csrf).send({ status: 'COMPLETED', note: 'Deactivated; payroll kept 8 years' }).expect(200);
+    await agent.post(`/api/v1/auth/deletion-requests/resolve`).set('x-csrf-token', csrf).send({ id: r.body.id, status: 'ACKNOWLEDGED' }).expect(200);
+    const done = await agent.post(`/api/v1/auth/deletion-requests/resolve`).set('x-csrf-token', csrf).send({ id: r.body.id, status: 'COMPLETED', note: 'Deactivated; payroll kept 8 years' }).expect(200);
     expect(done.body).toMatchObject({ status: 'COMPLETED', resolutionNote: 'Deactivated; payroll kept 8 years' });
-    expect((await agent.post(`/api/v1/auth/deletion-requests/${r.body.id}/resolve`).set('x-csrf-token', csrf).send({ status: 'REJECTED' }).expect(409)).body.error.code).toBe('ALREADY_RESOLVED');
+    expect((await agent.post(`/api/v1/auth/deletion-requests/resolve`).set('x-csrf-token', csrf).send({ id: r.body.id, status: 'REJECTED' }).expect(409)).body.error.code).toBe('ALREADY_RESOLVED');
     expect(await one('SELECT 1 AS x FROM users WHERE id = $1', [emp.id])).toBeTruthy();
     expect((await request(app).get('/api/v1/auth/account/deletion-request').set(bearer(token)).expect(200)).body.status).toBe('COMPLETED');
   });
@@ -286,7 +286,7 @@ describe('account deletion requests', () => {
     await seedBase(org, otherEmail);
     const other = await adminAgent(app, otherEmail);
     expect((await other.agent.get('/api/v1/auth/deletion-requests?status=ALL').expect(200)).body.some((x: any) => x.id === r.body.id)).toBe(false);
-    await other.agent.post(`/api/v1/auth/deletion-requests/${r.body.id}/resolve`).set('x-csrf-token', other.csrf).send({ status: 'COMPLETED' }).expect(404);
+    await other.agent.post(`/api/v1/auth/deletion-requests/resolve`).set('x-csrf-token', other.csrf).send({ id: r.body.id, status: 'COMPLETED' }).expect(404);
     await request(app).post('/api/v1/auth/account/deletion-request/cancel').set(bearer(token)).expect(200);
     expect((await request(app).get('/api/v1/auth/account/deletion-request').set(bearer(token)).expect(200)).body.status).toBe('CANCELLED');
   });

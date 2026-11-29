@@ -329,10 +329,19 @@ describe('every route', () => {
       '/api/v1/auth/forgot-password',
       '/api/v1/auth/invitation',
       '/api/v1/auth/login',
+      // The code step of a sign-in the company protects with a one-time code: needs the token the password gave (lib/otp.ts).
+      '/api/v1/auth/login/verify-otp',
       '/api/v1/auth/logout',
+      // A new code for a challenge someone already holds.
+      '/api/v1/auth/otp/resend',
+      // Reset by one-time code: same answer whether or not the account exists (decoys).
+      '/api/v1/auth/password-reset/confirm-otp',
+      '/api/v1/auth/password-reset/request-otp',
       '/api/v1/auth/refresh',
       '/api/v1/auth/reset-password',
       '/api/v1/auth/signup',
+      // The future owner's e-mail code, before the company exists.
+      '/api/v1/auth/signup/request-otp',
       // Platform administrators sign in separately (lib/platform-auth.ts).
       '/api/v1/platform/auth/login',
       // The code step of a platform sign-in: needs the single-use ticket the correct password gave (migration 035).

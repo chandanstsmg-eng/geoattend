@@ -144,7 +144,7 @@ describe('sign out everywhere', () => {
     const owner = await seedBase(base.orgId, email);
     const { agent, csrf } = await adminAgent(app, email);
     const other = await adminAgent(app, email);
-    const res = await agent.post('/api/v1/auth/sessions/revoke-all').set('x-csrf-token', csrf).expect(200);
+    const res = await agent.post('/api/v1/auth/sessions/revoke-all').set('x-csrf-token', csrf).send({ confirm: true }).expect(200);
     expect(res.body).toEqual({ ok: true, ended: 2 });
     expect(cookiesOf(res).some((c) => c.startsWith('ga_at=;'))).toBe(true);
     await agent.get('/api/v1/auth/me').expect(401);
@@ -156,7 +156,7 @@ describe('sign out everywhere', () => {
 
   it('from a phone: every phone of the employee is signed out', async () => {
     const e = await signedInEmployee();
-    await request(app).post('/api/v1/auth/sessions/revoke-all').set(bearer(e.access[0]!)).expect(200);
+    await request(app).post('/api/v1/auth/sessions/revoke-all').set(bearer(e.access[0]!)).send({ confirm: true }).expect(200);
     await expectAllSessionsDead(e);
   });
 });
