@@ -1,0 +1,23 @@
+Subject: Confirm your new TimeSync e-mail address
+
+TimeSync
+
+Confirm your new e-mail address
+===============================
+
+Hello Ravi Kumar,
+
+You asked to use ravi.k@acme.test for your TimeSync account.
+
+Enter this code to confirm:
+
+    731590
+
+This expires in 10 minutes. Until you confirm, your old address stays in use.
+
+! We will never ask for this code or link. If you did not ask for this change, ignore this e-mail and change your password.
+
+--
+Questions? Contact TimeSync support: support@timesync.test · +91 80 0000 0000
+You receive this message to keep your TimeSync account secure. It is sent for every such event and cannot be switched off.
+TimeSync never asks for your password or a sign-in code by e-mail, phone or chat.

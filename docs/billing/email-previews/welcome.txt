@@ -1,0 +1,22 @@
+Subject: Welcome to TimeSync, Acme Field Services Pvt Ltd
+
+TimeSync
+
+Welcome to TimeSync
+===================
+
+Hello Ravi Kumar,
+
+Your TimeSync account for Acme Field Services Pvt Ltd is ready.
+
+Plan:       Starter (trial)
+Trial ends: 13 Dec 2026
+
+Next steps: add your workplaces and shifts, invite your team, and ask employees to install the TimeSync app.
+
+Open the TimeSync dashboard: https://app.timesync.test/
+
+--
+Questions? Contact TimeSync support: support@timesync.test · +91 80 0000 0000
+You receive this message because a TimeSync account was created with this e-mail address.
+TimeSync never asks for your password or a sign-in code by e-mail, phone or chat.

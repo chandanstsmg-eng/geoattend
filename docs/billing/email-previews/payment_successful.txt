@@ -1,0 +1,29 @@
+Subject: Payment received: ₹2,360.00 for invoice TS/2026-27/000123
+
+TimeSync
+
+Payment received
+================
+
+Hello Ravi Kumar,
+
+Thank you. We have received your payment. The receipt is attached when available.
+
+Company:         Acme Field Services Pvt Ltd
+Plan:            Business Annual
+Invoice number:  TS/2026-27/000123
+Receipt number:  TSR/2026-27/000045
+Amount received: ₹2,360.00
+Paid on:         10 Dec 2026, 12:12 PM IST
+Method:          UPI
+Reference:       pay_SAMPLE123
+Invoice amount:  ₹2,360.00
+Paid so far:     ₹2,360.00
+Outstanding:     ₹0.00
+
+View the invoice: https://app.timesync.test/billing/invoices/abc
+
+--
+Questions? Contact TimeSync support: support@timesync.test · +91 80 0000 0000
+This is a billing message about your company's TimeSync subscription, sent to its billing contact.
+TimeSync never asks for your password or a sign-in code by e-mail, phone or chat.

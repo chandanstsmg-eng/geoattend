@@ -1,0 +1,25 @@
+Subject: Payment failed for invoice TS/2026-27/000123
+
+TimeSync
+
+Your payment did not go through
+===============================
+
+Hello Ravi Kumar,
+
+A payment for your TimeSync invoice did not succeed. If any amount was debited, it is normally returned by your bank automatically.
+
+Company:        Acme Field Services Pvt Ltd
+Plan:           Business Annual
+Invoice number: TS/2026-27/000123
+Amount:         ₹2,360.00
+Reason:         The bank declined the payment
+Outstanding:    ₹2,360.00
+Due date:       15 Dec 2026
+
+Try the payment again: https://pay.timesync.test/i/abc
+
+--
+Questions? Contact TimeSync support: support@timesync.test · +91 80 0000 0000
+This is a billing message about your company's TimeSync subscription, sent to its billing contact.
+TimeSync never asks for your password or a sign-in code by e-mail, phone or chat.
