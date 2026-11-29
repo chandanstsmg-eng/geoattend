@@ -21,7 +21,7 @@ merged up to 9401a90 (the auth-ui contract fixes) and the three fixes listed bel
 The scripts and raw results (`results.json`, mail sink, API logs) are in the session scratchpad and are not part of the
 product.
 
-## Results: 81 checks, 81 PASS (one passed only after fix 479a187, one after fix 05a0943)
+## Results: 81 checks, 81 PASS (one passed only after fix 479a187, one after fix 05a0943), plus 8 re-tests of the follow-up fixes, all PASS
 
 ### Registration and e-mail OTP
 | # | Case | Result | Evidence |
@@ -52,7 +52,7 @@ product.
 | B1 | 5 wrong codes: `attemptsLeft` 4,3,2,1,0, then the **right** code → `OTP_LOCKED` | PASS | |
 | C1 | Resend before `resendAfter` → 429 `OTP_RESEND_COOLDOWN`, `retryAfterSec` 50–56 | PASS | |
 | C2 | After the cooldown, resend → 202 with a new token. The old token → `OTP_INVALID` | PASS | |
-| C3 | **A resend keeps the per-destination failure budget**: after 5 wrong codes on the first code, the resent code counts down 4,3,2,1,0 (not 5). After 10 failures, a new request for that address → 429 `OTP_TOO_MANY_FAILURES` | PASS | |
+| C3 | **A resend keeps the per-destination failure budget**: after 5 wrong codes on the first code, the resent code counts down 4,3,2,1,0 (not 5). After 10 failures, a new request for that address → 429 `OTP_TOO_MANY_FAILURES` (since 1ed9494 this applies per source; see Follow-up fixes) | PASS | |
 | W10 | Browser: 10th wrong code for a number across two codes → "That code is not right, and no tries are left". "Send a new code" (after the 60 s countdown) → 429 `OTP_TOO_MANY_FAILURES` → "Too many wrong codes in the last hour. For your security, try again in an hour." with no resend button | PASS | e2e-auth-11, -12 |
 
 ### Rate limits
@@ -161,34 +161,39 @@ product.
 
 API `tsc --noEmit` is clean. Only specific test files were run (as instructed); the integrator runs the full suite.
 
-## Open issues (not fixed here)
+## Follow-up fixes (coordinator's list, same day)
 
-1. **Anyone can block someone else's password reset for an hour (medium).** The failure budget (10 wrong codes per address
-   or number and purpose per hour) belongs to the destination. Anyone who knows a person's e-mail or mobile can request reset
-   codes and enter 10 wrong ones. Then every new reset code for that person is refused with `OTP_TOO_MANY_FAILURES` for an hour
-   (shown in C3/W10 with test addresses). This follows NIST guidance against guessing, but it can be used to lock someone out.
-   Options: count failures per destination **and** per network address or device for the lockout, keep a smaller global cap,
-   or add a CAPTCHA after a few failures. Owner: auth-api.
-2. **Sign-in codes count toward the per-account limit (low–medium; from the code, not run).** `issueOtp` for LOGIN passes
-   `userId`, so with `loginOtp=ADMINS/ALL` about 10 sign-ins in an hour, together with other codes, make the password step answer
-   429 `RATE_LIMITED`, and the person cannot sign in until the hour passes. Consider excluding LOGIN from the account count, or a
-   separate higher limit. Owner: auth-api.
-3. **The public forgot-password page offers "Mobile number" when the server has no SMS (low).** With `SMS_PROVIDER=none`,
-   the answer is the usual 202 (a decoy, by design) and no text ever arrives. The signed-in screens hide SMS (W12), but the public
-   page cannot know. A public `smsAvailable` flag (it reveals nothing about accounts) would let the page hide the option. Owner:
-   auth-api + auth-ui.
-4. **Copy (cosmetic):** the account page says "Signing one out takes effect within a few minutes". In the tests it took
-   effect at once (L2/W7).
-5. **Connections reset by the API (low; to investigate).** About 1 in 40 POSTs from Node's fetch got `ECONNRESET` on a
+Each fix was committed on `bl-e2ea` with tests, then re-tested on the live stack (API calls `R*`, browser `W14–W17`).
+
+| Item | Commit | What changed | Tests | Live re-test |
+|---|---|---|---|---|
+| 1. Reset blocked by someone guessing | 1ed9494 | The wrong-code lock counts per **destination + source**: the network address or device that asked for the codes. Only the holder of a challenge token can try codes on it, so a challenge's attempts belong to its requester. Across all sources, `OTP_DESTINATION_FAILURE_CEILING_HOUR` (30) switches the address into **strict mode**: one code per `OTP_STRICT_COOLDOWN_SEC` (900 s) for everyone, never a hard block. The e-mail reset link is never affected. The trade-off is in OTP_AUTHENTICATION_REPORT.md › Guess limits, and production config checks were added | otp-core: the owner is not blocked by an attacker's address or device; strict mode; link while locked (24/24 with item 2) | **R1 PASS**: the attacker's address gets 429 `OTP_TOO_MANY_FAILURES` after 10; the owner from another address gets a code and resets. **R2 PASS**: the reset link e-mail is sent even when requested from the attacker's address |
+| 2. Sign-in codes using up the limits | 1ed9494 | `LOGIN` codes have their own `OTP_MAX_LOGIN_PER_ACCOUNT_HOUR` (30) and are left out of the per-address, per-account, per-device and per-network counts. They follow a correct password, which has its own limiter and lock | otp-core: 4 LOGIN codes with every other limit at 2, then a reset code is still issued, and the 5th LOGIN code meets its own limit | **R3 PASS**: 12 sign-ins with a code in a row all get a code (before, the 6th hit the per-address limit of 5), and a reset code is still issued |
+| 3. Public SMS flag | 6c8259f, 70d8d35 | `GET /api/v1/auth/options` (public) → `{ smsAvailable, codeLength }`. It is in the public-route list, the permission matrix, OpenAPI and the contract. The web and app forgot-password screens show "Mobile number" only when `smsAvailable` is true | otp-core (options); isolation and permission-matrix updated; admin and app `recoveryChannels` | **R4 PASS**. **W16 PASS** (offered with SMS, e2e-auth-19). **W17 PASS** (hidden with `SMS_PROVIDER=none`, e2e-auth-20) |
+| 4. Sign-out wording | d75a5b4 | "Signing one out ends it at once." The app had no such text | — | **W14 PASS** (e2e-auth-17) |
+| 6. 403 `COMPANY_SUSPENDED` = signed out | 70d8d35 | Web: any call answered 403 `COMPANY_SUSPENDED` signs out (cookies cleared through logout) and goes to `/login?reason=suspended`, which explains the suspension. App: such an answer calls `authLost` (credentials cleared, queued items kept, as for 401), and the sign-in screen says the company is suspended. Also fixed: the app's outbox used to mark queued events answered 403 `COMPANY_SUSPENDED` as *refused*; they are now kept for the next sign-in | admin `signedOutReason` / `signInNotice` (117/117); app `isSuspended` / `signOutNotice`, outbox `classify` (88/88); `tsc` clean in admin, app and API | **W15 PASS**: the platform suspends the company while the dashboard is open, the next page load lands on `/login?reason=suspended` with the notice and no session cookie (e2e-auth-18). The app was tested by unit tests only (no device) |
+
+Test runs for these fixes (specific files, `--maxWorkers=1`): otp-core 24/24, otp-flows + otp-sms + auth-recovery-reset 55/55,
+otp-core + permission-matrix + isolation 73/73, security + deploy-config 58/58; admin `npm test` 117/117; app `npm test`
+88/88. The full suite was not run (the integrator runs it).
+
+Note on commit order: 6c8259f's web forgot page uses `recoveryChannels` from `apps/admin/lib/auth-flow.ts`, which arrives in
+70d8d35. Take both commits together.
+
+## Remaining notes
+
+1. **Connections reset by the API (low; not fixed, as agreed).** About 1 in 40 POSTs from Node's fetch got `ECONNRESET` on a
    reused keep-alive connection, mostly right after a 4xx answer. The request never reached the API log, and the harness retried
-   once. Phones (OkHttp/NSURLSession) usually retry this on their own, but it should be checked (Express 5 keep-alive after error
-   answers). Owner: integrator.
-6. **Suspension answers 403 instead of 401 (note).** While a company is suspended its sessions get `403 COMPANY_SUSPENDED`
-   (refresh tokens are revoked, so after reactivation they are 401). The contract says "end their sessions at once", which holds
-   in effect. The clients should treat 403 `COMPANY_SUSPENDED` as signed out.
-7. **Environment notes:** in this worktree layout, `next dev` needs `--webpack`. A company that signs up inside a `*_demo`
+   once. Phones (OkHttp/NSURLSession) usually retry this on their own, but it is worth checking Express 5 keep-alive after error
+   answers. Owner: integrator.
+2. **What the per-source lock leaves open (documented trade-off).** People behind one shared address (an office NAT) are one
+   source, so one of them guessing can block the others' codes for that address for an hour. They can still use the link, or
+   another network or the app's own device. The issue limit per address (`OTP_MAX_PER_DESTINATION_HOUR`, 5 codes an hour) still
+   lets someone use up a person's reset **codes** for an hour by requesting 5. The reset link has its own per-address limit
+   (5 an hour, in memory). With e-mail that remains a way back; with a mobile-only account there is no link. If that matters,
+   count issued codes per destination + source as well (a later change).
+3. **Environment notes:** in this worktree layout, `next dev` needs `--webpack`. A company that signs up inside a `*_demo`
    database shows the "Sample company" banner. That is an artefact of the demo database, not of auth.
-
 ## Not testable here
 - **Real SMS** (MSG91/Twilio, DLT templates) and **real e-mail delivery**: no credentials. The `log` SMS provider and a local SMTP
   sink were used. The mail agent's outbox (migration 053) is not on this branch.
@@ -202,4 +207,5 @@ API `tsc --noEmit` is clean. Only specific test files were run (as instructed); 
 `-05-account-sessions-sms-available`, `-06-account-change-email-code`, `-07-account-sign-out-all-confirm`, `-08-after-sign-out-all`,
 `-09-forgot-mobile-code-and-new-password`, `-10-forgot-done-back-to-sign-in`, `-11-forgot-tries-used-up`,
 `-12-forgot-too-many-wrong-codes`, `-13-settings-deletion-request-open`, `-14-settings-deletion-acknowledged`,
-`-15-account-no-sms-provider`, `-16-signup-code-length-8`.
+`-15-account-no-sms-provider`, `-16-signup-code-length-8`, `-17-account-sign-out-wording`, `-18-signed-out-company-suspended`,
+`-19-forgot-with-sms`, `-20-forgot-without-sms`.
