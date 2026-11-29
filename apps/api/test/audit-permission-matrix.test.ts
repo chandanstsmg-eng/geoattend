@@ -50,6 +50,7 @@ const MATRIX = `
   POST   /api/v1/auth/login/verify-otp                              PUBLIC
   POST   /api/v1/auth/otp/resend                                    PUBLIC
   POST   /api/v1/auth/signup/request-otp                            PUBLIC
+  GET    /api/v1/auth/options                                       PUBLIC
   POST   /api/v1/auth/password-reset/request-otp                    PUBLIC
   POST   /api/v1/auth/password-reset/confirm-otp                    PUBLIC
   GET    /api/v1/auth/account                                       EOSMA

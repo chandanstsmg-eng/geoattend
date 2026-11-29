@@ -3455,6 +3455,32 @@
         }
       }
     },
+    "/api/v1/auth/options": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "What the sign-in and recovery screens may offer before anyone signs in (says nothing about any account)",
+        "security": [],
+        "x-access": "public",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/password-reset/request-otp": {
       "post": {
         "tags": [
@@ -24296,7 +24322,7 @@
         "tags": [
           "platform-billing"
         ],
-        "summary": "Renew: the next term starts the day after the current one ends (or today); optionally on another plan",
+        "summary": "Renew: the next term starts the day after the current one ends (or today); optionally on another plan. A lapsed subscription (ended, suspended, read-only for non-payment) stays view only until the first renewal invoice is paid, unless `reactivateNow` (reason required)",
         "security": [
           {
             "bearer": []
@@ -24347,6 +24373,9 @@
                   "reason": {
                     "type": "string",
                     "maxLength": 500
+                  },
+                  "reactivateNow": {
+                    "type": "boolean"
                   }
                 },
                 "additionalProperties": false

@@ -449,6 +449,14 @@ mount(authRouter, '/api/v1/auth', 'auth', [
     },
   }),
   route({
+    method: 'get',
+    path: '/options',
+    summary: 'What the sign-in and recovery screens may offer before anyone signs in (says nothing about any account)',
+    access: 'public',
+    // Server settings only: whether codes can go by SMS (hide "Mobile number" on forgot password when not) and the code length.
+    handler: async () => ({ smsAvailable: smsAvailable(), codeLength: Math.min(10, Math.max(4, config.otp.length || 6)) }),
+  }),
+  route({
     method: 'post',
     path: '/password-reset/request-otp',
     summary: 'Send a password-reset code by e-mail or to the verified mobile (same answer whether or not the account exists)',
@@ -543,9 +551,9 @@ mount(authRouter, '/api/v1/auth', 'auth', [
       const rows = await q(
         `SELECT rt.family_id, rt.client, rt.device_id, min(rt.created_at) AS signed_in_at, max(rt.created_at) AS last_active_at, max(rt.expires_at) AS expires_at,
                 (array_agg(rt.user_agent ORDER BY rt.created_at) FILTER (WHERE rt.user_agent IS NOT NULL))[1] AS user_agent,
-                d.platform, d.model, d.last_seen_at
+                d.platform, COALESCE(d.model, d.model_hint) AS model, d.last_seen_at
          FROM refresh_tokens rt LEFT JOIN device_registrations d ON d.user_id = rt.user_id AND d.device_id = rt.device_id
-         WHERE rt.user_id = $1 GROUP BY rt.family_id, rt.client, rt.device_id, d.platform, d.model, d.last_seen_at
+         WHERE rt.user_id = $1 GROUP BY rt.family_id, rt.client, rt.device_id, d.platform, d.model, d.model_hint, d.last_seen_at
          HAVING bool_or(rt.revoked_at IS NULL AND rt.expires_at > now()) ORDER BY max(rt.created_at) DESC`,
         [user.id],
       );

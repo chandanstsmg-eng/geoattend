@@ -90,6 +90,7 @@ API_SECURITY_REPORT.md, AUTHZ-01.
 | POST | `/api/v1/auth/login/verify-otp` | yes | yes (public) | yes (public) | yes (public) | yes (public) | yes (public) | - |
 | POST | `/api/v1/auth/otp/resend` | yes | yes (public) | yes (public) | yes (public) | yes (public) | yes (public) | - |
 | POST | `/api/v1/auth/signup/request-otp` | yes | yes (public) | yes (public) | yes (public) | yes (public) | yes (public) | - |
+| GET | `/api/v1/auth/options` | yes | yes (public) | yes (public) | yes (public) | yes (public) | yes (public) | - |
 | POST | `/api/v1/auth/password-reset/request-otp` | yes | yes (public) | yes (public) | yes (public) | yes (public) | yes (public) | - |
 | POST | `/api/v1/auth/password-reset/confirm-otp` | yes | yes (public) | yes (public) | yes (public) | yes (public) | yes (public) | - |
 | GET | `/api/v1/auth/account` | 401 | yes | team | sites | yes | yes | 401 |

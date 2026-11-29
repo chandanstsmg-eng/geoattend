@@ -7,8 +7,8 @@
  */
 import { API_URL } from '../config';
 import { randomUUID } from 'expo-crypto';
-import { refreshRequestFor, sessionIsGone, singleFlight } from './auth-rules';
-import { clearCredentials, getRefreshRequest, getTokens, setRefreshRequest, setTokens } from '../secure';
+import { isSuspended, refreshRequestFor, requestHeaders, sessionIsGone, singleFlight } from './auth-rules';
+import { clearCredentials, getDeviceId, getRefreshRequest, getTokens, setRefreshRequest, setTokens } from '../secure';
 import type { RefreshResponse } from './types';
 
 export class ApiError extends Error {
@@ -119,10 +119,9 @@ export interface RequestOptions {
 
 export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   const { method = 'GET', body, auth = true, timeoutMs = 20_000 } = opts;
+  const deviceId = await getDeviceId().catch(() => null);
   const send = async (token: string | null) => {
-    const headers: Record<string, string> = { Accept: 'application/json' };
-    if (body !== undefined) headers['Content-Type'] = 'application/json';
-    if (auth && token) headers.Authorization = `Bearer ${token}`;
+    const headers = requestHeaders({ json: body !== undefined, token: auth ? token : null, deviceId });
     return rawFetch(`/api/v1${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }, timeoutMs);
   };
 
@@ -139,7 +138,12 @@ export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T
       throw await toApiError(res);
     }
   }
-  if (!res.ok) throw await toApiError(res);
+  if (!res.ok) {
+    const err = await toApiError(res);
+    // The company was suspended: the sign-in is over (as for a 401), queued items stay on the phone.
+    if (auth && isSuspended(err.status, err.code)) await authLost(err.code);
+    throw err;
+  }
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
 }

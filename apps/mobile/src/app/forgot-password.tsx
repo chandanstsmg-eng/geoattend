@@ -1,10 +1,10 @@
 /** Forgotten password, by a one-time code sent to the work e-mail or the verified mobile. Ends with "sign in again". */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { ApiError, api } from '../lib/api/client';
-import { looksLikeEmail, normalizeMobile, otpMessage, passwordProblem, type Challenge } from '../lib/auth-flow';
+import { looksLikeEmail, normalizeMobile, otpMessage, passwordProblem, recoveryChannels, type Challenge } from '../lib/auth-flow';
 import { colors, font, radius, space } from '../lib/theme';
 import { Banner, Body, Button, Card, Field, Gap, H2, Muted } from '../components/ui';
 import { NewPassword, OtpStep } from '../components/otp';
@@ -13,6 +13,11 @@ type Via = 'email' | 'phone';
 
 export default function ForgotPasswordScreen() {
   const [via, setVia] = useState<Via>('email');
+  // Codes by text message only when the server can send them (GET /auth/options); until it answers, e-mail only.
+  const [channels, setChannels] = useState<Via[]>(['email']);
+  useEffect(() => {
+    api<{ smsAvailable: boolean }>('/auth/options', { auth: false }).then((o) => setChannels(recoveryChannels(o)), () => setChannels(['email']));
+  }, []);
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [challenge, setChallenge] = useState<Challenge | null>(null);
@@ -73,9 +78,11 @@ export default function ForgotPasswordScreen() {
               />
             ) : (
               <>
+                {channels.length > 1 ? (
+                <>
                 <H2>Send the code to</H2>
                 <View style={s.segment} accessibilityRole="radiogroup">
-                  {(['email', 'phone'] as const).map((v) => (
+                  {channels.map((v) => (
                     <Text
                       key={v}
                       onPress={() => {
@@ -91,6 +98,8 @@ export default function ForgotPasswordScreen() {
                   ))}
                 </View>
                 <Gap size={space.md} />
+                </>
+                ) : null}
                 {via === 'email' ? (
                   <Field label="Work email" value={email} onChangeText={setEmail} autoCapitalize="none" autoComplete="email" keyboardType="email-address" textContentType="username" placeholder="name@company.com" />
                 ) : (

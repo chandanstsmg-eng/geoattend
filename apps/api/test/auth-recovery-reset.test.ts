@@ -183,6 +183,20 @@ describe('the sessions list', () => {
     const list = (await request(app).get('/api/v1/auth/sessions').set(bearer(r.body.accessToken)).expect(200)).body;
     expect(list[0]).toMatchObject({ client: 'mobile', deviceId, platform: 'android', model: 'Pixel 8', userAgent: 'TimeSync/2.4 okhttp', current: true });
   });
+
+  it('a phone that has not reported its details yet shows the model it gave at sign-in', async () => {
+    // Found in the auth end-to-end run: the app sends `model` with /login (stored as model_hint); the list showed null
+    // until the phone's own device report filled `model`.
+    const emp = await createEmployee();
+    const deviceId = `dev-${crypto.randomUUID()}`;
+    await q(`INSERT INTO device_registrations (user_id, device_id, platform, model_hint, status) VALUES ($1, $2, 'android', 'Galaxy A15', 'APPROVED')`, [emp.id, deviceId]);
+    const r = await request(app).post('/api/v1/auth/login').send({ email: emp.email, password: PASSWORD, client: 'mobile', deviceId, platform: 'android', model: 'Galaxy A15' }).expect(200);
+    const list = (await request(app).get('/api/v1/auth/sessions').set(bearer(r.body.accessToken)).expect(200)).body;
+    expect(list[0]).toMatchObject({ client: 'mobile', deviceId, platform: 'android', model: 'Galaxy A15', current: true });
+    // The reported model wins once there is one.
+    await q(`UPDATE device_registrations SET model = 'SM-A155F' WHERE device_id = $1`, [deviceId]);
+    expect((await request(app).get('/api/v1/auth/sessions').set(bearer(r.body.accessToken)).expect(200)).body[0].model).toBe('SM-A155F');
+  });
 });
 
 describe('deactivation and suspension end sessions at once', () => {

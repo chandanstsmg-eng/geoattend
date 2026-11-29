@@ -35,8 +35,20 @@ reset code.
   old one (request or resend).
 - **Guess limits:** `OTP_MAX_ATTEMPTS` (5) per challenge, then `OTP_LOCKED`. Also, per NIST SP 800-63B, a resend
   does **not** reset the budget: at most `OTP_MAX_FAILURES_PER_DESTINATION_HOUR` (10) wrong codes per destination
-  and purpose per hour, counted across every challenge. After that, checks and new codes answer
-  `429 OTP_TOO_MANY_FAILURES` until the hour has passed (tested: resend-then-guess stops at 10).
+  and purpose per hour, counted across every challenge **from one source** (the network address or device that asked
+  for the codes). After that, that source's checks and new codes answer `429 OTP_TOO_MANY_FAILURES` until the hour has
+  passed (tested: resend-then-guess stops at 10). Another source, such as the owner on their own phone or network, is not
+  blocked. Across all sources, `OTP_DESTINATION_FAILURE_CEILING_HOUR` (30) wrong codes put the address or number into
+  strict mode: one code per `OTP_STRICT_COOLDOWN_SEC` (900 s) for everyone, which never blocks outright. The e-mail reset
+  link is not affected by either.
+  - *Trade-off (changed in the phase 24 end-to-end run):* a per-destination lock stops guessing best but lets anyone
+    lock a person out of reset by entering wrong codes for their address. Per-source locking removes that, at a cost:
+    someone rotating addresses and devices gets 10 guesses per source until the ceiling. After that, strict mode allows
+    about 4 codes × 5 tries an hour, which with 6 digits is about 2×10⁻⁵ per hour. People behind one shared address (an
+    office NAT) share a source: one of them guessing can block the others' codes for that address, but not the link.
+  - Sign-in codes (`LOGIN`, issued only after the right password) have their own budget, `OTP_MAX_LOGIN_PER_ACCOUNT_HOUR`
+    (30). They are not counted in the per-address, per-account, per-device or per-network limits, so frequent sign-ins
+    with `loginOtp` on do not block resets, changes or a shared office address.
 - **Resend cooldown:** `OTP_RESEND_COOLDOWN_SEC` (60) → `429 OTP_RESEND_COOLDOWN` with `retryAfterSec`. Sign-in
   skips it (the password is the gate).
 - **Rate limits:** two layers.
@@ -127,7 +139,9 @@ Results: the 4 new files give **74 passed / 74**. `npx tsc --noEmit` is clean. F
 | `OTP_TTL_SEC` | 300 | 60–900 |
 | `OTP_RESEND_COOLDOWN_SEC` | 60 | 30–600 |
 | `OTP_MAX_ATTEMPTS` | 5 | 1–10 |
-| `OTP_MAX_FAILURES_PER_DESTINATION_HOUR` | 10 | 3–50 |
+| `OTP_MAX_FAILURES_PER_DESTINATION_HOUR` (per source) | 10 | 3–50 |
+| `OTP_DESTINATION_FAILURE_CEILING_HOUR` / `OTP_STRICT_COOLDOWN_SEC` | 30 / 900 | ≥ the per-source budget, ≤ 200 / 300–3600 |
+| `OTP_MAX_LOGIN_PER_ACCOUNT_HOUR` | 30 | — |
 | `OTP_LENGTH` | 6 | 6–10 |
 | `OTP_MAX_PER_DESTINATION_HOUR` / `_PER_ACCOUNT_HOUR` / `_PER_DEVICE_HOUR` / `_PER_IP_HOUR` | 5 / 10 / 10 / 30 | — |
 | `OTP_DEFAULT_COUNTRY_CODE` | 91 | — |

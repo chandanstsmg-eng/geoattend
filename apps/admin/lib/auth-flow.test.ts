@@ -156,3 +156,20 @@ test('sessions: names from the phone or the browser, this device first', () => {
   ];
   assert.deepEqual(sortSessions(rows).map((r) => r.id), ['me', 'new', 'old']);
 });
+
+test('signed out: 401 is an expired sign-in, 403 COMPANY_SUSPENDED a suspended company, other errors are not', async () => {
+  const { signedOutReason, signInNotice } = await import('./auth-flow.ts');
+  assert.equal(signedOutReason(401, 'UNAUTHENTICATED'), 'expired');
+  assert.equal(signedOutReason(403, 'COMPANY_SUSPENDED'), 'suspended');
+  assert.equal(signedOutReason(403, 'FORBIDDEN'), null);
+  assert.equal(signedOutReason(403, 'COMPANY_READ_ONLY'), null);
+  assert.match(signInNotice('suspended')!, /suspended/);
+  assert.equal(signInNotice(null), null);
+});
+
+test('forgot password offers the mobile number only when the server can send SMS', async () => {
+  const { recoveryChannels } = await import('./auth-flow.ts');
+  assert.deepEqual(recoveryChannels({ smsAvailable: true }), ['email', 'phone']);
+  assert.deepEqual(recoveryChannels({ smsAvailable: false }), ['email']);
+  assert.deepEqual(recoveryChannels(null), ['email']);
+});

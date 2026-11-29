@@ -101,20 +101,35 @@ export async function issueOtp(input: IssueOtpInput): Promise<ChallengeView> {
     tx(async (db) => {
       // One issuer at a time per destination, so two simultaneous requests cannot both pass the limits.
       await q('SELECT pg_advisory_xact_lock(hashtextextended($1, 50))', [destHash], db);
+      // Sign-in codes (after a correct password) have their own per-account budget and are left out of the other counts,
+      // so signing in a few times does not use up the codes for a reset or a change, nor an office's shared address.
       const counts = await one(
-        `SELECT count(*) FILTER (WHERE destination_hash = $1)::int AS dest,
-                count(*) FILTER (WHERE $2::uuid IS NOT NULL AND user_id = $2::uuid)::int AS account,
-                count(*) FILTER (WHERE $3::text IS NOT NULL AND device_id = $3)::int AS device,
-                count(*) FILTER (WHERE $4::text IS NOT NULL AND ip = $4)::int AS ip,
-                COALESCE(sum(attempts) FILTER (WHERE destination_hash = $1 AND purpose = $5), 0)::int AS failures
+        `SELECT count(*) FILTER (WHERE destination_hash = $1 AND purpose <> 'LOGIN')::int AS dest,
+                count(*) FILTER (WHERE $2::uuid IS NOT NULL AND user_id = $2::uuid AND purpose <> 'LOGIN')::int AS account,
+                count(*) FILTER (WHERE $2::uuid IS NOT NULL AND user_id = $2::uuid AND purpose = 'LOGIN')::int AS login_account,
+                count(*) FILTER (WHERE $3::text IS NOT NULL AND device_id = $3 AND purpose <> 'LOGIN')::int AS device,
+                count(*) FILTER (WHERE $4::text IS NOT NULL AND ip = $4 AND purpose <> 'LOGIN')::int AS ip,
+                COALESCE(sum(attempts) FILTER (WHERE destination_hash = $1 AND purpose = $5
+                  AND (ip IS NOT DISTINCT FROM $4 OR ($3::text IS NOT NULL AND device_id = $3))), 0)::int AS source_failures,
+                COALESCE(sum(attempts) FILTER (WHERE destination_hash = $1 AND purpose = $5), 0)::int AS failures,
+                extract(epoch FROM now() - max(created_at) FILTER (WHERE destination_hash = $1 AND purpose = $5))::float AS since_last
          FROM otp_challenges
          WHERE created_at > now() - interval '1 hour'
            AND (destination_hash = $1 OR user_id = $2::uuid OR device_id = $3 OR ip = $4)`,
         [destHash, input.userId, deviceId, ip, input.purpose],
         db,
       );
-      if (counts.failures >= o.maxFailuresPerDestinationHour) throw tooManyFailures();
-      if (counts.dest >= o.perDestinationHour || counts.account >= o.perAccountHour || counts.device >= o.perDeviceHour || counts.ip >= o.perIpHour) throw rateLimited();
+      // Wrong codes from THIS network address or device for this address/number: only this source is refused, so whoever
+      // guesses cannot lock the owner out (the owner asks from elsewhere). See OTP_AUTHENTICATION_REPORT.md › trade-offs.
+      if (counts.source_failures >= o.maxFailuresPerDestinationHour) throw tooManyFailures();
+      if (input.purpose === 'LOGIN') {
+        if (counts.login_account >= o.loginPerAccountHour) throw rateLimited();
+      } else if (counts.dest >= o.perDestinationHour || counts.account >= o.perAccountHour || counts.device >= o.perDeviceHour || counts.ip >= o.perIpHour) throw rateLimited();
+      // Many wrong codes from many sources: strict mode, one code per strictCooldownSec for everyone, never a hard block.
+      const strict = counts.failures >= o.destinationFailureCeilingHour;
+      if (strict && counts.since_last !== null && counts.since_last < o.strictCooldownSec) {
+        throw new HttpError(429, 'OTP_RESEND_COOLDOWN', 'A code was sent a moment ago. Wait before asking for another.', { retryAfterSec: Math.max(1, Math.ceil(o.strictCooldownSec - counts.since_last)) });
+      }
       if (input.cooldown !== false) {
         const open = await one(
           `SELECT ceil(extract(epoch FROM resend_after - now()))::int AS wait FROM otp_challenges
@@ -134,7 +149,7 @@ export async function issueOtp(input: IssueOtpInput): Promise<ChallengeView> {
         `INSERT INTO otp_challenges (id, purpose, channel, destination_hash, user_id, ticket_hash, code_hash, destination_box, expires_at, max_attempts, resend_after, decoy, context, ip, device_id)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8, now() + make_interval(secs => $9), $10, now() + make_interval(secs => $11), $12, $13, $14, $15)
          RETURNING expires_at, resend_after`,
-        [id, input.purpose, input.channel, destHash, input.userId, sha256(ticket), codeHash(id, code), encryptField(to, BOX_CONTEXT(id)), o.ttlSec, o.maxAttempts, o.resendCooldownSec, !!input.decoy, JSON.stringify(input.context ?? {}), ip, deviceId],
+        [id, input.purpose, input.channel, destHash, input.userId, sha256(ticket), codeHash(id, code), encryptField(to, BOX_CONTEXT(id)), o.ttlSec, o.maxAttempts, strict ? Math.max(o.strictCooldownSec, o.resendCooldownSec) : o.resendCooldownSec, !!input.decoy, JSON.stringify(input.context ?? {}), ip, deviceId],
         db,
       );
       if (input.onIssued) await input.onIssued(id, db);
@@ -205,7 +220,7 @@ export async function verifyOtp<T>(challengeToken: string, code: string, purpose
   const outcome = await asSystem(() =>
     tx(async (db) => {
       const row = await one(
-        `SELECT id, purpose, channel, user_id, destination_hash, code_hash, context, decoy, attempts, max_attempts,
+        `SELECT id, purpose, channel, user_id, destination_hash, code_hash, context, decoy, attempts, max_attempts, ip, device_id,
                 consumed_at, superseded_at, expires_at <= now() AS expired
          FROM otp_challenges WHERE ticket_hash = $1 FOR UPDATE`,
         [sha256(String(challengeToken))],
@@ -214,12 +229,16 @@ export async function verifyOtp<T>(challengeToken: string, code: string, purpose
       if (!row || !purposes.includes(row.purpose) || row.consumed_at || row.superseded_at) return { error: 'INVALID' as const };
       if (row.expired) return { error: 'EXPIRED' as const };
       if (row.attempts >= row.max_attempts) return { error: 'LOCKED' as const };
-      // Wrong codes for this destination and purpose over the last hour, across resent codes: a resend never
-      // gives a fresh guess budget. Decoys count the same way, so the answer says nothing about the account.
+      // Wrong codes for this destination and purpose over the last hour from the source that asked for this code (its
+      // network address or device), across resent codes: a resend never gives a fresh guess budget. Only the holder of a
+      // challenge token can try codes on it, so a challenge's attempts belong to whoever asked for it; someone else's
+      // guesses therefore never count against the owner's own code. Decoys count the same way.
       const budget = config.otp.maxFailuresPerDestinationHour;
       const prior = await one(
-        `SELECT COALESCE(sum(attempts), 0)::int AS n FROM otp_challenges WHERE destination_hash = $1 AND purpose = $2 AND created_at > now() - interval '1 hour'`,
-        [row.destination_hash, row.purpose],
+        `SELECT COALESCE(sum(attempts), 0)::int AS n FROM otp_challenges
+         WHERE destination_hash = $1 AND purpose = $2 AND created_at > now() - interval '1 hour'
+           AND (ip IS NOT DISTINCT FROM $3 OR ($4::text IS NOT NULL AND device_id = $4))`,
+        [row.destination_hash, row.purpose, row.ip, row.device_id],
         db,
       );
       if (prior.n >= budget) return { error: 'DESTINATION_LOCKED' as const };

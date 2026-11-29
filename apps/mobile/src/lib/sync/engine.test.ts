@@ -374,3 +374,10 @@ test('a batch retried after a timeout the server had in fact processed is harmle
   assert.equal(d.read().items.length, 0);
   assert.equal(stored.size, 2);
 });
+
+test('a suspended company (403 COMPANY_SUSPENDED) signs the phone out like a 401: queued events are kept, not refused', () => {
+  assert.equal(classify({ status: 403, code: 'COMPANY_SUSPENDED', message: '' }), 'signed-out');
+  assert.equal(classify({ status: 401, code: 'UNAUTHENTICATED', message: '' }), 'signed-out');
+  // Other 403s keep their meaning.
+  assert.equal(classify({ status: 403, code: 'FORBIDDEN', message: '' }), 'refused');
+});

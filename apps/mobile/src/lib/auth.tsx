@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, onAuthLost, setAccessTokenMemo } from './api/client';
+import { signOutNotice } from './api/auth-rules';
 import type { ApiUser, LoginResponse } from './api/types';
 import type { Challenge } from './auth-flow';
 import { deviceInfo, registerDevice } from './device';
@@ -63,11 +64,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Refresh failure anywhere (UI or background task) → back to login.
   useEffect(
     () =>
-      onAuthLost(() => {
+      onAuthLost((reason) => {
         queryClient.clear();
         void reloadOutbox().catch(() => undefined);
         setUser(null);
-        setNotice('Your session has expired. Please sign in again.');
+        setNotice(signOutNotice(reason));
         setStatus('signedOut');
       }),
     [],

@@ -336,6 +336,8 @@ describe('every route', () => {
       // The code step of a sign-in the company protects with a one-time code: needs the token the password gave (lib/otp.ts).
       '/api/v1/auth/login/verify-otp',
       '/api/v1/auth/logout',
+      // Server settings for the sign-in screens (SMS available, code length); nothing about any account.
+      '/api/v1/auth/options',
       // A new code for a challenge someone already holds.
       '/api/v1/auth/otp/resend',
       // Reset by one-time code: same answer whether or not the account exists (decoys).

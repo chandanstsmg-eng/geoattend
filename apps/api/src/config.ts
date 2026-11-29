@@ -192,9 +192,23 @@ export const config = {
     maxAttempts: int('OTP_MAX_ATTEMPTS', 5),
     /**
      * Wrong codes per destination and purpose per hour, across resent codes (NIST SP 800-63B: a resend must not reset
-     * the guess budget). Past it, codes for that address/number are refused until the hour has passed.
+     * the guess budget), counted per SOURCE: the network address or device that asked for the codes. Past it, that
+     * source gets no more codes for that address/number until the hour has passed (429 OTP_TOO_MANY_FAILURES); another
+     * source (the real owner) is not blocked by it.
      */
     maxFailuresPerDestinationHour: int('OTP_MAX_FAILURES_PER_DESTINATION_HOUR', 10),
+    /**
+     * Wrong codes per destination and purpose per hour from ALL sources together (someone rotating addresses and
+     * devices). Past it nobody is refused outright: new codes for that address/number go into a strict mode with one
+     * code per OTP_STRICT_COOLDOWN_SEC, which caps guessing at a few codes an hour without locking the owner out.
+     */
+    destinationFailureCeilingHour: int('OTP_DESTINATION_FAILURE_CEILING_HOUR', 30),
+    strictCooldownSec: int('OTP_STRICT_COOLDOWN_SEC', 900),
+    /**
+     * Sign-in codes per account per hour. They follow a correct password (which has its own limits and lock), so they
+     * have their own, higher budget and do not count toward the other per-account, per-address and per-device limits.
+     */
+    loginPerAccountHour: int('OTP_MAX_LOGIN_PER_ACCOUNT_HOUR', 30),
     /** Digits per code (4–10; production 6–10). 6 is below OWASP ASVS 5.0's 20 bits: see OTP_AUTHENTICATION_REPORT.md. */
     length: int('OTP_LENGTH', 6),
     /** Codes issued per hour (database counts, all purposes) before 429 RATE_LIMITED. */
@@ -451,6 +465,10 @@ export function otpSmsConfigErrors(env: Record<string, string | undefined>) {
   if (!Number.isInteger(length) || length < 6 || length > 10) e.push('OTP_LENGTH must be between 6 and 10 digits in production (default 6).');
   const failures = get('OTP_MAX_FAILURES_PER_DESTINATION_HOUR') ? Number(get('OTP_MAX_FAILURES_PER_DESTINATION_HOUR')) : 10;
   if (!Number.isInteger(failures) || failures < 3 || failures > 50) e.push('OTP_MAX_FAILURES_PER_DESTINATION_HOUR must be between 3 and 50 (default 10).');
+  const ceilingHour = get('OTP_DESTINATION_FAILURE_CEILING_HOUR') ? Number(get('OTP_DESTINATION_FAILURE_CEILING_HOUR')) : 30;
+  if (!Number.isInteger(ceilingHour) || ceilingHour < failures || ceilingHour > 200) e.push('OTP_DESTINATION_FAILURE_CEILING_HOUR must be at least OTP_MAX_FAILURES_PER_DESTINATION_HOUR and at most 200 (default 30).');
+  const strictCooldown = get('OTP_STRICT_COOLDOWN_SEC') ? Number(get('OTP_STRICT_COOLDOWN_SEC')) : 900;
+  if (!Number.isInteger(strictCooldown) || strictCooldown < 300 || strictCooldown > 3600) e.push('OTP_STRICT_COOLDOWN_SEC must be between 300 and 3600 seconds (default 900).');
   const cooldown = get('OTP_RESEND_COOLDOWN_SEC') ? Number(get('OTP_RESEND_COOLDOWN_SEC')) : 60;
   if (!Number.isInteger(cooldown) || cooldown < 30 || cooldown > 600) e.push('OTP_RESEND_COOLDOWN_SEC must be between 30 and 600 seconds (default 60).');
   if (get('SIGNUP_EMAIL_OTP') && !bool2(env.SIGNUP_EMAIL_OTP, true)) e.push('SIGNUP_EMAIL_OTP must not be turned off in production: a company owner must prove their e-mail address.');
