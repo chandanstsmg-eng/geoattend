@@ -61,6 +61,7 @@ const PAGES: Record<string, readonly AdminRole[]> = {
   '/reports/employee-month': OPS,
   '/notifications': ALL,
   '/privacy': ALL,
+  '/account': ALL,
 };
 
 const matches = (href: string, path: string) => (href === '/' ? path === '/' : path === href || path.startsWith(`${href}/`));
