@@ -161,7 +161,7 @@ Payment (payments agent, `API-CONTRACT-PAYMENTS.md`): `POST /api/v1/billing/invo
 | POST | `/companies/:id/subscription/reactivate` | `{ reason }` | `CompanyBilling` |
 | POST | `/companies/:id/subscription/cancel` | `{ reason, endsOn?: date }` | `CompanyBilling` (future un-invoiced instalments CANCELLED) |
 | PUT | `/companies/:id/billing-profile` | as company `PUT /profile` | `BillingProfile` |
-| PATCH | `/companies/:id/instalments/:instalmentId` | `{ dueOn?, amountPaise?, reason }` | `CompanyBilling` — only before it is invoiced; amount changes move the difference to the commitment (audited) |
+| PATCH | `/companies/:id/instalments/:instalmentId` | `{ dueOn, reason }` | `CompanyBilling` — moves the due date, only before it is invoiced (audited). Amounts are not edited: waive, or void + credit note |
 | POST | `/companies/:id/instalments/:instalmentId/waive` | `{ reason }` | `CompanyBilling` — not for invoiced instalments (void the invoice first) |
 | POST | `/companies/:id/instalments/:instalmentId/invoice` | — | `Invoice` — issue its invoice now |
 | POST | `/companies/:id/invoices/:invoiceId/void` | `{ reason, reissue?: boolean }` | `{ invoice: Invoice, creditNote: Invoice }` — only unpaid invoices; credit note for the full value; `reissue` puts the instalment back to be invoiced again (e.g. after the buyer's GSTIN is fixed) |
@@ -189,7 +189,8 @@ interface AssignInput { planId: string; startsOn: string; billingFrequency?: Fre
   replaceCurrent?: boolean /* required when the company already has a current subscription */; reason?: string }
 
 interface Reminders { enabled: boolean; offsets: number[] /* days from due date, default [-7,-3,-1,0,1,3,7] */; notifyPlatformAdmins: boolean }
-interface Invoicing { invoicePrefix: string; creditNotePrefix: string; receiptPrefix: string; issueAdvanceDays: number }
+interface Invoicing { invoicePrefix: string /* default TS */; creditNotePrefix: string /* TSCN */; receiptPrefix: string /* TSRC */; issueAdvanceDays: number /* 7 */ }
+// Numbers: `<prefix>/<yyyy of FY as 2627>/<6 digits>`, e.g. TS/2627/000001 — at most 16 characters (rule 46(b)); prefixes ≤ 4 chars A-Z 0-9 -.
 
 interface Dashboard {
   companies: { total: number; active: number; trial: number; suspended: number; readOnly: number; withPlan: number };
@@ -222,7 +223,7 @@ Errors (platform): `UNKNOWN_PLAN`, `PLAN_INACTIVE`, `PLAN_CODE_TAKEN` (409), `HA
 `replaceCurrent: true`), `DISCOUNT_REASON_REQUIRED`, `DISCOUNT_TOO_LARGE`, `BAD_SCHEDULE` (custom amounts must add up to
 the commitment; due dates inside the term, in order), `BAD_FREQUENCY` (the term is not a whole number of periods),
 `NO_SUBSCRIPTION` (404), `ALREADY_INVOICED` (409), `INVOICE_PAID` (409, cannot void a paid invoice — refund instead),
-`BAD_PREFIX` (number would exceed 16 characters), `INVALID_GSTIN`, `UNKNOWN_STATE`.
+`BAD_PREFIX` (number would exceed 16 characters), `INVALID_GSTIN`, `UNKNOWN_STATE`, `STATE_REQUIRED`, `SAC_REQUIRED` (409: a seller GSTIN is set but the plan has no SAC — tax invoices are refused until the platform enters the CA-confirmed SAC), `NOT_SCHEDULED`, `INVOICE_VOID`.
 
 ## Ledger (TypeScript, for the payments agent) — `modules/billing/ledger.ts`
 
@@ -252,3 +253,4 @@ amountPaidPaise, amountPaid, outstandingPaise, outstanding, payLink, supportEmai
 ## Changelog
 
 - 2026-11-29: first version.
+- 2026-11-29 (2): numbers `TS/2627/000001` (GST research); default prefixes TS / TSCN / TSRC; PATCH instalment moves the due date only; `SAC_REQUIRED`; plan SAC and GST rate apply at issue time (price and term stay as subscribed).
