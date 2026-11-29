@@ -6,7 +6,7 @@
 import { z } from 'zod';
 import { NOTIFICATION_TYPES } from '@geoattend/shared';
 import { config } from '../../config.js';
-import { one, q, type Queryable } from '../../db/pool.js';
+import { currentOrg, one, q, type Queryable } from '../../db/pool.js';
 
 export const trackingSchema = z.object({
   updateIntervalSec: z.number().int().min(10).max(600),
@@ -252,7 +252,10 @@ export async function getSettings(orgId: string, db?: Queryable): Promise<Settin
   const merged: any = structuredClone(DEFAULT_SETTINGS);
   for (const r of rows) if (r.key in merged) merged[r.key] = { ...merged[r.key], ...(r.value as object) };
   const parsed = settingsSchema.parse(merged);
-  cache.set(orgId, parsed);
+  // Cached only when the read could see that company's rows (its own scope, or system work). Inside another company,
+  // row-level security hides them and the result is defaults, which must not be served to that company later (audit T-05).
+  const scope = currentOrg();
+  if (!scope || scope === orgId) cache.set(orgId, parsed);
   return parsed;
 }
 
