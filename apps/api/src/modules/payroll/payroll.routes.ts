@@ -20,6 +20,7 @@ import { z } from 'zod';
 import { one, onClient, q, tx } from '../../db/pool.js';
 import { badRequest, conflict, notFound } from '../../lib/errors.js';
 import { idParams, mount, PAY_ADMINS, route } from '../../lib/http.js';
+import { heavyExport } from '../../lib/busy.js';
 import { toCsv } from '../../lib/csv.js';
 import { audit } from '../../lib/audit.js';
 import { assertInOrg } from '../../lib/tenancy.js';
@@ -391,7 +392,7 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
     path: '/:month/register',
     summary: 'Payroll register: one row per paid employee (earnings, deductions, net pay) with totals; format=xlsx|pdf: as a file, only once the month is approved (409 NOT_APPROVED before; the JSON draft stays available)',
     access: 'admin',
-    afterAuth: [exportLimiter],
+    afterAuth: [exportLimiter, heavyExport()],
     ownerOnly: true,
     allow: PAY_ADMINS,
     params: monthParam,
@@ -704,7 +705,7 @@ mount(payrollRouter, '/api/v1/payroll', 'payroll', [
     path: '/:month/salary.csv',
     summary: 'Salary sheet for the month (CSV; format=xlsx|pdf) — only once the month is approved (409 NOT_APPROVED before); not a bank transfer file',
     access: 'admin',
-    afterAuth: [exportLimiter],
+    afterAuth: [exportLimiter, heavyExport()],
     ownerOnly: true,
     allow: PAY_ADMINS,
     raw: true,

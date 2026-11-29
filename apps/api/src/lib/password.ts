@@ -1,8 +1,11 @@
 /** scrypt password hashing (Node built-in, no native add-ons). Format: scrypt$N$r$p$salt$hash */
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
+import { BusyError, passwordGate } from './busy.js';
 
-const scrypt = promisify(crypto.scrypt) as (pw: string, salt: Buffer, len: number, opts: crypto.ScryptOptions) => Promise<Buffer>;
+const scryptRaw = promisify(crypto.scrypt) as (pw: string, salt: Buffer, len: number, opts: crypto.ScryptOptions) => Promise<Buffer>;
+/** Every hash waits for a slot of passwordGate (lib/busy.ts), so sign-in bursts never take the whole libuv pool. */
+const scrypt = (pw: string, salt: Buffer, len: number, opts: crypto.ScryptOptions) => passwordGate.run(() => scryptRaw(pw, salt, len, opts));
 // OWASP's scrypt option N=2^15, r=8, p=3 (32 MB). Tests hash hundreds of passwords, so they use less.
 const light = process.env.NODE_ENV === 'test';
 const N = light ? 1024 : 32768;
@@ -38,6 +41,15 @@ export async function verifyPassword(password: string, stored: string): Promise<
   });
   return crypto.timingSafeEqual(actual, expected);
 }
+
+/**
+ * For `verifyPassword(...).catch(failedUnlessBusy)`: a hash that cannot be checked (malformed) counts as a wrong
+ * password, but a full sign-in queue (BusyError) is passed on as 503, never counted as a failed attempt.
+ */
+export const failedUnlessBusy = (err: unknown): false => {
+  if (err instanceof BusyError) throw err;
+  return false;
+};
 
 /** Minimum policy: 10+ chars with at least one letter and one digit. */
 export function passwordPolicyError(pw: string): string | null {

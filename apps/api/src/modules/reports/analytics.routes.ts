@@ -43,6 +43,8 @@ import { dayEndSql } from '../../lib/dates.js';
 import { employmentFilter, employmentParams, employmentQuery } from '../../lib/employment.js';
 import { jsonOrFile } from './report-files.js';
 import { sendDashboardFile } from './dashboard-file.js';
+import { ShortCache } from '../../lib/short-cache.js';
+import { config } from '../../config.js';
 
 /** Longest range the dashboard answers. Attendance and hours always cover the same days; longer asks are refused. */
 export const MAX_RANGE_DAYS = 366;
@@ -475,6 +477,29 @@ async function dashboardFor(user: AuthUser, query: z.infer<typeof dashboardQuery
   };
 }
 
+/**
+ * The overview (JSON) for a few seconds (lib/short-cache.ts): every open overview page refreshes it every minute, and
+ * identical requests arriving together share one computation. The key holds everything the answer depends on: the
+ * company, the caller's sites and supervisor scope (a supervisor sees only their team) and every filter, so an answer
+ * is never shared between companies or between people who may see different things. DASHBOARD_CACHE_MS (default
+ * 5000; 0 switches it off; off in tests unless a test sets it).
+ */
+const dashboardCache = new ShortCache<Awaited<ReturnType<typeof dashboard>>>(
+  config.isTest ? 0 : Math.max(0, Math.min(60_000, Number(process.env.DASHBOARD_CACHE_MS ?? 5000) || 0)),
+);
+let cacheTtl = dashboardCache.ttlMs;
+/** Tests only. */
+export const setDashboardCacheForTests = (ms: number) => {
+  cacheTtl = ms;
+  dashboardCache.clear();
+};
+export const dashboardCacheKey = (user: AuthUser, filters: Record<string, unknown>) =>
+  JSON.stringify([user.orgId, user.access ?? null, user.access === 'SUPERVISOR' ? user.id : null, user.sites ?? null, Object.keys(filters).sort().map((k) => [k, filters[k] ?? null])]);
+function cachedDashboard(user: AuthUser, filters: z.infer<typeof dashboardQuery>) {
+  if (cacheTtl <= 0) return dashboard(user, filters);
+  return dashboardCache.get(dashboardCacheKey(user, filters), () => dashboard(user, filters), cacheTtl);
+}
+
 export const analyticsRouter = Router();
 mount(analyticsRouter, '/api/v1/analytics', 'analytics', [
   route({
@@ -485,7 +510,7 @@ mount(analyticsRouter, '/api/v1/analytics', 'analytics', [
     query: dashboardQuery.extend({ format: jsonOrFile }),
     handler: async ({ query, user, req, res }) => {
       const { format, ...filters } = query;
-      const data = await dashboard(user, filters);
+      const data = format === 'json' ? await cachedDashboard(user, filters) : await dashboard(user, filters);
       // format=csv|xlsx|pdf: the dashboard's tables as a file (dashboard-file.ts).
       return format === 'json' ? data : sendDashboardFile({ user, req, res }, format, filters, data);
     },
