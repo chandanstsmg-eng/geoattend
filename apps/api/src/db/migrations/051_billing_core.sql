@@ -95,6 +95,7 @@ CREATE TABLE subscriptions (
   status_before_suspend    TEXT,
   cancelled_at             TIMESTAMPTZ,
   cancel_reason            TEXT CHECK (length(cancel_reason) <= 500),
+  expiry_notice_sent_at    TIMESTAMPTZ,
   created_by               UUID REFERENCES platform_admins(id),
   created_at               TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at               TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -315,5 +316,5 @@ CREATE POLICY company_isolation ON company_billing_profiles TO geoattend_tenant
 INSERT INTO platform_settings (key, value) VALUES
   ('billing', '{"legalName": null, "tradeName": null, "address": null, "stateCode": null, "gstin": null, "pan": null, "email": null, "phone": null, "paymentInstructions": null, "bankDetails": null, "supportEmail": null, "supportPhone": null, "signatory": null}'),
   ('billing_reminders', '{"enabled": true, "offsets": [-7, -3, -1, 0, 1, 3, 7], "notifyPlatformAdmins": true}'),
-  ('billing_invoicing', '{"invoicePrefix": "TS", "creditNotePrefix": "CN", "receiptPrefix": "RC", "issueAdvanceDays": 7}')
+  ('billing_invoicing', '{"invoicePrefix": "TS", "creditNotePrefix": "TSCN", "receiptPrefix": "TSRC", "issueAdvanceDays": 7}')
 ON CONFLICT (key) DO NOTHING;
