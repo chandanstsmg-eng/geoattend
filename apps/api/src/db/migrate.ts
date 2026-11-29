@@ -12,10 +12,14 @@ export async function migrate(pool: pg.Pool, log: (msg: string) => void = () => 
   // Instances starting together wait here instead of racing through the same files.
   const lock = await pool.connect();
   try {
+    // Waiting for another instance's migrations, and the migrations themselves, may take longer than the
+    // statement timeout the pool sets for ordinary queries.
+    await lock.query('SET statement_timeout = 0');
     await lock.query('SELECT pg_advisory_lock($1)', [MIGRATION_LOCK]);
     await applyPending(pool, log);
   } finally {
     await lock.query('SELECT pg_advisory_unlock($1)', [MIGRATION_LOCK]).catch(() => undefined);
+    await lock.query('RESET statement_timeout').catch(() => undefined);
     lock.release();
   }
 }
@@ -34,6 +38,7 @@ async function applyPending(pool: pg.Pool, log: (msg: string) => void) {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
+      await client.query('SET LOCAL statement_timeout = 0');
       await client.query(sql);
       await client.query('INSERT INTO schema_migrations(version) VALUES ($1)', [version]);
       await client.query('COMMIT');

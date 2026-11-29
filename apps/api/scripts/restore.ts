@@ -22,8 +22,8 @@ try {
   const pgRestore = config.externalDatabaseUrl && !process.env.PG_BIN ? 'pg_restore' : await embeddedBinary('pg_restore');
   if (!fs.existsSync(file)) throw new Error(`Backup file not found: ${file}`);
   const liveUrl = await ensureDatabase();
+  await ensureTenantRole(liveUrl); // before creating anything: a missing role must not leave an empty database behind
   const url = await prepareRestoreTarget(liveUrl, target, { production: config.isProduction, confirm: process.env.RESTORE_CONFIRM });
-  await ensureTenantRole(url);
   const client = clientEnvironment(url);
   execFileSync(pgRestore, ['--no-owner', '--exit-on-error', `--dbname=${client.url}`, file], { stdio: 'inherit', windowsHide: true, env: { ...process.env, PGPASSWORD: client.password } });
   console.log(`  Restored into new database "${target}". The live database was not touched.`);

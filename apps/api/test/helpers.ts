@@ -38,7 +38,17 @@ export async function createTestDatabase() {
   return {
     async drop() {
       await closePool();
-      await dropDatabase(name);
+      // A closed restricted-login connection can still be exiting on the server for a moment under load; the owner
+      // may not end another role's session (42501 "permission denied to terminate process"), so wait and try again.
+      for (let i = 0; ; i++) {
+        try {
+          await dropDatabase(name);
+          break;
+        } catch (err: any) {
+          if (err?.code !== '42501' || i >= 20) throw err;
+          await new Promise((r) => setTimeout(r, 250));
+        }
+      }
       // The photo folder is shared by every test file running in parallel; it is removed once,
       // after all of them, by test/global-setup.ts (removing it here broke files still running).
     },

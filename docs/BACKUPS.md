@@ -22,7 +22,8 @@ Put these in `/etc/geoattend/backup.env`, chmod 600; the template is `deploy/bac
 | `DATABASE_URL` | The production database (the owner login) |
 | `PG_BIN` | Folder with `pg_dump` and `pg_restore` of the **same major version as the server**, or newer |
 | `BACKUP_DIR` | Local folder for dumps and manifests |
-| `BACKUP_VERIFY_DATABASE_URL` | A login that may create databases, ideally on **another** PostgreSQL server. The owner login cannot create databases |
+| `BACKUP_VERIFY_DATABASE_URL` | A login that may create databases, ideally on **another** PostgreSQL server. The owner login cannot create databases. That server also needs the role `geoattend_tenant` (the dump's policies name it): create it once, `CREATE ROLE geoattend_tenant NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;`, unless the login may create roles. Without it every run failed (audit, 29 Nov 2026) |
+| `FIELD_ENCRYPTION_KEY` | **Not in the dump, and not needed by the backup.** Employees' bank account numbers are stored encrypted with it; a restored database without the same key cannot show them. Keep a copy in a secret store separate from the dump bucket ([audit/BACKUP_AND_RECOVERY_PLAN.md](audit/BACKUP_AND_RECOVERY_PLAN.md)) |
 | `BACKUP_S3_BUCKET`, `BACKUP_S3_REGION`, `BACKUP_S3_ENDPOINT` (non-AWS), `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`, `BACKUP_S3_FORCE_PATH_STYLE`, `BACKUP_S3_PREFIX` | Off-site storage. Use a bucket in another account or provider from the servers, with versioning or object lock, and credentials that can only write to that prefix |
 | `BACKUP_OFFSITE_KEEP` | Off-site dumps to keep |
 

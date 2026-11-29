@@ -59,6 +59,12 @@ export const config = {
   pgDataSubdir: str('PG_DATA_SUBDIR') || 'pg',
   pgMaxConnections: int('PG_MAX_CONNECTIONS', 60),
   dbName: str('PG_DATABASE', 'geoattend'),
+  /**
+   * The server cancels a statement running longer than this (statement_timeout), and ends a session left idle inside a
+   * transaction for longer than dbIdleInTransactionMs, releasing its locks. Migrations run without the statement limit.
+   */
+  dbStatementTimeoutMs: int('DB_STATEMENT_TIMEOUT_MS', 30_000),
+  dbIdleInTransactionMs: int('DB_IDLE_IN_TRANSACTION_TIMEOUT_MS', 120_000),
 
   jwtSecret: str('JWT_SECRET'),
   /**
