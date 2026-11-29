@@ -227,3 +227,17 @@ Insert into BACKUPS.md "Restoring after a loss" between steps 3 and 5:
 - `npm run db:backup:verify` re-hashes every dump against its manifest.
 - Recommended before launch: one real run against the production database with a real bucket, a restore of the
   downloaded copy on a separate server, and a test alert to the on-call channel.
+
+## Tests (branch au-bak, `npx vitest run` in apps/api, `PG_BIN` = PostgreSQL 18.4 client tools)
+
+| Run | Files | Tests | Time |
+|---|---|---|---|
+| Full suite after items 1–4, 6 | 77 passed, 1 skipped (78) | **1,180 passed, 12 skipped, 1 todo, 0 failed** | 6 min 30 s |
+| Full suite at the final commit, machine heavily loaded by other work | 72 passed, 5 failed, 1 skipped | 1,177 passed, 5 failed, 12 skipped, 1 todo (1,195) | 8 min 2 s |
+| Those 5 files alone (`audit-permission-matrix`, `audit-tenant-cross`, `penetration`, `platform`, `tenancy`) | 4 passed, 1 failed | 94 passed, 1 failed (`penetration`, `connect EADDRINUSE`) | 3 min |
+| `penetration.test.ts` alone | 1 passed | 27 passed | — |
+
+The 5 failures were `connect EADDRINUSE 127.0.0.1:<port>` (4) and one `503` under load (`audit-tenant-cross` C5a); none in
+files this branch changed, and all pass alone. New tests: `backup-encryption` (16), `backup-keys` (8),
+`table-checksums` (4), `restore-extensions` (3), `retention-batches` (4), `restore-target` (+1).
+
