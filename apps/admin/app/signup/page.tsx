@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import { Check } from 'lucide-react';
 import { Lockup } from '@/components/brand';
 import { post } from '@/lib/api';
@@ -11,6 +12,7 @@ const POINTS = ['Attendance only at your workplace, verified by GPS', 'Works on 
 
 export default function SignupPage() {
   const router = useRouter();
+  const qc = useQueryClient();
   // Until the page has loaded its script, a tap would reload the form and lose what was typed.
   const [ready, setReady] = useState(false);
   useEffect(() => setReady(true), []);
@@ -25,6 +27,7 @@ export default function SignupPage() {
     setError(null);
     try {
       await post('/auth/signup', { ...f, phone: f.phone || undefined });
+      qc.clear(); // the new company must not see anything cached for an earlier sign-in in this tab
       router.replace('/?welcome=1');
     } catch (err) {
       setError(err);

@@ -2,14 +2,17 @@
 import { useEffect, Suspense, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import { Clock, MapPinned, ShieldCheck } from 'lucide-react';
 import { post } from '@/lib/api';
+import { safeNext } from '@/lib/safe-next';
 import { Button, Field, InlineError, Input } from '@/components/ui';
 import { Lockup } from '@/components/brand';
 
 function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
+  const qc = useQueryClient();
   // Until the page has loaded its script, a tap would reload the form and lose what was typed.
   const [ready, setReady] = useState(false);
   useEffect(() => setReady(true), []);
@@ -24,8 +27,9 @@ function LoginForm() {
     setError(null);
     try {
       await post('/auth/login', { email, password, client: 'web' });
-      const next = params.get('next');
-      router.replace(next && next.startsWith('/') && !next.startsWith('//') ? next : '/');
+      // Nothing cached for an earlier sign-in in this tab (another person, another company) may show.
+      qc.clear();
+      router.replace(safeNext(params.get('next'), '/'));
     } catch (err) {
       setError(err);
     } finally {

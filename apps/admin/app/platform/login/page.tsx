@@ -1,8 +1,10 @@
 'use client';
 import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import { ApiError, ppost, type LoginResult } from '@/lib/platform-api';
 import { secondFactorInput } from '@/lib/platform-status';
+import { safeNext } from '@/lib/safe-next';
 import { Button, Callout, Field, InlineError, Input } from '@/components/ui';
 import { AuthShell } from '@/components/auth-shell';
 import { CodeInput } from '@/components/platform-two-factor';
@@ -10,6 +12,7 @@ import { CodeInput } from '@/components/platform-two-factor';
 function Form() {
   const router = useRouter();
   const params = useSearchParams();
+  const qc = useQueryClient();
   const [ready, setReady] = useState(false);
   useEffect(() => setReady(true), []);
   const [email, setEmail] = useState('');
@@ -23,8 +26,8 @@ function Form() {
   const [code, setCode] = useState('');
 
   const done = () => {
-    const next = params.get('next');
-    router.replace(next && next.startsWith('/platform') && !next.startsWith('//') ? next : '/platform');
+    qc.clear(); // nothing cached for an earlier sign-in in this tab may show
+    router.replace(safeNext(params.get('next'), '/platform', '/platform'));
   };
   /** The ticket is gone (expired, used up, or the account locked): start again from the password. */
   const backToPassword = (message: string | null) => {

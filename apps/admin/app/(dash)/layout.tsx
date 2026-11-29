@@ -335,7 +335,9 @@ function Shell({ children, me }: { children: ReactNode; me: Me }) {
 
   async function signOut() {
     await post('/auth/logout').catch(() => undefined);
-    router.replace('/login');
+    // A full page load, not a client navigation: the next person to sign in on this browser must not see
+    // this company's cached pages, names or role (the query cache lives as long as the page does).
+    window.location.replace('/login');
   }
 
   const showTip = (label: string) => (e: { currentTarget: HTMLElement }) => {

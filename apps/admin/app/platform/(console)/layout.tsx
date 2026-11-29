@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { LogOut } from 'lucide-react';
@@ -57,7 +57,6 @@ function RequiredTwoFactor({ admin, onSignOut }: { admin: PlatformAdmin; onSignO
 
 export default function PlatformLayout({ children }: { children: ReactNode }) {
   const path = usePathname();
-  const router = useRouter();
   const me = usePlatformMe();
   if (me.error && !(me.error instanceof ApiError && me.error.status === 401)) {
     return (
@@ -71,7 +70,8 @@ export default function PlatformLayout({ children }: { children: ReactNode }) {
 
   async function signOut() {
     await ppost('/auth/logout').catch(() => undefined);
-    router.replace('/platform/login');
+    // A full page load drops everything cached for this administrator (see the dashboard's sign-out).
+    window.location.replace('/platform/login');
   }
   if (me.data.admin.twoFactor?.setupRequired) return <RequiredTwoFactor admin={me.data.admin} onSignOut={signOut} />;
 

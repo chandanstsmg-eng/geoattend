@@ -149,3 +149,14 @@ export function toImportRows(text: string): { rows: ImportRow[]; missing: string
   });
   return { rows, missing, problems };
 }
+
+/**
+ * One cell of a CSV written in the browser (the import results file). A value a spreadsheet would run as a
+ * formula (starting = + - @, or a tab or carriage return, which Excel strips before reading one) gets a
+ * leading apostrophe, as the API's own exports do (apps/api/src/lib/csv.ts).
+ */
+export function csvCell(v: unknown): string {
+  let s = String(v ?? '');
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return /[",\r\n]/.test(s) || s.startsWith("'") ? `"${s.replaceAll('"', '""')}"` : s;
+}
