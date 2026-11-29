@@ -1,6 +1,6 @@
 # Performance test report (audit Phase 11)
 
-Production-readiness audit of TimeSync, 29 November 2026. Branch `au-e2e` (from `prod-audit` @ `4d0816e`), isolated stack only (API 4660, dashboard 3660, PostgreSQL 54660, database `au_demo`). Synthetic data only. No product code was changed for performance; proposed fixes are under "Handoff".
+Production-readiness audit of TimeSync, 29 November 2026. Branch `au-e2e` (from `prod-audit` @ `4d0816e`), isolated stack only (API 4660, dashboard 3660, PostgreSQL 54660, database `au_demo`). Synthetic data only. No product code was changed for performance in Phase 11; proposed fixes are under "Handoff". **P1–P4 were then fixed on branch `au-perf`: see "After fixes".**
 
 ## Read this first: what these numbers are and are not
 
@@ -114,15 +114,186 @@ Notes: run 1's scenarios after ~15 minutes and its restart test are invalid (the
 
 | # | Severity for launch | Bottleneck | Evidence | Proposed fix |
 |---|---|---|---|---|
-| P1 | HIGH | **Dashboard analytics is database-bound and scales with the whole platform's data.** 5 companies × 300 employees saturate at ~6–9 dashboards/s; p50 0.8 s at 5 users, 2.1 s at 20, 5.6 s at 50 (run 4), up to 7.3 s in a busy run | pg_stat_statements, run 4 c=50: `loadWorkRecords` (attendance + `attendance_work` view, `reports/hours.ts`) 200 calls, mean 313 ms; `rosterDayCounts` (`reports/reports.routes.ts`) mean 228 ms. `explain.mjs` (`results/explain-dashboard-work.txt`) on one company, 14 days: **737 ms as the tenant login with row-level security, 340 ms without**; the plan scans `attendance_records_date_idx` for every company's rows in the range (25,337 rows) and filters by company afterwards, estimates 212 rows for 5,011 actual and turns every join into a nested loop with per-row `EXISTS` sub-plans from the RLS policies (108k buffer hits) | (a) an index that starts with the company: e.g. `attendance_records (employee_id, shift_date)` or an `org_id` column with `(org_id, shift_date)` on attendance/sessions; (b) RLS policies as a plain column comparison (`org_id = current_setting('app.org_id')::uuid`) instead of `EXISTS` joins through `users`; (c) short per-company cache (30–60 s) of the dashboard answer; (d) pre-aggregated daily totals for closed days |
-| P2 | HIGH | **Heavy exports run on the API's single event loop and stall every other user.** XLSX of 90 days for 300 employees: 3.2–16.6 s alone, 28–40 s each when 5 run at once; all-employee monthly statements (XLSX, 300 sheets): 9.7 s alone, **56–72 s each at 10 at once**, API CPU-bound (44.6 s API CPU for 10) | Stall probe: `/health` waits up to **1.3 s** (statements) and **0.55–2.3 s** (one XLSX) behind a single export; c=10 statements: 10 requests serialized | Generate XLSX/PDF/statements in `worker_threads` or a background job that returns a download link; cap concurrent file exports per process (e.g. 2) with a queue; `lib/export.ts`, `reports/statement.ts`, `reports/report-files.ts` |
-| P3 | HIGH (shift change) | **Sign-in throughput ~7–11 per second per API process.** scrypt N=2¹⁵, r=8, p=3 runs on libuv's 4 threads: 100 phones signing in together wait 9.2–15.6 s (p50). The same pool serves file I/O, so photo storage starved | `lib/password.ts`; run 4: 100 sign-ins 10.5/s, p50 9.2 s, API CPU 35.9 s; API log twice (runs 1 and 4, during the 100-phone sign-in before the check-in wave): `ERROR: Photo storage check failed: Photo storage did not answer within 5 seconds`; run 2: one sign-in answered `503 DATABASE_UNAVAILABLE` during 30 simultaneous sign-ins | `UV_THREADPOOL_SIZE` set to the core count (or more) in production; run more than one API process behind the proxy; a small semaphore around `verifyPassword` so hashing cannot take every pool thread from file I/O; keep tokens long-lived on phones so a shift change is not a sign-in storm (it already refreshes) |
-| P4 | MEDIUM | **Monthly report and payroll run one roster query per day.** Monthly report 4.8 s at 5 at once; payroll draft 2.1 s alone, 2.9 s at 5 | pg_stat_statements: monthly report 310 roster calls for 10 requests (= 31 per request, one per day of October), mean 53 ms, plus one work-records query of 1.1 s; payroll 310 roster calls, mean 60 ms, plus 650 ms work query; statements all: 620 roster calls + 2.3 s work query per request | Use the existing range lookup (`rosterDayCounts`, as the dashboard does for past days) in `periodSummary` / `monthlySummary` / `computeMonth` / `buildStatements`; cache a month's result until its data changes |
+| P1 | HIGH → **fixed for the tested load, open above ~20 uncached at once** (After fixes) | **Dashboard analytics is database-bound and scales with the whole platform's data.** 5 companies × 300 employees saturate at ~6–9 dashboards/s; p50 0.8 s at 5 users, 2.1 s at 20, 5.6 s at 50 (run 4), up to 7.3 s in a busy run | pg_stat_statements, run 4 c=50: `loadWorkRecords` (attendance + `attendance_work` view, `reports/hours.ts`) 200 calls, mean 313 ms; `rosterDayCounts` (`reports/reports.routes.ts`) mean 228 ms. `explain.mjs` (`results/explain-dashboard-work.txt`) on one company, 14 days: **737 ms as the tenant login with row-level security, 340 ms without**; the plan scans `attendance_records_date_idx` for every company's rows in the range (25,337 rows) and filters by company afterwards, estimates 212 rows for 5,011 actual and turns every join into a nested loop with per-row `EXISTS` sub-plans from the RLS policies (108k buffer hits) | (a) an index that starts with the company: e.g. `attendance_records (employee_id, shift_date)` or an `org_id` column with `(org_id, shift_date)` on attendance/sessions; (b) RLS policies as a plain column comparison (`org_id = current_setting('app.org_id')::uuid`) instead of `EXISTS` joins through `users`; (c) short per-company cache (30–60 s) of the dashboard answer; (d) pre-aggregated daily totals for closed days |
+| P2 | HIGH → **fixed** (After fixes) | **Heavy exports run on the API's single event loop and stall every other user.** XLSX of 90 days for 300 employees: 3.2–16.6 s alone, 28–40 s each when 5 run at once; all-employee monthly statements (XLSX, 300 sheets): 9.7 s alone, **56–72 s each at 10 at once**, API CPU-bound (44.6 s API CPU for 10) | Stall probe: `/health` waits up to **1.3 s** (statements) and **0.55–2.3 s** (one XLSX) behind a single export; c=10 statements: 10 requests serialized | Generate XLSX/PDF/statements in `worker_threads` or a background job that returns a download link; cap concurrent file exports per process (e.g. 2) with a queue; `lib/export.ts`, `reports/statement.ts`, `reports/report-files.ts` |
+| P3 | HIGH (shift change) → **mitigated** (After fixes) | **Sign-in throughput ~7–11 per second per API process.** scrypt N=2¹⁵, r=8, p=3 runs on libuv's 4 threads: 100 phones signing in together wait 9.2–15.6 s (p50). The same pool serves file I/O, so photo storage starved | `lib/password.ts`; run 4: 100 sign-ins 10.5/s, p50 9.2 s, API CPU 35.9 s; API log twice (runs 1 and 4, during the 100-phone sign-in before the check-in wave): `ERROR: Photo storage check failed: Photo storage did not answer within 5 seconds`; run 2: one sign-in answered `503 DATABASE_UNAVAILABLE` during 30 simultaneous sign-ins | `UV_THREADPOOL_SIZE` set to the core count (or more) in production; run more than one API process behind the proxy; a small semaphore around `verifyPassword` so hashing cannot take every pool thread from file I/O; keep tokens long-lived on phones so a shift change is not a sign-in storm (it already refreshes) |
+| P4 | MEDIUM → **fixed** (After fixes) | **Monthly report and payroll run one roster query per day.** Monthly report 4.8 s at 5 at once; payroll draft 2.1 s alone, 2.9 s at 5 | pg_stat_statements: monthly report 310 roster calls for 10 requests (= 31 per request, one per day of October), mean 53 ms, plus one work-records query of 1.1 s; payroll 310 roster calls, mean 60 ms, plus 650 ms work query; statements all: 620 roster calls + 2.3 s work query per request | Use the existing range lookup (`rosterDayCounts`, as the dashboard does for past days) in `periodSummary` / `monthlySummary` / `computeMonth` / `buildStatements`; cache a month's result until its data changes |
 | P5 | MEDIUM | **Slow cold start.** The API needs 11.8–12.2 s to answer after a start when idle, 28.8 s under load; downtime on restart 13–30 s | `import('./src/app.ts')` 8.3 s under `tsx` (TypeScript compiled at start-up), `exceljs` import 2.9 s, `pdfkit` 0.6 s; restart test above | Ship compiled JavaScript (tsc / esbuild) instead of `tsx`; import `exceljs`, `pdfkit` and the face engine lazily; run two instances for rolling restarts |
 | P6 | LOW | Attendance CSV builds every row with sub-queries and converts times per row | `/attendance.csv` 90 days: 1.3–6.1 s for 14.5k rows; its main statement mean 903 ms (c=5); API CPU 0.76 s per export | Join `absence_intervals` and `shift_revisions` once per export instead of per row; reuse one `Intl.DateTimeFormat` per time zone in `wallClock` |
 | P7 | LOW | Tenant connection pool is a fixed 15 per process (`db/pool.ts`) | At 50 concurrent dashboards the DB used ~3.4 cores for 15 connections; on this machine the DB CPU was the limit first, so the pool was not shown to be the bottleneck | Make the pool size configurable and size it with the database's cores when P1 is fixed |
 
 **Fine at this scale:** the phone check-in path (100 phones at once: 0 errors, exactly 100 records, every step p95 ≤ 1.1 s), the live map (146 req/s, p95 475 ms at 50 clients), today's overview (138 req/s, p95 463 ms at 50), employee lists of 300 (p50 52 ms; paged 36 ms), restart without data loss or duplicates.
+
+## After fixes (branch `au-perf`, 29 November 2026)
+
+| # | Status | What changed (commits) |
+|---|---|---|
+| P1 | **Fixed for the load tested** (DB cost per dashboard roughly halved at low load; the cache removes repeated work); open above ~20 concurrent uncached dashboards | Migration 044: `org_id` on `attendance_records` and `tracking_sessions` (copied from the employee by a trigger), `(org_id, shift_date)` indexes, isolation policy `org_id = app_org()` instead of a per-row `EXISTS` into `users`; 5 s per-company/scope/filter cache with shared in-flight computation for the overview (`edc9946`, `3e7beaf`: both tables locked first with a 15 s lock timeout) |
+| P2 | **Fixed** (other users wait ≤ 0.1–0.45 s instead of 1–2 s behind one export; at most 2 heavy exports per process) | Export gate (2 at once, 8 queued, `503 EXPORTS_BUSY` + `Retry-After: 30` beyond), Excel/PDF/CSV writers yield every 200/500 rows, statements built 20 people at a time, quadratic statement grouping removed (`83084e5`, `f9b55b3`) |
+| P3 | **Mitigated** (one pool thread always free for files and database connections; at a 100-phone burst most phones wait half as long; total sign-ins per second is CPU-bound: unchanged with libuv's default pool, ~1.2–1.7× with `UV_THREADPOOL_SIZE=10` on this laptop) | Hashes limited to thread pool − 1 (3 of libuv's default 4) with a 100-deep, 18 s queue (`503 SIGN_IN_BUSY` + `Retry-After: 5`, never counted as a failed attempt); `UV_THREADPOOL_SIZE` read as the process started (it cannot be set from code: measured), set to 8 by docker-compose, documented for Vercel and systemd; hash parameters unchanged (`409e87b`, `548c35b`, `5229d9c`) |
+| P4 | **Fixed** | `rosterRange`: a month's roster in 4 queries (8-day pieces, 4 at once) instead of 31, the same rows (`8e7fe04`, `e6e84ab`) |
+| P5–P7 | Not changed | — |
+
+### How it was measured
+
+Same machine as above (Intel i7-1185G7, 15.4 GB, Node 24.11, API under `tsx`, embedded PostgreSQL 18, load generator on
+the same laptop), the same harness (`D:\au-e2e-run`, `AU_REPO=D:\au-perf`), on one fresh stack built for this work:
+6 synthetic 300-employee companies (one more than run 4: a seed run stopped half-way on a `503 DATABASE_UNAVAILABLE`
+during company creation and was re-run) plus the two small workflow companies: **87,161 attendance records, 87,161
+sessions, 348,644 location readings, 1,862 users**. The laptop was busy throughout (an Android emulator, browsers,
+other agents), so absolute numbers moved by up to 2× between runs. **Every before/after pair below was therefore
+measured back-to-back in the same session on the same data**: "before" is the code of `eb200f8` (a temporary checkout)
+and, for P1, the database with migration 044 rolled back (`docs/migrations/044_rollback.sql`); "after" is this
+branch. Check-in and restart scenarios were not re-run (not touched by these fixes; the check-in wave also cannot be
+repeated on the same day's data).
+
+### P1 — dashboard
+
+`EXPLAIN (ANALYZE, BUFFERS)` of the dashboard's slowest statement (`explain.mjs`, `loadWorkRecords`, one company,
+the default range + its first week = 21 days, 5,068 rows) as the restricted login, 9 runs each, alternating
+rollback / apply on the same database:
+
+| | Before (025 policy) | After (044) |
+|---|---|---|
+| Plan | users → `attendance_records_employee_date_idx` per employee, the view's second read of each record checked by a per-row `EXISTS` sub-plan | `Bitmap Index Scan on attendance_records_org_date_idx`, `Index Cond: org_id = … AND shift_date …`, 5,068 rows for 5,065 estimated; no sub-plan on attendance or sessions |
+| Buffers (shared hit) | 114,303 / 117,319 / 140,392 | 71,208 / 92,289 / 81,734 (74,850 right after the first apply) |
+| Execution, median of 9 (three paired rounds) | 328 / 158 / 182 ms | 241 / 111 / 112 ms (78 ms right after the first apply) |
+
+Load test, same session (`perf.mjs dash,reports,lists,payroll`; A = old code on the database without 044, B = this
+branch with the cache switched off (`DASHBOARD_CACHE_MS=0`), C = this branch as shipped):
+
+| Dashboard overview, 20 s, 5 companies | A req/s | A p50 / p95 ms | B req/s | B p50 / p95 ms | C (cache on) |
+|---|---|---|---|---|---|
+| 5 clients | 5.6 | 802 / 1,551 | 11.2 | 411 / 649 | 5,995 answers 200 in 20 s (p50 1.4 ms); the rest were refused 429 by the API's own per-user rate limit |
+| 20 clients | 5.7 | 3,425 / 4,061 | 7.1 | 2,931 / 4,277 | 3,952 answers 200 (p50 6.5 ms), rest 429 |
+| 50 clients | 6.7 | 6,801 / 8,791 | 6.0 | 9,605 / 10,071 | 1,898 answers 200 (p50 27.5 ms), rest 429 |
+| Dashboard 30 d, 1 / 5 at once (p50) | | 894 / 1,175 | | 426 / 708 | |
+| Dashboard 90 d, 1 / 5 at once (p50) | | 1,273 / 4,846 | | 694 / 1,668 | |
+
+Reading: uncached, the database work per dashboard is about half (2× throughput and half the latency at 5 clients;
+30/90-day dashboards 1.7–2.9× faster), but at 20–50 concurrent uncached dashboards the embedded database on this
+laptop is still saturated (B's tables also still held the dead rows of the migration's backfill: the apply before B
+ran inside the API start, without the `VACUUM FULL` given to A). The cache answers repeated identical requests (an
+open overview refreshes every minute) from memory for 5 s; with it the load test is limited by the per-user rate
+limiter, not the database. The cache key holds company, role, supervisor, sites and every filter; it is per process
+and never shared between companies (`test/dashboard-cache.test.ts`). Isolation suites green (below).
+
+Migration 044 on this data: 11.6–20.1 s (four applies). **Applied once while the old API was serving, it deadlocked
+with a running request and rolled back cleanly**; the migration now locks both tables first with a 15 s lock timeout
+(fails cleanly instead of deadlocking; run again). Run it in a quiet hour; at launch the production tables are small.
+
+### P2 — exports and the event loop
+
+`/health` probed every 100 ms while one heavy request runs (`perf.mjs stall`), alternating old and new API, two rounds
+each (max wait of `/health`):
+
+| Heavy request | Before (old code) | After |
+|---|---|---|
+| Attendance XLSX, 90 days, 300 employees | **1,543 / 1,082 ms** (export 8.0 / 6.3 s) | **390 / 441 ms** (export 4.4 / 5.0 s) |
+| Monthly statements of all 300 (XLSX, 300 sheets) | **1,066 / 1,176 ms** (4.6 / 4.3 s) | **139 / 299 ms** (3.6 / 5.2 s) |
+| Attendance CSV, 90 days | 351 / 471 ms | 207 / 178 ms |
+| Attendance PDF, 30 days (refused 422) | 263 / 219 ms | 116 / 110 ms |
+| Payroll compute, 300 employees | 83 / 23 ms | 156 / 143 ms (P4's larger result sets; still well under the export stalls) |
+
+In-process measurement (`D:\au-e2e-run\perf-xlsx.mts`, `perf-statements.mts`: longest gap between 10 ms timer ticks,
+old vs new code, same session):
+
+| Work | Before | After |
+|---|---|---|
+| `sendReport` Excel, 14,504 rows × 27 columns, to a stream that never pushes back | 1,163–3,293 ms (6 runs) | 30–227 ms |
+| `sendReport` PDF, 2,000 rows | 700–2,675 ms (4 runs) | 206–435 ms |
+| 300 statements: build / write the workbook | 595–990 ms / 1,014–2,010 ms | 147–294 ms / 31–187 ms |
+
+Concurrency (A vs B above): 5 attendance XLSX of 90 days at once took p50 40.1 s each before, 16.0 s after (2 run, 3
+wait); 10 all-employee statement files at once 58.4 s → 14.2 s (p50; database time 55 → 16 s). Queued exports can wait
+longer than before where they used to share the CPU: 10 attendance CSVs of 90 days, 5 at once, p50 8.4 → 12.0 s. Above
+2 running + 8 waiting per process, or after 90 s of waiting, an export gets `503 EXPORTS_BUSY` with `Retry-After: 30`
+(`test/busy-routes.test.ts`); JSON report screens are never queued.
+
+### P3 — sign-in bursts
+
+**Setting `UV_THREADPOOL_SIZE` from code does not work** (measured on this Node 24, Windows): with six long hashes
+running, a file `stat` (also a pool task) waited 393–589 ms when the first line of the program set the variable to 10,
+and 0 ms when it was in the environment before start. Node creates the pool while loading the code. So it must be set
+where the process starts: docker-compose (now `UV_THREADPOOL_SIZE: ${UV_THREADPOOL_SIZE:-8}`), a systemd `Environment=`,
+or the Vercel project's variables; `.env` loaded by the API itself is too late. `lib/threadpool.ts` (first import of
+every entry point) records the value the process really started with, and the hashing limit is that pool − 1 (one
+thread always free for file I/O and the DNS look-ups of new database connections — the likely cause of run 2's
+`503 DATABASE_UNAVAILABLE`, a connection that waited past its 5 s limit; during the dataset seed of this session one
+more such 503 happened on the old code, cause not isolated).
+
+A second fresh stack (5 × 300 employees, 72,499 records, the run-4 shape), old code vs this branch, alternating:
+
+| 100 phones signing in at once | sign-ins/s | p50 ms | p99 ms | errors |
+|---|---|---|---|---|
+| Old code, libuv default 4 threads (4 hashes at once), 4 rounds | 11.6 / 17.0 / 10.0 / 16.0 | 8,505 / 5,682 / 9,675 / 6,108 | 8,518 / 5,731 / 10,019 / 6,171 | 0 |
+| This branch, default 4 threads → 3 hashes at once (as shipped), 2 rounds | 12.4 / 11.8 | 4,418 / 4,094 | 8,050 / 8,434 | 0 |
+| This branch, `UV_THREADPOOL_SIZE=10` → 8 hashes at once (measured with pool − 2, before the default became pool − 1), 2 rounds | 20.1 / 11.0 | 2,643 / 5,565 | 4,919 / 9,083 | 0 |
+| (pool − 2 = 2 hashes on the default pool, rejected: 2 rounds) | 8.4 / 6.4 | 6,880 / 8,945 | 11,829 / 15,510 | 0 |
+
+`/health` during 30 simultaneous sign-ins stayed short in every configuration (old 14.2 / 45.2 ms; with 10 threads
+6.9 / 8.5 ms). A standalone scrypt benchmark (`N=2^15, r=8, p=3`, 24 hashes) gave 4.4–4.7 hashes/s at 2 at once,
+6.6–8.1 at 3–4 and 10.1–12.3 at 6–8 on this 4-core / 8-thread CPU: hashing is CPU-bound, more threads help only up to
+the CPUs the process gets. The queue serves sign-ins in arrival order, so at a burst most phones are answered about
+twice as early as before; the last ones about as late as before. On the first stack (busier machine), a run with the
+earlier 18 s limit and 8 hashes on what was in fact a 4-thread pool answered 4 of 100 with `503 SIGN_IN_BUSY`
+(the phone's own timeout is 20 s); none of the runs above had errors.
+
+**Vercel:** each function instance has its own pool and its own limits, and Vercel adds instances under load, so a
+shift change is spread over several instances, each hashing about as fast as its CPU share allows (on a 1-vCPU
+instance, more than 2–3 hashes at once do not add throughput, so the default pool is right there). Each instance
+also has its own database pools, so connections multiply with instances (P7).
+### P4 — monthly report, payroll, statements
+
+A vs B above (same session, database time from Windows CPU of PostgreSQL; roster statements from
+`pg_stat_statements`):
+
+| | Before | After |
+|---|---|---|
+| Roster statements per monthly report | 31 (one per day, 4 at once) | 4 (8-day pieces, 4 at once) |
+| Monthly report, 5 at once: p50 / DB CPU | 5,296 ms / 35.5 s | 1,517 ms / 8.4 s |
+| Monthly CSV, 5 at once | 5,185 ms / 32.9 s | 1,735 ms / 7.8 s |
+| Payroll compute, 1 / 5 at once (p50) | 1,953 / 5,887 ms | 739 / 1,648 ms |
+| Payroll register, 5 at once | 5,810 ms | 1,813 ms |
+| All-employee statements, 1 at once | 9,932 ms (DB 69 s for 10) | 4,026 ms (DB 21 s) |
+
+The first version (one statement per month, with worked time and absences joined in the outer query) was **slower**:
+monthly report 21 s at 5 at once, because the planner paired the extra sets by nested loops over CTE scans; the
+shipped version joins only two materialized sets, and splits a month into 4 pieces run 4 at once (a single
+statement had made payroll compute 1.8 s instead of 0.6 s at one at a time). On real data, the range lookup gave
+exactly the per-day rows (8,100 rows, a whole month, three runs), and `test/report-speed.test.ts` compares every
+column for eight filter and scope cases.
+
+### Tests
+
+- New: `migration-044` (4: trigger on both logins, cross-company refusals with 42501, plan without sub-plans, rollback /
+  apply / backfill), `dashboard-cache` (4), `busy` (5), `busy-routes` (2: 503 `SIGN_IN_BUSY` / `EXPORTS_BUSY` with
+  Retry-After, no failed-attempt count, JSON not queued, queued export runs, slots returned), `threadpool` (3);
+  `report-speed` extended (rosterRange: every column of every row equal to the per-day roster, eight filter/scope cases).
+- Isolation, tenant and permission suites with the migration-rollback chain (`isolation`, `audit-tenant-*`,
+  `audit-permission-matrix`, `migration-rollback-chain`, `penetration`, `tenancy`, `roles`): 10 files, **142 passed,
+  1 todo**.
+- Full API suite (`npx vitest run` in `apps/api`), final: **80 files (79 passed, 1 skipped), 1,191 tests: 1,179 passed,
+  11 skipped, 1 todo, 0 failed** (278.5 s). An earlier full run on the loaded laptop had 11 failures: 10 were
+  `connect EADDRINUSE` (Windows ran out of client ports) in `audit-auth-hardening`, `audit-tenant-cross` and
+  `penetration`, and 1 the new cache test's 50 ms time-to-live; those four files then passed alone (74 passed) and the
+  cache test was given a 1 s time-to-live.
+- Harness additions (outside the repository, `D:\au-e2e-run`): `stack.mjs` passes `UV_THREADPOOL_SIZE`,
+  `DASHBOARD_CACHE_MS`, `EXPORT_CONCURRENCY`, `PASSWORD_HASH_CONCURRENCY` to the API when set; `perf-xlsx.mts`,
+  `perf-statements.mts(.mjs)`, `perf-roster-range.mts(.mjs)` (in-process timings and stalls, `REPO=` chooses the code).
+### Remaining risks
+
+- Uncached dashboards above ~20 at once still saturate a small database; Neon's compute size is the lever (several
+  Vercel instances do not add database capacity). The 5 s cache only helps identical requests on the same instance.
+- 044 rewrites both tables and holds an exclusive lock on them while it runs (11.6–20.1 s here); run in a quiet hour.
+- Sign-in throughput is CPU-bound (10–20/s per process on this laptop). A queued sign-in whose phone already gave up is
+  still hashed; a burst much larger than ~18 s of hashing on one instance gets `503 SIGN_IN_BUSY` for the rest.
+- `UV_THREADPOOL_SIZE` is only effective in the start environment; `npm start` outside docker with it only in `.env`
+  keeps libuv's 4 (the gate then hashes 3 at once, which is safe).
+- Export queueing raises the wait of the 3rd and later simultaneous export (fair, but slower for them); the limits are
+  per process. PDF building and the Excel workbook's final commit still block the loop for up to ~0.4 s.
+- Not re-measured: phone check-in wave, live map and today's overview (their after-runs were swamped by 429s once the
+  cached dashboard answered at rate-limiter speed), API restart.
 
 ## Rerun
 
