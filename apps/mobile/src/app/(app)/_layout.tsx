@@ -38,6 +38,8 @@ export default function AppLayout() {
         <Stack.Screen name="task" options={{ title: 'Task' }} />
         <Stack.Screen name="sos" options={{ title: 'SOS', headerStyle: { backgroundColor: colors.danger } }} />
         <Stack.Screen name="messages" options={{ title: 'Announcements' }} />
+        <Stack.Screen name="security" options={{ title: 'Sign-in & security' }} />
+        <Stack.Screen name="delete-account" options={{ title: 'Delete my account' }} />
         <Stack.Screen name="completed" options={{ title: 'Shift completed', headerBackVisible: false, gestureEnabled: false }} />
       </Stack>
     </>
