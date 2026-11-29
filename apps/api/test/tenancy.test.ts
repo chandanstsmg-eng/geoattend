@@ -144,7 +144,7 @@ async function probeLists(who: Agent, skipOwnerOnly: boolean) {
   const leaks: string[] = [];
   for (const r of adminRoutes().filter((r) => r.def.method === 'get' && listLike(r.fullPath))) {
     const res = await who.agent.get(r.fullPath.replace(':month', today().slice(0, 7)) + qs);
-    if (skipOwnerOnly && r.def.ownerOnly) {
+    if (skipOwnerOnly && (r.def.ownerOnly || !allowedRoles(r.def).includes('SUPERVISOR'))) {
       if (res.status !== 403) leaks.push(`GET ${r.fullPath} answered ${res.status} to a supervisor (owner only)`);
       continue;
     }
