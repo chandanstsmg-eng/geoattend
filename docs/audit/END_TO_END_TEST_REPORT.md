@@ -1,5 +1,42 @@
 # End-to-end test report (audit Phases 9 and 10)
 
+## Final rerun on the fully merged code (29 Nov 2026, evening)
+
+`prod-audit` with every audit fix merged (tenant, API, auth, database, backup, performance), plus `a454160` and
+`ebc627d` below. Fresh isolated stack, sample company built for Monday 07:40 IST (`AU_PRESENT_AT=07:40`, because sample
+shifts do not run on Sunday), Edge. Run 4 below is the final one.
+
+| Suite | Pass | Fail | Skip / blocked |
+|---|---|---|---|
+| Phase 9 workflow through the API, companies A and B | 83 | 0 | 9 blocked (need a phone) |
+| Phase 10 browser: the existing harness suite (owner, supervisor, employee, roles, pay identity, approval, payroll reports, loans, platform, quality) plus the two-company flows | 86 | 1 | 1 |
+
+- **The 1 fail** is "overview shows live numbers": it waits for the "Right now" panel of a running sample shift. The
+  run was on Sunday evening, before the sample's Monday shift, so the page correctly showed "No shift is running right
+  now". This depends on the clock, not on the code; it passes only while a sample shift is running.
+- **The 1 skip** is "loans: the instalment on the approved payslip": November cannot be approved before 1 Dec. The
+  deduction was checked on the draft payslip.
+- **API log of the run:** no error-level line and no 5xx answer. **Dashboard proxy:** no connection error.
+
+### Found by the reruns and fixed
+
+| Commit | Issue | Proof |
+|---|---|---|
+| `a454160` | **Payroll → Deduction settings**: the PF, ESI and professional-tax switches were squeezed into a sliver at the right edge, unreadable (a floated full-width legend beside a flex label). Pre-existing on `ts-landing` | Reproduced in Edge with the same CSS, fixed with `clear-both`; harness payroll flows pass |
+| `ebc627d` | **Intermittent 500 on dashboard pages**: the API closed idle keep-alive connections after Node's default 5 s (+1 s), so the dashboard's `/api` proxy sometimes sent a request on a connection being closed and answered 500 (`ECONNRESET` / `socket hang up`). Three payroll pages hit it in run 3; the API itself logged no error. Same race behind Caddy, nginx or a load balancer. Pre-existing | `http-server.test.ts` (an idle connection is closed on the default server and reused on the tuned one); run 4: 0 proxy errors |
+
+### Run notes (test tooling, not product)
+
+- Run 1: the sample company could not be built (Sunday), so only the two-company flows ran: 5/5 passed.
+- Run 2: browser suite without the workflow phase first, so companies A and B did not exist (4 two-company fails).
+  Outdated payroll test labels ("Deduct PF" is now "PF applies …" after the per-employee PF option) were updated in
+  the harness (`cr-e2e` `b2468d5`); the checks themselves are unchanged.
+- Run 3: the workflow phase changed the platform admin's temporary password without recording it, so the platform
+  flows could not sign in; fixed in `setup-companies.mjs`. The three 500s above were found in this run.
+- The laptop went to standby from 19:59 to 21:06 during the first load run; the one sample spanning it was discarded.
+
+The sections below are the original Phase 9–10 report (before the performance and backup fixes were merged).
+
 Production-readiness audit of TimeSync, 29 November 2026. Branch `au-e2e` (from `prod-audit` @ `4d0816e`), tested in the worktree `D:\au-e2e`. Nothing here touched the live servers, production, Vercel or Neon; every company, person and record is synthetic.
 
 ## Result

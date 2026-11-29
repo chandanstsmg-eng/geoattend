@@ -1,5 +1,36 @@
 # Performance test report (audit Phase 11)
 
+## Final measurement on the fully merged code (29 Nov 2026, 22:50–23:00 IST)
+
+`prod-audit` with every fix merged, fresh isolated stack, 5 companies × 300 employees, same laptop. **Paced**
+(`AU_PERF_PACED=1`): each dashboard step starts in a fresh rate-limit minute and sends 1,000 requests, under the
+production allowance of 600 a minute per user. The unpaced run (the earlier method) hit that limit within seconds
+once the dashboard cache made answers fast. All the live-map requests in that run were refused with 429, so it
+measured the limiter, not the server.
+
+| Scenario | 5 at once | 20 at once | 50 at once | Errors |
+|---|---|---|---|---|
+| Dashboard overview (p50 / p99) | 10 / 28 ms | 32 / 706 ms | 87 / 828 ms | 0 of 3,000 |
+| Live map (p50 / p99) | 32 / 172 ms | 90 / 374 ms | 209 / 604 ms | 0 of 3,000 |
+| Today overview (p50 / p99) | 31 / 124 ms | 92 / 581 ms | 240 / 1,340 ms | 0 of 3,000 |
+
+| Scenario | Result |
+|---|---|
+| Phone check-in waves of 10 / 50 / 100 (sign-in, session, readings, photo, submit) | all signed in and recorded: 10/10, 50/50, 100/100 |
+| Monthly report, 300 employees, 5 at once | p50 1.4 s |
+| Attendance Excel 90 days, 1 / 5 at once | p50 3.5 s / 12.6 s (exports queue in two slots) |
+| Hours report 90 days, 5 at once | p50 0.77 s |
+| API log during the run | no error-level line |
+
+From the full final run earlier the same evening:
+- **Restart under load:** 13.2 s downtime, and 1,548 location readings sent and 1,548 stored, with no loss and no duplicates.
+- **Other users while one heavy job runs:** `/health` stayed at p50 under 80 ms, max 0.69 s, whether behind a 90-day Excel export, 30 phone sign-ins, all-employee statements or payroll compute.
+
+In one paced run, 25 of 100 check-in phones were refused at sign-in. That stack had just served the whole browser
+suite from the same address, so the per-address sign-in limit (200 per 15 minutes) is the likely cause. The script
+did not yet record the sign-in answers, so this is inferred, not shown. With answers recorded, on a fresh stack, all
+100 signed in. Real phones sign in from many addresses.
+
 Production-readiness audit of TimeSync, 29 November 2026. Branch `au-e2e` (from `prod-audit` @ `4d0816e`), isolated stack only (API 4660, dashboard 3660, PostgreSQL 54660, database `au_demo`). Synthetic data only. No product code was changed for performance in Phase 11; proposed fixes are under "Handoff". **P1–P4 were then fixed on branch `au-perf`: see "After fixes".**
 
 ## Read this first: what these numbers are and are not
