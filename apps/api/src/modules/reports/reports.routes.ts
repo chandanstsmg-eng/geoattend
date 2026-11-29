@@ -518,7 +518,8 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
       const E = employmentParams(query); // in-house / contract staff: the last two placeholders of each query below
       const rows = await withLeaveAndNoShow(org, date, await roster(org, date, wp, true, user.sites, query));
       // p = placeholder of the company id, s = of the supervisor's sites (null for owners), t / a = of the employment filter
-      const inOrg = (p: string, s: string, t: string, a: string) => `employee_id IN (SELECT id FROM users WHERE org_id = ${p}) AND ${siteFilter(employeeSite('employee_id'), s, 'employee_id')} AND ${employmentFilter('employee_id', t, a)}`;
+      // `tbl` qualifies the employee column: bare, it would bind inside employeeSite's subquery (audit finding T-02).
+      const inOrg = (tbl: string, p: string, s: string, t: string, a: string) => `${tbl}.employee_id IN (SELECT id FROM users WHERE org_id = ${p}) AND ${siteFilter(employeeSite(`${tbl}.employee_id`), s, `${tbl}.employee_id`)} AND ${employmentFilter(`${tbl}.employee_id`, t, a)}`;
       // Sessions and attendance carry the rostered workplace, so they are scoped by where the work happens
       // (an employee rostered away from their home workplace still counts for that site's supervisor).
       const orgOnly = (p: string, t: string, a: string) => `employee_id IN (SELECT id FROM users WHERE org_id = ${p}) AND ${employmentFilter('employee_id', t, a)}`;
@@ -538,8 +539,8 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
         `SELECT count(*)::int AS n FROM attendance_records ar WHERE shift_date = $1 AND is_late AND ${attendanceCounts()} AND ($2::uuid IS NULL OR workplace_id = $2) AND ${orgOnly('$3', '$5', '$6')} AND ${siteFilter('workplace_id', '$4', 'ar.employee_id')}`,
         [date, wp, org, user.sites, ...E],
       );
-      const openReviews = await one(`SELECT count(*)::int AS n FROM review_requests WHERE status = 'OPEN' AND kind IN ('MANUAL_REVIEW', 'DISPUTE', 'TECHNICAL_ISSUE') AND ${inOrg('$1', '$2', '$3', '$4')}`, [org, user.sites, ...E]);
-      const pendingLeave = await one(`SELECT count(*)::int AS n FROM leave_requests WHERE status = 'PENDING' AND ${inOrg('$1', '$2', '$3', '$4')}`, [org, user.sites, ...E]);
+      const openReviews = await one(`SELECT count(*)::int AS n FROM review_requests WHERE status = 'OPEN' AND kind IN ('MANUAL_REVIEW', 'DISPUTE', 'TECHNICAL_ISSUE') AND ${inOrg('review_requests', '$1', '$2', '$3', '$4')}`, [org, user.sites, ...E]);
+      const pendingLeave = await one(`SELECT count(*)::int AS n FROM leave_requests WHERE status = 'PENDING' AND ${inOrg('leave_requests', '$1', '$2', '$3', '$4')}`, [org, user.sites, ...E]);
       // Overtime follows the workplace where it was worked, like sessions.
       const overtime = await one(
         `SELECT COALESCE(SUM(ROUND(EXTRACT(EPOCH FROM (COALESCE(ended_at, now()) - started_at)) / 60)) FILTER (WHERE shift_date = $1), 0)::int AS today_minutes,

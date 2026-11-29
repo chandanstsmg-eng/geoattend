@@ -12,8 +12,15 @@ import { notFound } from './errors.js';
 
 export const DEFAULT_ORG_ID = '00000000-0000-0000-0000-000000000001';
 
-/** SQL for an employee's current workplace. */
-export const employeeSite = (employeeCol: string) => `(SELECT wa.workplace_id FROM workplace_assignments wa WHERE wa.employee_id = ${employeeCol} AND wa.effective_to IS NULL LIMIT 1)`;
+/**
+ * SQL for an employee's current workplace. `employeeCol` must be qualified (`n.employee_id`) or a parameter (`$1`):
+ * a bare `employee_id` would bind to workplace_assignments' own column inside the subquery and give some other
+ * employee's workplace (audit finding T-01), so it is refused when the query is built.
+ */
+export const employeeSite = (employeeCol: string) => {
+  if (/^[a-z_][a-z0-9_]*$/i.test(employeeCol.trim())) throw new Error(`employeeSite(${employeeCol}): qualify the column with its table`);
+  return `(SELECT wa.workplace_id FROM workplace_assignments wa WHERE wa.employee_id = ${employeeCol} AND wa.effective_to IS NULL LIMIT 1)`;
+};
 
 /**
  * Supervisor visibility (approved policy, Phase I): a supervisor sees only the employees assigned to them
@@ -43,7 +50,7 @@ const OWNERSHIP = {
   leave: ['Leave request', `SELECT ${employeeSite('u.id')} AS wp, ${t('u.id')} AS in_team FROM leave_requests l JOIN users u ON u.id = l.employee_id WHERE l.id = $1 AND u.org_id = $2`],
   device: ['Phone', `SELECT ${employeeSite('u.id')} AS wp, (u.role <> 'EMPLOYEE' OR ${t('u.id')}) AS in_team FROM device_registrations d JOIN users u ON u.id = d.user_id WHERE d.id = $1 AND u.org_id = $2`],
   holiday: ['Holiday', `SELECT workplace_id AS wp, true AS in_team FROM holidays WHERE id = $1 AND org_id = $2`],
-  notification: ['Notification', `SELECT COALESCE(workplace_id, ${employeeSite('employee_id')}) AS wp, ${t('employee_id')} AS in_team FROM notifications WHERE id = $1 AND org_id = $2`],
+  notification: ['Notification', `SELECT COALESCE(n.workplace_id, ${employeeSite('n.employee_id')}) AS wp, ${t('n.employee_id')} AS in_team FROM notifications n WHERE n.id = $1 AND n.org_id = $2`],
   payslip: ['Payslip', `SELECT ${employeeSite('p.employee_id')} AS wp, ${t('p.employee_id')} AS in_team FROM payslips p JOIN payroll_runs r ON r.id = p.run_id WHERE p.id = $1 AND r.org_id = $2`],
   adjustment: ['Adjustment', `SELECT ${employeeSite('u.id')} AS wp, ${t('u.id')} AS in_team FROM pay_adjustments a JOIN users u ON u.id = a.employee_id WHERE a.id = $1 AND u.org_id = $2`],
   task: ['Task', `SELECT COALESCE(t.workplace_id, ${employeeSite('t.assignee_id')}) AS wp, ${t('t.assignee_id')} AS in_team FROM tasks t WHERE t.id = $1 AND t.org_id = $2`],
