@@ -4,6 +4,46 @@ Migrations are the numbered files in `apps/api/src/db/migrations`. Each runs onc
 
 Before applying one to a database that matters, follow "Before any risky migration" in [RUNBOOK.md](RUNBOOK.md).
 
+## 043_admin_sites_in_company
+
+A trigger on `administrator_profiles`: every entry of `site_ids` must be a workplace of the administrator's own company,
+on every login (multi-tenant audit finding T-06; `site_ids` is an array, so no foreign key could say it). Refused with
+23514, which the API answers 400 `INVALID_VALUE`. No row changes.
+
+- **Stops on a database that already stores such a site**, changing nothing (query in the migration's header).
+- Rollback: [migrations/043_rollback.sql](migrations/043_rollback.sql). Rehearsed by `apps/api/test/migration-043.test.ts`.
+
+## 042_photo_reference_indexes
+
+Seven partial indexes for reverse look-ups of photos and sessions ([audit/DATABASE_AUDIT_REPORT.md](audit/DATABASE_AUDIT_REPORT.md)):
+`attendance_records (photo_id)`, `(end_photo_id)`, `overtime_entries (start_photo_id)`, `(end_photo_id)`,
+`employee_faces (photo_id)`, `notifications (session_id)`, `session_breaks (photo_id)`. No row changes.
+
+- Why: the hourly retention job's "is this photo still in use?" check scanned every attendance record per photo. On the
+  audit's synthetic data (112,555 records, 12,848 photos past retention in one company) it took 778.8 s; with the
+  indexes 0.93 s.
+- Locks: each build blocks writes to its table (reads continue): 0.56 s and 0.31 s at 112,555 attendance records,
+  0.29 s at 44,453 notifications. On a much larger database build them first with `CREATE INDEX CONCURRENTLY` under the
+  same names; `IF NOT EXISTS` then skips them.
+- Rollback: [migrations/042_rollback.sql](migrations/042_rollback.sql). Rehearsed by `apps/api/test/migration-042.test.ts`.
+
+## 041_one_open_session
+
+A partial unique index, `tracking_sessions (employee_id) WHERE ended_at IS NULL`: one open session per employee. The API
+already refused a second open shift, but two starts of different shifts arriving together both got in
+(`apps/api/test/db-concurrency.test.ts` C2). The second insert now fails, and the API answers 409 `CONFLICT`.
+
+- **Stops on a database that already has two open sessions for one employee**, changing nothing. End the extra session
+  (query in the migration's header) and start the API again. Check before deploying:
+  `SELECT employee_id FROM tracking_sessions WHERE ended_at IS NULL GROUP BY 1 HAVING count(*) > 1;`
+- Lock: 0.11 s at 111,055 sessions (writes to `tracking_sessions` wait; reads continue).
+- Rollback: [migrations/041_rollback.sql](migrations/041_rollback.sql). Rehearsed by `apps/api/test/migration-041.test.ts`.
+- Numbered 041 because 040 belongs to the hosting branch (photo storage in the database).
+
+`apps/api/test/migration-rollback-chain.test.ts` runs every rollback from the newest migration down to 030 on a migrated
+database holding data, checks the schema equals a database migrated only to 029, applies everything again and checks it
+equals a fresh database. A new migration needs its rollback file for that test to pass.
+
 ## 039_statutory_rules
 
 - Adds `payroll_settings.pt_gross_threshold` (PT only when the month's gross is above it), `tds_mode` (`AUTO` |
