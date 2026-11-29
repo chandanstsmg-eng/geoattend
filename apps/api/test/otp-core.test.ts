@@ -127,9 +127,11 @@ describe('asking again', () => {
     await confirm(second.body.challengeToken, lastCode(emp.email)).expect(200);
   });
 
-  it('resending never resets the guess budget: 10 wrong codes per destination and purpose per hour, across codes', async () => {
+  it('resending never resets the guess budget: 10 wrong codes per destination and purpose per hour from one source, across codes', async () => {
     const emp = await createEmployee();
-    let r = await request(emp.email).expect(202);
+    // One source (network address) asks for every code.
+    const ip = nextIp();
+    let r = await request(emp.email, ip).expect(202);
     let wrongs = 0;
     // 5 wrong on the first code (locked), resend, 5 wrong on the second: the budget of 10 is spent.
     for (let round = 0; round < 2; round++) {
@@ -140,14 +142,14 @@ describe('asking again', () => {
         expect(res.body.error.details.attemptsLeft).toBe(Math.min(4 - i, 10 - wrongs));
       }
       await skipCooldown();
-      if (round === 0) r = await post(app, '/otp/resend', { challengeToken: r.body.challengeToken }).expect(202);
+      if (round === 0) r = await post(app, '/otp/resend', { challengeToken: r.body.challengeToken }, ip).expect(202);
     }
     // A third code is refused, and so is the right code of a fresh challenge issued before the budget ran out.
-    expect((await request(emp.email).expect(429)).body.error.code).toBe('OTP_TOO_MANY_FAILURES');
-    expect((await post(app, '/otp/resend', { challengeToken: r.body.challengeToken }).expect(429)).body.error.code).toBe('OTP_TOO_MANY_FAILURES');
+    expect((await request(emp.email, ip).expect(429)).body.error.code).toBe('OTP_TOO_MANY_FAILURES');
+    expect((await post(app, '/otp/resend', { challengeToken: r.body.challengeToken }, ip).expect(429)).body.error.code).toBe('OTP_TOO_MANY_FAILURES');
     // Older than an hour: the budget is back.
     await q(`UPDATE otp_challenges SET created_at = now() - interval '61 minutes' WHERE user_id = $1`, [emp.id]);
-    const fresh = await request(emp.email).expect(202);
+    const fresh = await request(emp.email, ip).expect(202);
     await confirm(fresh.body.challengeToken, lastCode(emp.email)).expect(200);
   });
 
@@ -161,6 +163,71 @@ describe('asking again', () => {
     for (let i = 0; i < 3; i++) await confirm(b.challengeToken, wrong(lastCode(emp.email))).expect(400);
     expect((await confirm(b.challengeToken, lastCode(emp.email)).expect(429)).body.error.code).toBe('OTP_TOO_MANY_FAILURES');
     void a; void aCode;
+  });
+
+  it('someone guessing cannot lock the owner out: the failure lock is per source (address or device)', async () => {
+    const emp = await createEmployee();
+    const attacker = nextIp();
+    // The attacker asks for codes for the owner's address and spends the budget of 10 wrong codes.
+    for (let round = 0; round < 2; round++) {
+      const r = await request(emp.email, attacker).expect(202);
+      for (let i = 0; i < 5; i++) await confirm(r.body.challengeToken, '000000').expect(400);
+      await skipCooldown();
+    }
+    expect((await request(emp.email, attacker).expect(429)).body.error.code).toBe('OTP_TOO_MANY_FAILURES');
+    // The same attacker with another address but the same device is still refused.
+    const device = `device-${crypto.randomUUID()}`;
+    const d1 = await post(app, '/password-reset/request-otp', { email: emp.email }, nextIp()).set('x-device-id', device).expect(202);
+    for (let i = 0; i < 5; i++) await confirm(d1.body.challengeToken, '000000').expect(400);
+    await skipCooldown();
+    const d2 = await post(app, '/password-reset/request-otp', { email: emp.email }, nextIp()).set('x-device-id', device).expect(202);
+    for (let i = 0; i < 5; i++) await confirm(d2.body.challengeToken, '000000').expect(400);
+    await skipCooldown();
+    expect((await post(app, '/password-reset/request-otp', { email: emp.email }, nextIp()).set('x-device-id', device).expect(429)).body.error.code).toBe('OTP_TOO_MANY_FAILURES');
+    // The owner, from their own address, gets a code with the full 5 tries, and it works.
+    const owner = await request(emp.email, nextIp()).expect(202);
+    const res = await confirm(owner.body.challengeToken, wrong(lastCode(emp.email))).expect(400);
+    expect(res.body.error.details.attemptsLeft).toBe(4);
+    await confirm(owner.body.challengeToken, lastCode(emp.email)).expect(200);
+  });
+
+  it('many wrong codes from many sources put the address into strict mode (long cooldown), never a hard block', async () => {
+    Object.assign(config.otp, { maxFailuresPerDestinationHour: 3, destinationFailureCeilingHour: 6, strictCooldownSec: 900 });
+    const emp = await createEmployee();
+    // Two sources, 3 wrong codes each: each source is locked, and the address reaches the ceiling of 6.
+    for (let s = 0; s < 2; s++) {
+      const ip = nextIp();
+      const r = await request(emp.email, ip).expect(202);
+      for (let i = 0; i < 3; i++) await confirm(r.body.challengeToken, '000000').expect(400);
+      await skipCooldown();
+      expect((await request(emp.email, ip).expect(429)).body.error.code).toBe('OTP_TOO_MANY_FAILURES');
+    }
+    // Strict mode: one code per OTP_STRICT_COOLDOWN_SEC for this address, whoever asks. The last code was just sent:
+    const early = await request(emp.email, nextIp()).expect(429);
+    expect(early.body.error).toMatchObject({ code: 'OTP_RESEND_COOLDOWN' });
+    // 16 minutes later (still within the hour, so the failures still count) the owner gets a code, and the next waits again.
+    await q(`UPDATE otp_challenges SET created_at = created_at - interval '16 minutes' WHERE user_id = $1`, [emp.id]);
+    const owner = await request(emp.email, nextIp()).expect(202);
+    expect(new Date(owner.body.resendAfter).getTime() - Date.now()).toBeGreaterThan(890_000);
+    const next = await request(emp.email, nextIp()).expect(429);
+    expect(next.body.error.code).toBe('OTP_RESEND_COOLDOWN');
+    expect(next.body.error.details.retryAfterSec).toBeGreaterThan(800);
+    // The owner's code works.
+    await confirm(owner.body.challengeToken, lastCode(emp.email)).expect(200);
+  });
+
+  it('the e-mail reset LINK keeps working while codes for that address are locked', async () => {
+    const emp = await createEmployee();
+    const attacker = nextIp();
+    for (let round = 0; round < 2; round++) {
+      const r = await request(emp.email, attacker).expect(202);
+      for (let i = 0; i < 5; i++) await confirm(r.body.challengeToken, '000000').expect(400);
+      await skipCooldown();
+    }
+    expect((await request(emp.email, attacker).expect(429)).body.error.code).toBe('OTP_TOO_MANY_FAILURES');
+    // Even from the attacker's own address, the link is sent (it goes only to the inbox).
+    await post(app, '/forgot-password', { email: emp.email }, attacker).expect(202);
+    expect(await one(`SELECT 1 AS x FROM account_tokens WHERE user_id = $1 AND purpose = 'PASSWORD_RESET' AND used_at IS NULL AND revoked_at IS NULL`, [emp.id])).toBeTruthy();
   });
 
   it('the code length follows OTP_LENGTH', async () => {
@@ -200,6 +267,17 @@ describe('rate limits', () => {
       await issueOtp({ purpose: 'EMAIL_VERIFY', channel: 'EMAIL', to: `other-${i}-${crypto.randomUUID()}@test.local`, userId: emp.id });
     }
     await expect(issueOtp({ purpose: 'PASSWORD_RESET', channel: 'EMAIL', to: emp.email, userId: emp.id })).rejects.toMatchObject({ status: 429, code: 'RATE_LIMITED' });
+  });
+
+  it('sign-in codes have their own per-account budget and do not use up the other limits', async () => {
+    Object.assign(config.otp, { perAccountHour: 2, perDestinationHour: 2, perIpHour: 2, perDeviceHour: 2, loginPerAccountHour: 4 });
+    const emp = await createEmployee();
+    // 4 sign-ins with a code in the hour (cooldown off, as /login issues them).
+    for (let i = 0; i < 4; i++) await issueOtp({ purpose: 'LOGIN', channel: 'EMAIL', to: emp.email, userId: emp.id, cooldown: false });
+    // A reset code for the same account and address is still issued: LOGIN codes are not in those counts.
+    await issueOtp({ purpose: 'PASSWORD_RESET', channel: 'EMAIL', to: emp.email, userId: emp.id });
+    // The 5th sign-in code in the hour is refused by its own budget.
+    await expect(issueOtp({ purpose: 'LOGIN', channel: 'EMAIL', to: emp.email, userId: emp.id, cooldown: false })).rejects.toMatchObject({ status: 429, code: 'RATE_LIMITED' });
   });
 
   it('per device id', async () => {
