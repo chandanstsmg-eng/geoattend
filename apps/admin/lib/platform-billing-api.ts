@@ -157,6 +157,8 @@ export interface Invoice {
   orgId?: string;
   orgName?: string;
   companyName?: string;
+  company?: string;
+  daysOverdue?: number;
 }
 
 export interface Receipt {

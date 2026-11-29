@@ -287,25 +287,29 @@ test('billing frequencies that divide the term; the plan implies a default', () 
   assert.equal(instalmentsFor(12, 'CUSTOM'), null);
 });
 
-test('invoice prefixes: letters and digits, whole number within GST’s 16 characters', () => {
-  const ok = { invoicePrefix: 'TS', creditNotePrefix: 'CN', receiptPrefix: 'RC', issueAdvanceDays: '7' };
-  assert.equal(hasErrors(validateInvoicing(ok, '2026-11-29')), false);
+test('invoice prefixes: up to 4 characters (number within GST’s 16), distinct per document kind', () => {
+  const ok = { invoicePrefix: 'TS', creditNotePrefix: 'TSCN', receiptPrefix: 'TSRC', issueAdvanceDays: '7' };
+  assert.equal(hasErrors(validateInvoicing(ok, '2026-11-29')), false, 'the server defaults are valid (TSRC/2627/000001 is 16)');
   assert.ok(validateInvoicing({ ...ok, invoicePrefix: '' }, '2026-11-29').invoicePrefix);
   assert.ok(validateInvoicing({ ...ok, invoicePrefix: 'T/S' }, '2026-11-29').invoicePrefix);
-  assert.equal(validateInvoicing({ ...ok, invoicePrefix: 'TSI' }, '2026-11-29').invoicePrefix, undefined, 'TSI/2026-27/9999 is 16');
-  assert.match(validateInvoicing({ ...ok, invoicePrefix: 'TSIN' }, '2026-11-29').invoicePrefix ?? '', /16/);
-  assert.ok(validateInvoicing({ ...ok, issueAdvanceDays: '61' }, '2026-11-29').issueAdvanceDays);
+  assert.equal(validateInvoicing({ ...ok, invoicePrefix: 'TS-1' }, '2026-11-29').invoicePrefix, undefined);
+  assert.match(validateInvoicing({ ...ok, invoicePrefix: 'TSINV' }, '2026-11-29').invoicePrefix ?? '', /4/);
+  assert.ok(validateInvoicing({ ...ok, creditNotePrefix: 'ts' }, '2026-11-29').creditNotePrefix, 'same as the invoice prefix');
+  assert.ok(validateInvoicing({ ...ok, receiptPrefix: 'TS' }, '2026-11-29').receiptPrefix);
+  assert.ok(validateInvoicing({ ...ok, issueAdvanceDays: '31' }, '2026-11-29').issueAdvanceDays);
 });
 
 test('template names read as words', () => {
   assert.equal(templateLabel('payment_reminder'), 'Payment reminder');
-  assert.equal(templateLabel('otp'), 'Otp');
+  assert.equal(templateLabel('otp'), 'Sign-in or verification code');
 });
 
 test('invoice number preview follows the Indian financial year', () => {
-  assert.equal(invoiceNumberPreview('TS', '2026-11-29'), 'TS/2026-27/0001');
-  assert.equal(invoiceNumberPreview('TS/', '2027-03-31', 42), 'TS/2026-27/0042');
-  assert.equal(invoiceNumberPreview('', '2027-04-01'), '2027-28/0001');
+  // Same format as the API's numbers (seen on the bl-ui stack: TS/2627/000001).
+  assert.equal(invoiceNumberPreview('TS', '2026-11-29'), 'TS/2627/000001');
+  assert.equal(invoiceNumberPreview('tsrc', '2027-03-31', 42), 'TSRC/2627/000042');
+  assert.equal(invoiceNumberPreview('', '2027-04-01'), '2728/000001');
+  assert.equal(invoiceNumberPreview('TS', '2099-04-01'), 'TS/9900/000001', 'century wrap');
 });
 
 test('CSV: quoted when needed, formulas neutralised, paise as plain numbers', () => {

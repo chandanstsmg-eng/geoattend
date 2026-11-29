@@ -67,7 +67,7 @@ function InvoicesReport({ status }: { status: 'outstanding' | 'overdue' }) {
             <tbody>
               {d.items.map((i) => {
                 const late = i.dueDate && i.dueDate < today ? daysBetween(i.dueDate, today) : 0;
-                const name = i.orgName ?? i.companyName ?? i.buyer?.name ?? '—';
+                const name = i.company ?? i.orgName ?? i.companyName ?? i.buyer?.name ?? '—';
                 return (
                   <tr key={i.id}>
                     <Td>{i.orgId ? <Link href={`/platform/companies/${i.orgId}?tab=billing`} className="font-medium text-primary-700 underline-offset-2 hover:underline">{name}</Link> : name}</Td>

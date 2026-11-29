@@ -194,7 +194,7 @@ export const SUPPRESSION_REASON: Record<string, Label> = {
 };
 
 /** Readable template name: "payment_reminder" → "Payment reminder". */
-export const templateLabel = (t: string) => t.charAt(0).toUpperCase() + t.slice(1).replace(/_/g, ' ');
+export const templateLabel = (t: string) => (t === 'otp' ? 'Sign-in or verification code' : t.charAt(0).toUpperCase() + t.slice(1).replace(/_/g, ' '));
 
 const prettify = (code: string) => code.charAt(0) + code.slice(1).toLowerCase().replace(/_/g, ' ');
 
@@ -510,10 +510,13 @@ export function validateInvoicing(f: InvoicingForm, today: string): Errors<keyof
   const e: Errors<keyof InvoicingForm> = {};
   for (const k of ['invoicePrefix', 'creditNotePrefix', 'receiptPrefix'] as const) {
     const p = f[k].trim();
-    if (!/^[A-Z0-9]{1,6}$/i.test(p)) e[k] = 'Letters and digits only, for example TS.';
-    else if (invoiceNumberPreview(p, today, 9999).length > 16) e[k] = `Too long: ${invoiceNumberPreview(p, today, 9999)} has more than 16 characters.`;
+    if (!/^[A-Z0-9-]{1,4}$/i.test(p)) e[k] = 'Up to 4 letters, digits or -, so the number stays within 16 characters.';
+    else if (invoiceNumberPreview(p, today).length > 16) e[k] = `Too long: ${invoiceNumberPreview(p, today)} has more than 16 characters.`;
   }
-  if (!intIn(f.issueAdvanceDays, 0, 60)) e.issueAdvanceDays = 'Between 0 and 60 days.';
+  const ps = [f.invoicePrefix, f.creditNotePrefix, f.receiptPrefix].map((p) => p.trim().toUpperCase());
+  if (!e.creditNotePrefix && ps[1] && (ps[1] === ps[0] || ps[1] === ps[2])) e.creditNotePrefix = 'Each kind of document needs its own prefix.';
+  if (!e.receiptPrefix && ps[2] && ps[2] === ps[0]) e.receiptPrefix = 'Each kind of document needs its own prefix.';
+  if (!intIn(f.issueAdvanceDays, 0, 30)) e.issueAdvanceDays = 'Between 0 and 30 days.';
   return e;
 }
 
@@ -525,9 +528,10 @@ export function invoiceNumberPreview(prefix: string, today: string, seq = 1): st
   const y = Number(today.slice(0, 4));
   const m = Number(today.slice(5, 7));
   const start = m >= 4 ? y : y - 1;
-  const fy = `${start}-${String((start + 1) % 100).padStart(2, '0')}`;
-  const p = prefix.trim();
-  return `${p ? `${p.replace(/[/-]$/, '')}/` : ''}${fy}/${String(seq).padStart(4, '0')}`;
+  // The API's format (billing-core documentNumber): PREFIX/YYZZ/NNNNNN, e.g. TS/2627/000001 for FY 2026-27.
+  const fy = `${String(start % 100).padStart(2, '0')}${String((start + 1) % 100).padStart(2, '0')}`;
+  const p = prefix.trim().toUpperCase();
+  return `${p ? `${p}/` : ''}${fy}/${String(seq).padStart(6, '0')}`;
 }
 
 // ── CSV (client-side fallback for tables the API offers only as JSON) ──

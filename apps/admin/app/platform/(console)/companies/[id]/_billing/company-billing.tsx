@@ -461,7 +461,7 @@ function ScheduleCard({ company, billing }: { company: Company; billing: Company
         <EmptyState title="No instalments">They are created when a plan is assigned.</EmptyState>
       ) : (
         <Table stack={false} minWidth={600}>
-          <thead><tr><Th>Month</Th><Th className="text-right">Amount</Th><Th>Status</Th><Th>Due</Th><Th>Invoice</Th><Th label="Actions" /></tr></thead>
+          <thead><tr><Th>Month</Th><Th className="text-right">Amount</Th><Th>Status</Th><Th>Invoice</Th><Th label="Actions" /></tr></thead>
           <tbody>
             {billing.schedule.map((i) => {
               const st = instalmentStatus({ ...i, paidPaise: i.paidPaise + i.creditedPaise }, today);
@@ -469,13 +469,13 @@ function ScheduleCard({ company, billing }: { company: Company; billing: Company
               const r = sent(i.id);
               return (
                 <tr key={i.id}>
-                  <Td><span className="font-medium text-gray-900">{monthLabel(i.periodFrom || i.dueOn)}</span><span className="block text-xs text-gray-500">#{i.seq}</span></Td>
+                  <Td className="whitespace-nowrap"><span className="font-medium text-gray-900">{monthLabel(i.periodFrom || i.dueOn)}</span><span className="block text-xs text-gray-500">#{i.seq} · due {fmtDate(i.dueOn)}</span></Td>
                   <Td className="text-right"><Money paise={i.amountPaise} />{i.paidPaise > 0 && i.paidPaise < i.amountPaise && <span className="block text-xs text-gray-500">{fmtINR(i.paidPaise)} paid</span>}</Td>
                   <Td>
                     <BillingBadge table={INSTALMENT_STATUS} code={st} title={i.waivedReason ?? undefined} />
+                    {open && <span className={`block whitespace-nowrap text-xs ${st === 'OVERDUE' ? 'text-red-700' : 'text-gray-500'}`}>{dueText(i.dueOn, today)}</span>}
                     {r.length > 0 && <span className="block text-xs text-gray-500" title={r.map((x) => `${x.offsetDays > 0 ? '+' : ''}${x.offsetDays} d: ${fmtDateTime(x.sentAt)}`).join('\n')}>{r.length} reminder{r.length === 1 ? '' : 's'} sent</span>}
                   </Td>
-                  <Td>{fmtDate(i.dueOn)}{open && <span className={`block text-xs ${st === 'OVERDUE' ? 'text-red-700' : 'text-gray-500'}`}>{dueText(i.dueOn, today)}</span>}</Td>
                   <Td>{i.invoiceNumber ? <span className="font-mono text-xs">{i.invoiceNumber}</span> : '—'}{i.invoiceOutstandingPaise ? <span className="block text-xs text-amber-700">{fmtINR(i.invoiceOutstandingPaise)} unpaid</span> : null}</Td>
                   <Td className="whitespace-nowrap text-right">
                     {!i.invoiceId && open && (

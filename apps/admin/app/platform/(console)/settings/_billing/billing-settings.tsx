@@ -136,7 +136,7 @@ function InvoicingCard({ settings }: { settings: BillingSettings }) {
   });
   const row = (k: keyof Omit<InvoicingForm, 'issueAdvanceDays'>, label: string) => (
     <Field label={label} error={errors[k]} hint={errors[k] ? undefined : `Next looks like ${invoiceNumberPreview(f[k].toUpperCase(), today)}`}>
-      <Input className="font-mono uppercase" value={f[k]} maxLength={6} onChange={(e) => setF({ ...f, [k]: e.target.value })} />
+      <Input className="font-mono uppercase" value={f[k]} maxLength={4} onChange={(e) => setF({ ...f, [k]: e.target.value })} />
     </Field>
   );
   return (
@@ -145,7 +145,7 @@ function InvoicingCard({ settings }: { settings: BillingSettings }) {
         {row('invoicePrefix', 'Invoice prefix')}
         {row('creditNotePrefix', 'Credit note prefix')}
         {row('receiptPrefix', 'Receipt prefix')}
-        <Field label="Issue invoices this many days before the due date" error={errors.issueAdvanceDays}><Input type="number" min={0} max={60} value={f.issueAdvanceDays} onChange={(e) => setF({ ...f, issueAdvanceDays: e.target.value })} /></Field>
+        <Field label="Issue invoices this many days before the due date" error={errors.issueAdvanceDays}><Input type="number" min={0} max={30} value={f.issueAdvanceDays} onChange={(e) => setF({ ...f, issueAdvanceDays: e.target.value })} /></Field>
         <div className="sm:col-span-2"><InlineError error={save.error} /></div>
         <div className="flex justify-end sm:col-span-2"><Button type="submit" variant="primary" loading={save.isPending} disabled={hasErrors(errors)}>Save numbering</Button></div>
       </form>
