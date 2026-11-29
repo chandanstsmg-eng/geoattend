@@ -4548,7 +4548,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Account deletion requests in your company (owner)",
+        "summary": "Account deletion requests in your company (owner). Your own request is not listed: TimeSync support handles it",
         "security": [
           {
             "bearer": []
