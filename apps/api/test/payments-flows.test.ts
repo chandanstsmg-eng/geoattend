@@ -404,6 +404,20 @@ describe('platform: manual payments, refunds, reconciliation', () => {
     expect((await send(platform, 'get', `/api/v1/platform/payments/reconciliation?from=2026-01-01&to=2026-03-31`).expect(400)).body.error.code).toBe('VALIDATION_FAILED');
   });
 
+  it('the daily reconciliation job fails while a capture is missing here, and is skipped without a real gateway', async () => {
+    const { reconcileYesterday } = await import('../src/modules/payments/reconcile.js');
+    const { JOBS } = await import('../src/modules/jobs/sweeper.js');
+    expect(JOBS.find((j) => j.name === 'payments-reconcile')).toMatchObject({ everyMs: 86_400_000 });
+    const tomorrow = new Date(Date.now() + 86_400_000); // so "yesterday" is today
+    expect(await reconcileYesterday(tomorrow, () => null)).toEqual({ skipped: true });
+    expect(await reconcileYesterday(tomorrow, () => ({ name: 'MOCK' }))).toEqual({ skipped: true });
+    // A capture of our order we never heard of (the mock gateway stands in for Razorpay's answer).
+    const inv = await invoice(A.org, 13000);
+    const lost = mockGateway.complete((await checkout(A.owner, inv.id)).orderId, 'success');
+    await expect(reconcileYesterday(tomorrow, () => ({ name: 'RAZORPAY' }))).rejects.toThrow(/difference\(s\).*MISSING_LOCALLY/);
+    await send(platform, 'post', '/api/v1/platform/payments/sync', { gatewayPaymentId: lost.razorpay_payment_id }).expect(200);
+  });
+
   it('lists every company’s payments and the webhook log', async () => {
     const all = await send(platform, 'get', `/api/v1/platform/payments?orgId=${A.org}&limit=500`).expect(200);
     expect(all.body.total).toBeGreaterThan(0);

@@ -5,7 +5,8 @@
  */
 import { asSystem, q } from '../../db/pool.js';
 import { HttpError } from '../../lib/errors.js';
-import { GatewayError, requireGateway, type GatewayPayment } from './gateway.js';
+import { logger } from '../../lib/logger.js';
+import { currentGateway, GatewayError, requireGateway, type GatewayPayment } from './gateway.js';
 
 export type MismatchKind = 'MISSING_LOCALLY' | 'NOT_APPLIED' | 'STATUS_DIFFERS' | 'AMOUNT_DIFFERS' | 'MISSING_AT_GATEWAY';
 export interface Mismatch {
@@ -76,4 +77,23 @@ export async function reconcile(from: string, to: string) {
     }
     return { from, to, gateway: g.name, checked: { ours: ours.length, gateway: theirs.length }, mismatches };
   });
+}
+
+/**
+ * The daily job (modules/jobs/sweeper.ts, `payments-reconcile`): reconciles yesterday (UTC days, as `reconcile`) with a
+ * real gateway. Like the backup check it FAILS while differences exist, so they show on the job list and, after three
+ * days in a row, as an operations alert. Payments at the gateway for orders TimeSync did not create (another product on
+ * the same account) are not ours to reconcile. Off, or the mock gateway: nothing to do.
+ */
+export async function reconcileYesterday(now = new Date(), gateway: () => { name: string } | null = currentGateway) {
+  const g = gateway();
+  if (!g || g.name === 'MOCK') return { skipped: true as const };
+  const day = new Date(now.getTime() - 86_400_000).toISOString().slice(0, 10);
+  const r = await reconcile(day, day);
+  const ours = r.mismatches.filter((m) => !(m.kind === 'MISSING_LOCALLY' && !m.forOurOrder));
+  if (ours.length) {
+    logger.warn({ day, mismatches: ours.map((m) => ({ kind: m.kind, gatewayPaymentId: m.gatewayPaymentId, paymentId: m.paymentId })) }, 'payment reconciliation found differences');
+    throw new Error(`Payment reconciliation for ${day}: ${ours.length} difference(s) (${[...new Set(ours.map((m) => m.kind))].join(', ')}). Review in the platform console › Billing › Reconciliation.`);
+  }
+  return { day, checked: r.checked, mismatches: 0 };
 }

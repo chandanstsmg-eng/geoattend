@@ -37,6 +37,7 @@ import { sweepFaceChecks } from '../faces/faces.js';
 import { checkBackups, evaluateAlerts } from '../ops/alerts.js';
 import { processEmailOutbox, purgeEmailAttachments } from '../../lib/email/sender.js';
 import { runBillingJob } from '../billing/job.js';
+import { reconcileYesterday } from '../payments/reconcile.js';
 
 const mins = (ms: number) => Math.round(ms / 60000);
 
@@ -222,6 +223,8 @@ export const JOBS: Array<{ name: string; run: (now: Date) => Promise<unknown>; e
   { name: 'ops-alerts', run: evaluateAlerts, everyMs: 60_000 },
   // Invoices, reminders, overdue and read-only standing (modules/billing/job.ts); idempotent, so hourly is plenty.
   { name: 'billing', run: (now) => runBillingJob(now), everyMs: 3600_000 },
+  // Our payments against the gateway's for yesterday (modules/payments/reconcile.ts); fails while they differ.
+  { name: 'payments-reconcile', run: (now) => reconcileYesterday(now), everyMs: 86_400_000 },
 ];
 
 let current: Promise<void> | null = null;
