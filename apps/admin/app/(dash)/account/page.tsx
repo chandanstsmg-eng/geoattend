@@ -363,7 +363,7 @@ function SessionsCard() {
     onSuccess: () => window.location.replace('/login'),
   });
   return (
-    <Card title="Signed-in devices" description="Browsers and phones signed in to your account. Signing one out takes effect within a few minutes.">
+    <Card title="Signed-in devices" description="Browsers and phones signed in to your account. Signing one out ends it at once.">
       <div id="devices" />
       <QueryState query={sessions} isEmpty={(d) => d.length === 0} empty={<EmptyState title="No active sign-ins" />}>
         {(rows) => (
