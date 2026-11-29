@@ -68,14 +68,16 @@ describe('pre-deployment configuration check', () => {
       RAZORPAY_KEY_SECRET: 'rzp-secret-that-must-not-leak',
       RAZORPAY_WEBHOOK_SECRET: 'rzp-webhook-secret-that-must-not-leak',
       SMS_PROVIDER: 'msg91',
+      MSG91_AUTH_KEY: 'msg91-key-that-must-not-leak',
+      MSG91_OTP_TEMPLATE_ID: '64f0c0ffee0123456789abcd',
     });
     expect(r.code, r.out).toBe(0);
     expect(r.out).toMatch(/configured\s+E-mail \(EMAIL_PROVIDER=postmark, POSTMARK_SERVER_TOKEN\)/);
     expect(r.out).toMatch(/configured\s+E-mail bounce webhook/);
     expect(r.out).toMatch(/configured\s+Online payments \(PAYMENT_GATEWAY=razorpay/);
-    expect(r.out).toMatch(/configured\s+SMS codes \(SMS_PROVIDER=msg91\)/);
+    expect(r.out).toMatch(/configured\s+SMS codes \(SMS_PROVIDER=msg91, MSG91_AUTH_KEY, MSG91_OTP_TEMPLATE_ID\)/);
     expect(r.out).not.toMatch(/NOT configured\s+(E-mail|Online payments|SMS)/);
-    for (const secret of ['pm-token-that', 'hook-password-that', 'rzp-secret-that', 'rzp-webhook-secret-that']) expect(r.out).not.toContain(secret);
+    for (const secret of ['pm-token-that', 'hook-password-that', 'rzp-secret-that', 'rzp-webhook-secret-that', 'msg91-key-that']) expect(r.out).not.toContain(secret);
   }, 60_000);
 
   it('refuses a production server without an e-mail provider (nobody could sign up)', async () => {

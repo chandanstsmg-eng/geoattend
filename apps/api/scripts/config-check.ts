@@ -31,14 +31,14 @@ const mailWebhook = mail === 'ses' ? has('EMAIL_WEBHOOK_SNS_TOPIC_ARN') : mail =
 const gateway = env('PAYMENT_GATEWAY');
 const gatewayReady = gateway === 'razorpay' && has('RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET', 'RAZORPAY_WEBHOOK_SECRET');
 
-/** SMS (sign-in codes) arrives with the auth work; until then SMS_PROVIDER is only reported. `log` never sends. */
+/** SMS sign-in codes (lib/sms): msg91 or twilio; `log` never sends. The API itself checks each provider's settings. */
 const sms = env('SMS_PROVIDER');
 
 const integrations: [string, boolean][] = [
   [`E-mail (EMAIL_PROVIDER=${mail}${mail === 'smtp' ? ', SMTP_URL' : mail === 'ses' ? ', AWS keys' : mail === 'postmark' ? ', POSTMARK_SERVER_TOKEN' : ''})`, mailReady[mail] ?? false],
   [`E-mail bounce webhook (${mail === 'ses' ? 'EMAIL_WEBHOOK_SNS_TOPIC_ARN' : mail === 'postmark' ? 'EMAIL_WEBHOOK_USER, EMAIL_WEBHOOK_PASSWORD' : 'ses or postmark only'})`, mailWebhook],
   [`Online payments (PAYMENT_GATEWAY=${gateway || 'unset'}${gateway === 'razorpay' ? ', RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET' : ''})`, gatewayReady],
-  [`SMS codes (SMS_PROVIDER=${sms || 'unset'})`, sms !== '' && sms !== 'log'],
+  [`SMS codes (SMS_PROVIDER=${sms || 'unset'}${sms === 'msg91' ? ', MSG91_AUTH_KEY, MSG91_OTP_TEMPLATE_ID' : sms === 'twilio' ? ', TWILIO_*' : ''})`, sms === 'msg91' ? has('MSG91_AUTH_KEY', 'MSG91_OTP_TEMPLATE_ID') : sms !== '' && sms !== 'log' && sms !== 'none'],
   ['Alert delivery (ALERT_WEBHOOK_URL or OPS_ALERT_EMAILS)', has('ALERT_WEBHOOK_URL') || has('OPS_ALERT_EMAILS')],
   ['Monitoring token (OPS_TOKEN)', has('OPS_TOKEN')],
   ['Expo push (EXPO_PUSH_ENABLED, EXPO_ACCESS_TOKEN)', config.push.expoPushEnabled && has('EXPO_ACCESS_TOKEN')],
