@@ -59,6 +59,9 @@ const OWNERSHIP = {
   overtime: ['Overtime', `SELECT o.workplace_id AS wp, ${t('o.employee_id')} AS in_team FROM overtime_entries o JOIN users u ON u.id = o.employee_id WHERE o.id = $1 AND u.org_id = $2`],
   loan: ['Advance or loan', `SELECT ${employeeSite('l.employee_id')} AS wp, ${t('l.employee_id')} AS in_team FROM loans l WHERE l.id = $1 AND l.org_id = $2`],
   admin: ['Administrator', `SELECT NULL::uuid AS wp, true AS in_team FROM users WHERE id = $1 AND org_id = $2 AND role = 'ADMIN'`],
+  // Billing (migration 051): company-wide records, not about a person or a site.
+  invoice: ['Invoice', `SELECT NULL::uuid AS wp, true AS in_team FROM invoices WHERE id = $1 AND org_id = $2`],
+  receipt: ['Receipt', `SELECT NULL::uuid AS wp, true AS in_team FROM payment_receipts WHERE id = $1 AND org_id = $2`],
 } as const;
 
 export type Scope = keyof typeof OWNERSHIP;

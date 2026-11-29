@@ -45,12 +45,15 @@ export interface CompanyStanding {
     daysLeft: number | null;
     /** Past the grace period: administrators may read and export, not change anything. */
     readOnly: boolean;
+    /** Billing (migration 051, modules/billing): invoices due, past due, read-only for non-payment. */
+    billing: { paymentPending: boolean; amountDuePaise: number; nextDueOn: string | null; pastDueSince: string | null; readOnly: boolean };
   };
 }
 
 /** Columns needed to work out a company's standing, for queries that join organizations as `o`. */
 export const STANDING_COLUMNS = `o.status AS org_status, o.edition_code, o.features AS org_features, o.employee_limit, o.supervisor_limit,
-  o.subscription_status, o.subscription_starts_on::text AS subscription_starts_on, o.subscription_ends_on::text AS subscription_ends_on`;
+  o.subscription_status, o.subscription_starts_on::text AS subscription_starts_on, o.subscription_ends_on::text AS subscription_ends_on,
+  o.billing_due_paise, o.billing_next_due_on::text AS billing_next_due_on, o.billing_past_due_since::text AS billing_past_due_since, o.billing_read_only`;
 
 export const normalizeFeatures = (raw: unknown): Features => {
   const f = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
@@ -103,6 +106,18 @@ export function subscriptionState(
   return { state: 'EXPIRED', daysLeft, readOnly: true };
 }
 
+/** Billing past its grace period (or a suspended billing subscription) makes the company read-only too. */
+function withBilling<T extends { readOnly: boolean }>(s: T, r: any) {
+  const billing = {
+    paymentPending: Number(r.billing_due_paise ?? 0) > 0,
+    amountDuePaise: Number(r.billing_due_paise ?? 0),
+    nextDueOn: r.billing_next_due_on ?? null,
+    pastDueSince: r.billing_past_due_since ?? null,
+    readOnly: r.billing_read_only === true,
+  };
+  return { ...s, readOnly: s.readOnly || billing.readOnly, billing };
+}
+
 export async function standingFromRow(r: any): Promise<CompanyStanding> {
   const rules = (await getPlatformSettings()).subscriptions;
   const sub = { status: r.subscription_status ?? 'ACTIVE', startsOn: r.subscription_starts_on ?? null, endsOn: r.subscription_ends_on ?? null };
@@ -112,7 +127,7 @@ export async function standingFromRow(r: any): Promise<CompanyStanding> {
     features: normalizeFeatures(r.org_features),
     employeeLimit: r.employee_limit ?? null,
     supervisorLimit: r.supervisor_limit ?? null,
-    subscription: { ...sub, ...subscriptionState(sub, rules) },
+    subscription: withBilling({ ...sub, ...subscriptionState(sub, rules) }, r),
   };
 }
 
