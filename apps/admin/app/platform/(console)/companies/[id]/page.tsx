@@ -6,7 +6,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FEATURES, FEATURE_LABEL, pget, ppatch, ppost, pput, REGISTRATION_FIELDS, registrationPayload, type Company, type CompanyUsage, type Edition, type Feature } from '@/lib/platform-api';
 import { changeSummary, renewPreview } from '@/lib/platform-status';
 import { ago, fmtDate, fmtDateTime, todayISO } from '@/lib/format';
-import { Badge, Button, Callout, Card, ConfirmButton, EmptyState, Field, InlineError, Input, KeyValue, Modal, PageHeader, QueryState, Select, Table, Td, Textarea, Th } from '@/components/ui';
+import { Badge, Button, Callout, Card, ConfirmButton, EmptyState, Field, InlineError, Input, KeyValue, Modal, PageHeader, QueryState, Select, Table, Tabs, Td, Textarea, Th } from '@/components/ui';
+import { CompanyBillingTab } from './_billing/company-billing';
 import { CompanyStateBadge, OneTimeSecret, StatusBadge, SubscriptionBadge, Usage, limitFromInput, limitToInput, renewalText } from '@/components/platform-ui';
 
 interface Owner {
@@ -50,6 +51,7 @@ const ACTION: Record<string, string> = {
 export default function CompanyPage() {
   const { id } = useParams<{ id: string }>();
   const q = useQuery({ queryKey: ['platform', 'company', id], queryFn: () => pget<Detail>(`/companies/${id}`) });
+  const [tab, pickTab] = useTab();
   return (
     <QueryState query={q}>
       {(d) => (
@@ -64,22 +66,44 @@ export default function CompanyPage() {
               </span>
             }
           />
-          <div className="grid gap-5 xl:grid-cols-2">
-            <div className="space-y-5">
-              <UsageCard company={d.company} usage={d.usage} />
-              <StatusCard company={d.company} />
-              <SubscriptionCard company={d.company} />
+          <Tabs label="Company sections" value={tab} onChange={pickTab} tabs={[{ value: 'overview', label: 'Overview' }, { value: 'billing', label: 'Billing' }]} className="mb-5" />
+          {tab === 'billing' ? (
+            <CompanyBillingTab company={d.company} />
+          ) : (
+            <div className="grid gap-5 xl:grid-cols-2">
+              <div className="space-y-5">
+                <UsageCard company={d.company} usage={d.usage} />
+                <StatusCard company={d.company} />
+                <SubscriptionCard company={d.company} />
+              </div>
+              <div className="space-y-5">
+                <OwnersCard companyId={id} owners={d.owners} />
+                <RegistrationCard company={d.company} />
+                <HistoryCard history={d.history} companyId={id} />
+              </div>
             </div>
-            <div className="space-y-5">
-              <OwnersCard companyId={id} owners={d.owners} />
-              <RegistrationCard company={d.company} />
-              <HistoryCard history={d.history} companyId={id} />
-            </div>
-          </div>
+          )}
         </>
       )}
     </QueryState>
   );
+}
+
+type Tab = 'overview' | 'billing';
+/** The open tab is kept in the address (?tab=billing), so a link or a reload opens the same one. */
+function useTab(): [Tab, (t: Tab) => void] {
+  const [tab, setTab] = useState<Tab>('overview');
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('tab') === 'billing') setTab('billing');
+  }, []);
+  const pick = (t: Tab) => {
+    setTab(t);
+    const u = new URL(window.location.href);
+    if (t === 'overview') u.searchParams.delete('tab');
+    else u.searchParams.set('tab', t);
+    window.history.replaceState(null, '', u);
+  };
+  return [tab, pick];
 }
 
 const useRefresh = (id: string) => {
