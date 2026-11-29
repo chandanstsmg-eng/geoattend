@@ -60,8 +60,9 @@ switch-over plan (`docs/audit/VERCEL_PRODUCTION_READINESS.md`).
    vercel deploy --prebuilt --prod
    ```
 
-   `--prebuilt` uploads `out/.vercel/output` as it is; Vercel does not build anything. Environment variables
-   are read by the function at run time, and `CRON_SECRET` is captured by the deployment for its cron.
+   `--prebuilt` uploads `out/.vercel/output` as it is; Vercel does not build anything. The project's
+   environment variables (including `CRON_SECRET` for the cron) are attached to the deployment when it is
+   created: set them **before** this command; a later change needs another deploy.
 4. Smoke checks (each must hold; any failure → roll back):
 
    ```sh
@@ -91,10 +92,11 @@ Instant, no rebuild: Vercel dashboard → project → Deployments → the previo
 Rollback** (or `vercel rollback <deployment-url>`). It also restores that deployment's cron and its copy of
 `CRON_SECRET`. On the Hobby plan only the immediately previous production deployment can be restored.
 
-Environment variables are not versioned with deployments: if the switch changed them (e.g. removed
-`DEMO_MODE`), put the old values back **before** rolling back to a deployment that expects them, or that
-deployment may refuse to start. Database migrations are not rolled back by this; see
-`docs/migrations/<NNN>_rollback.sql` and the switch-over plan.
+Each deployment keeps the environment variables it was created with (editing a variable changes nothing until
+the next deploy), so a rollback also brings back the old values. What a rollback does **not** undo is anything
+done to the database: migrations (`docs/migrations/<NNN>_rollback.sql`) and login passwords (if the switch
+changed the `geoattend_tenant` password, the old deployment cannot connect until the old password is set again).
+The switch-over plan avoids changing that password for this reason.
 
 ## Environment variables
 
@@ -178,3 +180,102 @@ GEOATTEND_ENV_FILE=<that file> npx tsx scripts/migrate.ts
 ```
 
 Back up first (switch-over plan). Each migration has `docs/migrations/<NNN>_rollback.sql`.
+
+## Neon database logins
+
+Production mode needs two logins on the production database, as on any server (docs/COMPANY-ISOLATION.md):
+
+| | Owner (`GA_DATABASE_URL`) | Restricted (`GA_APP_DATABASE_URL`) |
+|---|---|---|
+| Neon role | the project's owner role (e.g. `neondb_owner`), which is not a superuser on Neon | `geoattend_tenant`, **created with SQL** |
+| Owns the tables, runs migrations | yes | no |
+| Row-level security applies | no | **yes**: every signed-in request and every job runs on it |
+
+On Neon, a role made in the **console, the API or `neon roles create`** is a member of `neon_superuser`, which has
+`BYPASSRLS`, `CREATEROLE` and `CREATEDB`: one `SET ROLE` away from every company. A role made with `CREATE ROLE`
+in SQL is not. Migration 025 creates `geoattend_tenant` with SQL if it does not exist, so a database migrated by
+the owner normally has the right role. The API checks all of this when an instance starts and answers 503 to
+every request while anything is wrong (Vercel log: `database logins are unsafe`, with the reasons).
+
+The pooled Neon address (host with `-pooler`, PgBouncer in transaction mode) must not be used for either login:
+the company of a request is set on its connection. The API refuses such a URL in production.
+
+### Verify (read-only)
+
+Neon console → SQL Editor → the production database, as the owner role. Every statement only reads.
+
+```sql
+-- V1 server, database and the login running this
+SELECT version(), current_database(), current_user;
+
+-- V2 the logins. Expected: geoattend_tenant f,f,f,f,f,t; the owner rolsuper = f.
+SELECT rolname, rolsuper, rolbypassrls, rolcreaterole, rolcreatedb, rolreplication, rolcanlogin
+FROM pg_roles WHERE rolname IN (current_user, 'geoattend_tenant', 'neon_superuser') ORDER BY rolname;
+
+-- V3 roles the restricted login can become (directly or not). Expected: 0 rows.
+SELECT x.rolname, x.rolsuper, x.rolbypassrls, x.rolcreaterole
+FROM pg_roles r JOIN pg_roles x ON x.oid <> r.oid
+WHERE r.rolname = 'geoattend_tenant' AND pg_has_role(r.oid, x.oid, 'MEMBER');
+
+-- V4 who owns the schema's objects. Expected: only the owner login, never geoattend_tenant.
+SELECT pg_get_userbyid(c.relowner) AS owner, c.relkind, count(*)
+FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r','p','v','m','S')
+GROUP BY 1, 2 ORDER BY 1, 2;
+
+-- V5 the restricted login cannot become the owner. Expected: f.
+SELECT pg_has_role('geoattend_tenant', (SELECT relowner FROM pg_class WHERE oid = 'public.users'::regclass), 'MEMBER') AS tenant_can_become_owner;
+
+-- V6 every table the restricted login can read has row-level security on. Expected: 0 rows.
+SELECT c.relname FROM pg_class c
+WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'
+  AND has_table_privilege('geoattend_tenant', c.oid, 'SELECT') AND NOT c.relrowsecurity;
+
+-- V7 the company policies exist. Expected: 53 at migration 040 (more once later migrations add tables).
+SELECT count(*) AS tables_with_policy FROM pg_policies WHERE schemaname = 'public' AND policyname = 'company_isolation';
+
+-- V8 photo, migration and platform tables are closed to the restricted login. Expected: f, f, f.
+SELECT t AS table_name, has_table_privilege('geoattend_tenant', t, 'SELECT') AS tenant_can_read
+FROM unnest(ARRAY['stored_objects', 'schema_migrations', 'platform_admins']) AS t;
+
+-- V9 newest migrations. Expected first row: 040_stored_objects (or the newest file in apps/api/src/db/migrations).
+SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 3;
+
+-- V10 which logins the live API uses now. After the switch both the owner and geoattend_tenant appear.
+SELECT usename, application_name, state, count(*) FROM pg_stat_activity
+WHERE datname = current_database() GROUP BY 1, 2, 3 ORDER BY 1;
+```
+
+These statements were run against a scratch PostgreSQL shaped like Neon (owner in a `neon_superuser`-like role,
+tenant created by the owner with SQL) and gave exactly the expected results; see the readiness report (V-DB rows).
+
+### Create or fix (changes the database: approval first, backup first)
+
+- **`geoattend_tenant` does not exist** (V2 has no row for it): as the owner,
+
+  ```sql
+  CREATE ROLE geoattend_tenant LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '<new>';
+  ```
+
+  `<new>` from `openssl rand -hex 24` (hex needs no escaping in a URL). Then run the migrations
+  ([Database migrations](#database-migrations)): 025 grants it what it needs and creates the policies.
+- **V3 returns rows** (the role was made in the Neon console): try, as the owner,
+  `REVOKE neon_superuser FROM geoattend_tenant;` and run V3 again. If Neon refuses, stop: the role has to be
+  replaced by one created with SQL, and the policies point at it. Plan that as its own change, not a launch-day step.
+- **V2 shows `t` anywhere but `rolcanlogin` for `geoattend_tenant`**:
+  `ALTER ROLE geoattend_tenant NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB NOREPLICATION;`
+- **V4 lists `geoattend_tenant`**: `ALTER TABLE <name> OWNER TO <owner role>;` for each object listed.
+- **The restricted login's password.** The role is shared by every database of the Neon project. While
+  `GA_APP_DATABASE_URL` was unset, the API derived its password from the owner's
+  (`apps/api/src/db/pool.ts` `derivedTenantUrl`). Production must set `GA_APP_DATABASE_URL` explicitly. Two ways:
+  1. *Keep the current password* (no database change; a rollback keeps working). The derived password is the hex
+     SHA-256 of `geoattend-tenant-login:<owner password>`. On a trusted machine, with the owner URL in the
+     environment variable `OWNER_URL` (so it is not in the shell history), this prints the tenant URL to paste
+     into Vercel; run it in your own terminal only:
+
+     ```sh
+     node -e "const u=new URL(process.env.OWNER_URL);const p=require('crypto').createHash('sha256').update('geoattend-tenant-login:'+decodeURIComponent(u.password)).digest('hex');u.username='geoattend_tenant';u.password=p;console.log(u.toString())"
+     ```
+
+     If `GA_APP_DATABASE_URL` is already set on the project, keep that value instead.
+  2. *New password* (`ALTER ROLE geoattend_tenant PASSWORD '<new>';`): every deployment still using the old one
+     stops connecting, including the one a rollback would restore. Do it as a separate change after launch.
