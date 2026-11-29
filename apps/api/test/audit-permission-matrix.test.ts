@@ -283,6 +283,16 @@ const MATRIX = `
   POST   /api/v1/platform/auth/two-factor/disable                   PLATFORM
   POST   /api/v1/platform/auth/change-password                      PLATFORM
   GET    /api/v1/platform/overview                                  PLATFORM
+  POST   /api/v1/email-events/ses                                   PUBLIC
+  POST   /api/v1/email-events/postmark                              PUBLIC
+  GET    /api/v1/platform/email/messages                            PLATFORM
+  GET    /api/v1/platform/email/messages/:id                        PLATFORM
+  GET    /api/v1/platform/email/messages/:id/preview                PLATFORM
+  POST   /api/v1/platform/email/messages/:id/retry                  PLATFORM
+  GET    /api/v1/platform/email/suppressions                        PLATFORM
+  POST   /api/v1/platform/email/suppressions                        PLATFORM
+  POST   /api/v1/platform/email/suppressions/remove                 PLATFORM
+  GET    /api/v1/platform/email/status                              PLATFORM
   GET    /api/v1/platform/companies                                 PLATFORM
   POST   /api/v1/platform/companies                                 PLATFORM
   GET    /api/v1/platform/companies/:id                             PLATFORM
