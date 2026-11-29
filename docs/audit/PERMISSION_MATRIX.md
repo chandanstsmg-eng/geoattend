@@ -1,6 +1,6 @@
 # Permission matrix (API, every route × role)
 
-Audit of 29 Nov 2026 on branch `au-api` (from `prod-audit` @ 4d0816e). 269 registered routes.
+Audit of 29 Nov 2026 on branch `au-api` (from `prod-audit` @ 4d0816e). 269 registered routes then; 330 on `billing` after the billing, payments and e-mail routes (last section).
 
 **Source of truth.** `MATRIX` in `apps/api/test/audit-permission-matrix.test.ts` is written by hand from
 [ROLES.md](../ROLES.md) and the product rules. It is not derived from the code, so a changed `allow` list or a new route
@@ -338,3 +338,76 @@ API_SECURITY_REPORT.md, AUTHZ-01.
 | GET | `/api/v1/platform/settings` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
 | PUT | `/api/v1/platform/settings` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
 | GET | `/api/v1/platform/audit` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+
+### Billing, payments and e-mail delivery (added on `billing`, Nov 2026)
+
+Company billing reads: owner and accountant (the accountant read-only). Billing changes and payments: owner only.
+Supervisors, managers and workers are refused. Platform routes: platform administrators only, and every change
+writes the platform audit log. Webhooks are public but refuse anything without a valid signature (or, for Postmark,
+the webhook's HTTP Basic credentials). `POST /api/v1/payments/webhooks/razorpay` is a raw-body router mounted before
+the JSON parser, so it is not in the route registry (and not in `MATRIX`); it is listed here for completeness.
+
+| Method | Path | Unauth | Worker | Sup | Mgr | Acct | Owner | Platform |
+|---|---|---|---|---|---|---|---|---|
+| POST | `/api/v1/email-events/ses` | yes | yes (public, SNS signature verified) | yes (public, SNS signature verified) | yes (public, SNS signature verified) | yes (public, SNS signature verified) | yes (public, SNS signature verified) | - |
+| POST | `/api/v1/email-events/postmark` | yes | yes (public, HTTP Basic webhook credentials) | yes (public, HTTP Basic webhook credentials) | yes (public, HTTP Basic webhook credentials) | yes (public, HTTP Basic webhook credentials) | yes (public, HTTP Basic webhook credentials) | - |
+| GET | `/api/v1/platform/email/messages` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+| GET | `/api/v1/platform/email/messages/:id` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+| GET | `/api/v1/platform/email/messages/:id/preview` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+| POST | `/api/v1/platform/email/messages/:id/retry` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+| GET | `/api/v1/platform/email/suppressions` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+| POST | `/api/v1/platform/email/suppressions` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+| POST | `/api/v1/platform/email/suppressions/remove` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+| GET | `/api/v1/platform/email/status` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+| GET | `/api/v1/billing/summary` | 401 | 403 | 403 | 403 | yes | yes | 401 |
+| GET | `/api/v1/billing/schedule` | 401 | 403 | 403 | 403 | yes | yes | 401 |
+| GET | `/api/v1/billing/invoices` | 401 | 403 | 403 | 403 | yes | yes | 401 |
+| GET | `/api/v1/billing/invoices/:id` | 401 | 403 | 403 | 403 | yes | yes | 401 |
+| GET | `/api/v1/billing/invoices/:id/pdf` | 401 | 403 | 403 | 403 | yes | yes | 401 |
+| GET | `/api/v1/billing/receipts` | 401 | 403 | 403 | 403 | yes | yes | 401 |
+| GET | `/api/v1/billing/receipts/:id/pdf` | 401 | 403 | 403 | 403 | yes | yes | 401 |
+| GET | `/api/v1/billing/payments` | 401 | 403 | 403 | 403 | yes | yes | 401 |
+| GET | `/api/v1/billing/profile` | 401 | 403 | 403 | 403 | yes | yes | 401 |
+| PUT | `/api/v1/billing/profile` | 401 | 403 | 403 | 403 | 403 | yes | 401 |
+| GET | `/api/v1/billing/payment-instructions` | 401 | 403 | 403 | 403 | yes | yes | 401 |
+| POST | `/api/v1/billing/invoices/:id/pay` | 401 | 403 | 403 | 403 | 403 | yes | 401 |
+| POST | `/api/v1/billing/invoices/:id/payment-link` | 401 | 403 | 403 | 403 | 403 | yes | 401 |
+| POST | `/api/v1/billing/payments/verify` | 401 | 403 | 403 | 403 | 403 | yes | 401 |
+| POST | `/api/v1/billing/payments/cancel` | 401 | 403 | 403 | 403 | 403 | yes | 401 |
+| POST | `/api/v1/billing/payments/mock/complete` | 401 | 403 | 403 | 403 | 403 | yes | 401 |
+| GET | `/api/v1/platform/payments/` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+| GET | `/api/v1/platform/payments/reconciliation` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+| GET | `/api/v1/platform/payments/webhook-events` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+| POST | `/api/v1/platform/payments/manual` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+| POST | `/api/v1/platform/payments/links` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+| POST | `/api/v1/platform/payments/sync` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+| GET | `/api/v1/platform/payments/:id` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+| POST | `/api/v1/platform/payments/:id/refund` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+| GET | `/api/v1/platform/billing/dashboard` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+| GET | `/api/v1/platform/billing/plans` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+| POST | `/api/v1/platform/billing/plans` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+| GET | `/api/v1/platform/billing/plans/:id` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+| PATCH | `/api/v1/platform/billing/plans/:id` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+| GET | `/api/v1/platform/billing/companies` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+| GET | `/api/v1/platform/billing/companies/:id` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+| POST | `/api/v1/platform/billing/companies/:id/subscriptions` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+| POST | `/api/v1/platform/billing/companies/:id/subscription/extend` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+| POST | `/api/v1/platform/billing/companies/:id/subscription/renew` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+| POST | `/api/v1/platform/billing/companies/:id/subscription/suspend` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+| POST | `/api/v1/platform/billing/companies/:id/subscription/reactivate` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+| POST | `/api/v1/platform/billing/companies/:id/subscription/cancel` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+| PUT | `/api/v1/platform/billing/companies/:id/billing-profile` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+| PATCH | `/api/v1/platform/billing/companies/:id/instalments/:instalmentId` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+| POST | `/api/v1/platform/billing/companies/:id/instalments/:instalmentId/waive` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+| POST | `/api/v1/platform/billing/companies/:id/instalments/:instalmentId/invoice` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+| POST | `/api/v1/platform/billing/companies/:id/invoices/:invoiceId/void` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+| POST | `/api/v1/platform/billing/companies/:id/sync` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+| GET | `/api/v1/platform/billing/invoices` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+| GET | `/api/v1/platform/billing/invoices/:id/pdf` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+| GET | `/api/v1/platform/billing/receipts/:id/pdf` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+| GET | `/api/v1/platform/billing/settings` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+| PUT | `/api/v1/platform/billing/settings/seller` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+| PUT | `/api/v1/platform/billing/settings/reminders` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+| PUT | `/api/v1/platform/billing/settings/invoicing` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+| POST | `/api/v1/platform/billing/run` | 401 | 401 | 401 | 401 | 401 | 401 | yes |
+| POST | `/api/v1/payments/webhooks/razorpay` | yes (public, HMAC-SHA256 signature verified) | - | - | - | - | - | - |

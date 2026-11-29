@@ -319,6 +319,19 @@ const MATRIX = `
   GET    /api/v1/billing/profile                                    OA
   PUT    /api/v1/billing/profile                                    O
   GET    /api/v1/billing/payment-instructions                       OA
+  POST   /api/v1/billing/invoices/:id/pay                           O
+  POST   /api/v1/billing/invoices/:id/payment-link                  O
+  POST   /api/v1/billing/payments/verify                            O
+  POST   /api/v1/billing/payments/cancel                            O
+  POST   /api/v1/billing/payments/mock/complete                     O
+  GET    /api/v1/platform/payments/                                 PLATFORM
+  GET    /api/v1/platform/payments/reconciliation                   PLATFORM
+  GET    /api/v1/platform/payments/webhook-events                   PLATFORM
+  POST   /api/v1/platform/payments/manual                           PLATFORM
+  POST   /api/v1/platform/payments/links                            PLATFORM
+  POST   /api/v1/platform/payments/sync                             PLATFORM
+  GET    /api/v1/platform/payments/:id                              PLATFORM
+  POST   /api/v1/platform/payments/:id/refund                       PLATFORM
   GET    /api/v1/platform/billing/dashboard                         PLATFORM
   GET    /api/v1/platform/billing/plans                             PLATFORM
   POST   /api/v1/platform/billing/plans                             PLATFORM
