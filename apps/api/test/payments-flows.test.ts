@@ -346,6 +346,9 @@ describe('platform: manual payments, refunds, reconciliation', () => {
     const dup = await send(platform, 'post', '/api/v1/platform/payments/manual', { ...body, invoiceId: other.id, amountPaise: 1000, reference: ' utr-2026 -0001 ' }).expect(409);
     expect(dup.body.error).toMatchObject({ code: 'DUPLICATE_REFERENCE', message: expect.stringContaining('another company') });
     expect(await one(`SELECT count(*)::int AS n FROM manual_payments WHERE invoice_id = $1`, [other.id])).toEqual({ n: 0 });
+    // The database holds the same rule (migration 054), even for a writer that skips the code's check.
+    const second = await send(platform, 'post', '/api/v1/platform/payments/manual', { ...body, invoiceId: other.id, amountPaise: 1000, reference: 'UTR-2026-0002' }).expect(201);
+    await expect(q(`UPDATE manual_payments SET reference = ' utr-2026 -0001 ' WHERE payment_id = $1`, [second.body.id])).rejects.toMatchObject({ code: '23505' });
     expect((await send(platform, 'post', '/api/v1/platform/payments/manual', { ...body, reference: 'UTR-2', amountPaise: 80000 }).expect(409)).body.error.code).toBe('AMOUNT_EXCEEDS_OUTSTANDING');
     expect(await one(`SELECT count(*)::int AS n FROM platform_audit_logs WHERE action = 'payment.manual_recorded' AND target_id = $1`, [r.body.id])).toEqual({ n: 1 });
     expect(await one(`SELECT count(*)::int AS n FROM audit_logs WHERE action = 'payment.manual_recorded' AND resource_id = $1 AND org_id = $2`, [r.body.id, B.org])).toEqual({ n: 1 });

@@ -4,6 +4,38 @@ Migrations are the numbered files in `apps/api/src/db/migrations`. Each runs onc
 
 Before applying one to a database that matters, follow "Before any risky migration" in [RUNBOOK.md](RUNBOOK.md).
 
+## 054_manual_payment_reference_platform_unique
+
+A bank reference (UTR, cheque number) recorded as a manual payment is unique on the **whole platform**, compared without
+white space and case (`"utr 1234"` = `"UTR1234"`), the same rule as `normalizeReference` in
+`modules/payments/service.ts`. The per-company index of 052 (`org_id, upper(reference)`) is replaced by a unique index on
+`upper(regexp_replace(reference, '[[:space:]]', '', 'g'))`.
+
+- **Not purely additive:** if existing rows already share a reference, the migration stops with a message naming it
+  (nothing changes); correct the duplicate (it is two records of one transfer) and restart the API.
+- Rollback: [migrations/054_rollback.sql](migrations/054_rollback.sql) (back to one reference per company; no data
+  changes). Covered by `apps/api/test/migration-rollback-chain.test.ts`; the rule by `test/payments-flows.test.ts`.
+
+## 053_email_delivery
+
+E-mail outbox and delivery history (`email_messages`, `email_attachments`, company data under row-level security) and
+`email_suppressions` (platform data). See [billing/EMAIL_DELIVERY_REPORT.md](billing/EMAIL_DELIVERY_REPORT.md).
+Additive. Rollback: [migrations/053_rollback.sql](migrations/053_rollback.sql).
+
+## 052_payments
+
+Payment orders, payments, refunds, manual payments and webhook events (company data under row-level security;
+`webhook_events` visible to a company only once matched to it). See
+[billing/PAYMENT_GATEWAY_REPORT.md](billing/PAYMENT_GATEWAY_REPORT.md). Additive. Rollback:
+[migrations/052_rollback.sql](migrations/052_rollback.sql).
+
+## 051_billing_core
+
+Plans, subscriptions, instalments, invoices and credit notes, receipts, billing profiles, the ledger and the reminder
+log; `billing_plans` and `invoice_sequences` are platform data. Billing standing columns on `organizations`. See
+[billing/DESIGN.md](billing/DESIGN.md) and [billing/AUTOMATED_BILLING_REPORT.md](billing/AUTOMATED_BILLING_REPORT.md).
+Additive. Rollback: [migrations/051_rollback.sql](migrations/051_rollback.sql).
+
 ## 050_otp_and_account_security
 
 One-time codes and account security (phase 16; [billing/DESIGN.md](billing/DESIGN.md) › OTP,
