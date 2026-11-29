@@ -17,7 +17,7 @@ import { billingToday, rupees } from './money.js';
 import { assertSystem, billingLock, creditBalance, syncStanding } from './subscriptions.js';
 import { issueCreditNote, nextNumber, outstandingOf, setInvoiceSettlement } from './invoices.js';
 import { invoiceFile, receiptFile } from './documents.js';
-import { billingData, billingRecipients, currentPlanName, payLink, sendBilling, supportContact } from './notify.js';
+import { billingData, billingRecipients, payLink, sendBilling, supportContact } from './notify.js';
 import { afterStandingChange } from './events.js';
 
 export interface VerifiedPayment {
@@ -103,8 +103,7 @@ export async function applyVerifiedPayment(db: Queryable, p: VerifiedPayment): P
       support,
       subject: `Payment received: ${rupees(p.amountPaise)} for invoice ${inv.number}`,
       lines: [`Thank you. We received ${rupees(p.amountPaise)} for invoice ${inv.number} (receipt ${number}).`, ...(credit > 0 ? [`${rupees(credit)} more than the invoice needed is held as credit and will be used on your next invoice.`] : [])],
-      plan: await currentPlanName(db, p.orgId),
-      extra: { receiptNumber: number, reference: p.reference, amountPaise: p.amountPaise, paidAt: p.paidAt, method: p.method, totalPaise: Number(inv.total_paise), paidPaise: Number(inv.paid_paise) + applied, invoiceUrl: payLink(inv.id) },
+      extra: { receiptNumber: number, reference: p.reference, invoiceId: inv.id, amountPaise: p.amountPaise, paidAt: p.paidAt.toISOString(), method: p.method },
     }),
   });
   await afterStandingChange(db, change);
@@ -131,12 +130,14 @@ export async function applyRefund(db: Queryable, r: ConfirmedRefund): Promise<{ 
   const entry = (kind: string, amount: number, creditNoteId: string | null) =>
     q(`INSERT INTO billing_ledger_entries (org_id, kind, invoice_id, amount_paise, payment_id, refund_id, credit_note_id, reason) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, [r.orgId, kind, inv.id, amount, r.paymentId, r.refundId, creditNoteId, r.reason], db);
   let creditNoteId = '';
+  let creditNoteNumber: string | null = null;
   if (fromCredit > 0) await entry('REFUND_CREDIT', fromCredit, null);
   if (fromInvoice > 0) {
     const refundedFromInvoice = Number((await one(`SELECT COALESCE(sum(amount_paise), 0)::bigint AS s FROM billing_ledger_entries WHERE payment_id = $1 AND kind = 'REFUND'`, [r.paymentId], db))!.s);
     if (fromInvoice > Math.min(Number(receipt.applied_paise) - refundedFromInvoice, Number(inv.paid_paise))) throw conflict('REFUND_TOO_LARGE', 'The refund is more than was paid on this invoice.');
     const cn = await issueCreditNote(db, inv, fromInvoice, r.reason, today, null);
     creditNoteId = cn.id;
+    creditNoteNumber = cn.number;
     await entry('REFUND', fromInvoice, cn.id);
     // The refunded value is credited: the invoice's outstanding balance does not come back.
     await setInvoiceSettlement(db, inv.id, Number(inv.paid_paise) - fromInvoice, Number(inv.credited_paise) + fromInvoice);
@@ -156,14 +157,7 @@ export async function applyRefund(db: Queryable, r: ConfirmedRefund): Promise<{ 
       support: await supportContact(db),
       subject: `Refund of ${rupees(r.amountPaise)} processed`,
       lines: [`We have refunded ${rupees(r.amountPaise)} of your payment for invoice ${inv.number}. Reason: ${r.reason}.`, 'Your bank may take a few working days to show it.'],
-      extra: {
-        refundPaise: r.amountPaise,
-        refund: rupees(r.amountPaise),
-        amountPaise: r.amountPaise,
-        reason: r.reason,
-        refundedAt: new Date(),
-        creditNoteNumber: creditNoteId ? ((await one(`SELECT number FROM invoices WHERE id = $1`, [creditNoteId], db))?.number ?? null) : null,
-      },
+      extra: { refundPaise: r.amountPaise, refund: rupees(r.amountPaise), invoiceId: inv.id, amountPaise: r.amountPaise, creditNoteNumber, reason: r.reason, refundedAt: new Date().toISOString() },
     }),
   });
   await afterStandingChange(db, change);
@@ -195,9 +189,7 @@ export async function recordFailedPayment(db: Queryable, f: { orgId: string; inv
       support: await supportContact(db),
       subject: `Payment for invoice ${inv.number} did not go through`,
       lines: [`A payment for invoice ${inv.number} did not go through (${f.reason}). No money was taken for this attempt. You can try again.`],
-      plan: await currentPlanName(db, f.orgId),
-      outstandingPaise: outstandingOf(inv),
-      extra: { amountPaise: outstandingOf(inv), reason: f.reason.slice(0, 200) },
+      extra: { invoiceId: inv.id, amountPaise: outstandingOf(inv), reason: f.reason },
     }),
   });
 }

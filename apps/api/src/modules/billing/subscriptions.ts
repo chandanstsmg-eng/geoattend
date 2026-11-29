@@ -22,6 +22,14 @@ import { outstandingOf } from './invoices.js';
 
 export type SubscriptionStatus = 'TRIAL' | 'ACTIVE' | 'PAST_DUE' | 'SUSPENDED' | 'EXPIRED' | 'CANCELLED';
 
+/**
+ * A renewal of a lapsed subscription (expired, suspended, or read-only for non-payment) starts SUSPENDED with this
+ * reason: the company stays view only until the first renewal invoice is paid (verified payment or a recorded bank
+ * transfer), then `syncStanding` makes it ACTIVE by itself. The platform may choose "reactivate now" instead (audited,
+ * with a reason), or reactivate it later with the Reactivate action.
+ */
+export const RENEWAL_PAYMENT_PENDING = 'Renewal: view only until the first renewal invoice is paid';
+
 /** Billing writes need the owner login: the company login may only read billing tables. */
 export async function assertSystem(db: Queryable) {
   const r = await one(`SELECT current_user AS u`, [], db);
@@ -129,7 +137,16 @@ export async function syncStanding(db: Queryable, orgId: string, today: string):
     db,
   );
   if (!org) throw notFound('Company');
-  const cur = await one(`SELECT * FROM subscriptions WHERE org_id = $1 AND current FOR UPDATE`, [orgId], db);
+  let cur = await one(`SELECT * FROM subscriptions WHERE org_id = $1 AND current FOR UPDATE`, [orgId], db);
+  const statusBefore: SubscriptionStatus | null = cur?.status ?? null;
+  if (cur?.status === 'SUSPENDED' && cur.suspended_reason === RENEWAL_PAYMENT_PENDING) {
+    // The renewal is paid once its first instalment is settled (or there is nothing to pay): access comes back.
+    const first = await one(`SELECT status, amount_paise FROM subscription_instalments WHERE subscription_id = $1 AND status <> 'CANCELLED' ORDER BY seq LIMIT 1`, [cur.id], db);
+    if (!first || first.status === 'PAID' || first.status === 'WAIVED' || Number(first.amount_paise) === 0) {
+      await q(`UPDATE subscriptions SET status = 'ACTIVE', status_before_suspend = NULL, suspended_reason = NULL, updated_at = now() WHERE id = $1`, [cur.id], db);
+      cur = { ...cur, status: 'ACTIVE', status_before_suspend: null, suspended_reason: null };
+    }
+  }
   const agg = await one(
     `SELECT (SELECT min(si.due_on)::text FROM subscription_instalments si WHERE si.org_id = $1 AND si.status = 'OVERDUE') AS past_due_since,
             (SELECT COALESCE(sum(GREATEST(0, i.total_paise - i.paid_paise - i.credited_paise)), 0)::bigint FROM invoices i
@@ -171,7 +188,7 @@ export async function syncStanding(db: Queryable, orgId: string, today: string):
   return {
     orgId,
     subscriptionId: cur?.id ?? null,
-    statusBefore: cur?.status ?? null,
+    statusBefore,
     statusAfter,
     readOnlyBefore: org.billing_read_only,
     readOnlyAfter: readOnly,
@@ -377,7 +394,13 @@ export async function assignSubscription(db: Queryable, orgId: string, input: As
 }
 
 /** Starts the next term: from the day after the current end (or today if it has already ended). */
-export async function renewSubscription(db: Queryable, orgId: string, input: { planId?: string; startsOn?: string; discountPaise?: number; discountReason?: string }, adminId: string | null, today: string) {
+export async function renewSubscription(
+  db: Queryable,
+  orgId: string,
+  input: { planId?: string; startsOn?: string; discountPaise?: number; discountReason?: string; reactivateNow?: boolean },
+  adminId: string | null,
+  today: string,
+) {
   await assertSystem(db);
   await billingLock(db, orgId);
   const cur = await currentSubscription(db, orgId, true);
@@ -400,7 +423,15 @@ export async function renewSubscription(db: Queryable, orgId: string, input: { p
   if (startsOn <= cur.ends_on) await cancelUninvoiced(db, cur.id, addDays(startsOn, -1), 'Superseded by the renewal');
   const sub = await insertSubscription(db, orgId, plan, { planId: plan.id, startsOn, discountPaise: input.discountPaise, discountReason: input.discountReason, previousSubscriptionId: cur.id }, adminId);
   if (input.planId && input.planId !== cur.plan_id) await applyEntitlements(db, orgId, plan);
-  return { subscription: sub, previous: cur, plan };
+  // Lapsed (ended, suspended, or read-only for non-payment): view only until the renewal is paid, unless the platform
+  // reactivates at once.
+  const org = await one(`SELECT billing_read_only FROM organizations WHERE id = $1`, [orgId], db);
+  const lapsed = cur.status === 'EXPIRED' || cur.status === 'SUSPENDED' || today > cur.ends_on || org?.billing_read_only === true;
+  const awaitingPayment = lapsed && !input.reactivateNow && Number(sub.commitment_paise) > 0;
+  if (awaitingPayment) {
+    await q(`UPDATE subscriptions SET status = 'SUSPENDED', status_before_suspend = 'ACTIVE', suspended_reason = $2, updated_at = now() WHERE id = $1`, [sub.id, RENEWAL_PAYMENT_PENDING], db);
+  }
+  return { subscription: sub, previous: cur, plan, lapsed, awaitingPayment };
 }
 
 export async function requireCurrent(db: Queryable, orgId: string) {

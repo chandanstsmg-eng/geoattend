@@ -1,0 +1,279 @@
+[
+  {
+    "id": "B6.0 platform issues instalment 3 invoice now",
+    "ok": true,
+    "evidence": {
+      "number": "TS/2627/000005",
+      "total": 200000
+    }
+  },
+  {
+    "id": "B6.1 owner starts checkout (amount from the server)",
+    "ok": true,
+    "evidence": {
+      "orderId": "order_mock_3d109102a59f92",
+      "amount": 200000
+    }
+  },
+  {
+    "id": "B6.1b second Pay click reuses the same order",
+    "ok": true,
+    "evidence": {
+      "reused": true
+    }
+  },
+  {
+    "id": "B6.1c crafted amount refused (400)",
+    "ok": true,
+    "evidence": {
+      "code": "VALIDATION_FAILED",
+      "message": "Invalid request body",
+      "details": {
+        "formErrors": [
+          "Unrecognized key: \"amountPaise\""
+        ],
+        "fieldErrors": {}
+      }
+    }
+  },
+  {
+    "id": "B6.2 same signed event twice: first APPLIED, second DUPLICATE; one receipt",
+    "ok": true,
+    "evidence": {
+      "w1": {
+        "ok": true,
+        "duplicate": false,
+        "result": "APPLIED"
+      },
+      "w2": {
+        "ok": true,
+        "duplicate": true,
+        "result": "DUPLICATE"
+      },
+      "receipts": [
+        {
+          "number": "TSRC/2627/000003"
+        }
+      ]
+    }
+  },
+  {
+    "id": "B6.3 another event for the same payment: ALREADY_APPLIED (still one receipt)",
+    "ok": true,
+    "evidence": {
+      "ok": true,
+      "duplicate": false,
+      "result": "ALREADY_APPLIED"
+    }
+  },
+  {
+    "id": "B6.4 bad signature refused (400) and stored as invalid",
+    "ok": true,
+    "evidence": {
+      "error": {
+        "code": "INVALID_SIGNATURE",
+        "message": "Invalid signature"
+      }
+    }
+  },
+  {
+    "id": "B6.5 /webhooks/razorpay is 404 while PAYMENT_GATEWAY=mock",
+    "ok": true,
+    "evidence": {
+      "error": {
+        "code": "NOT_FOUND",
+        "message": "No such endpoint"
+      }
+    }
+  },
+  {
+    "id": "B6.6 webhook_events log",
+    "ok": true,
+    "evidence": [
+      {
+        "event_id": "evt_e2e_3d109102a59f92",
+        "event_type": "payment.captured",
+        "signature_valid": true,
+        "result": "APPLIED",
+        "attempts": 1
+      },
+      {
+        "event_id": "evt_e2e_other_3d109102a59f92",
+        "event_type": "order.paid",
+        "signature_valid": true,
+        "result": "ALREADY_APPLIED",
+        "attempts": 1
+      },
+      {
+        "event_id": "evt_e2e_bad_3d109102a59f92",
+        "event_type": "payment.captured",
+        "signature_valid": false,
+        "result": "INVALID_SIGNATURE",
+        "attempts": 1
+      }
+    ]
+  },
+  {
+    "id": "B6.7 invoice 3 PAID by the webhook",
+    "ok": true,
+    "evidence": {
+      "status": "PAID"
+    }
+  },
+  {
+    "id": "B7.1 platform refund accepted",
+    "ok": true,
+    "evidence": {
+      "status": 201,
+      "refund": {
+        "id": "2c6bab52-dece-48cd-9d52-79d5ea0c8775",
+        "gatewayRefundId": "rfnd_mock_150aa9e31bd4ef",
+        "amountPaise": 200000,
+        "status": "PROCESSED"
+      },
+      "paymentStatus": "REFUNDED"
+    }
+  },
+  {
+    "id": "B7.2 credit note issued against invoice 3 (TSCN/yyzz/nnnnnn)",
+    "ok": true,
+    "evidence": {
+      "number": "TSCN/2627/000001",
+      "total": 200000
+    }
+  },
+  {
+    "id": "B7.3 balances: invoice 3 credited, received net of refund, nothing outstanding re-opened",
+    "ok": true,
+    "evidence": {
+      "inv3": {
+        "paid": 0,
+        "credited": 200000,
+        "outstanding": 0,
+        "status": "PAID"
+      },
+      "before": {
+        "paid": 600000,
+        "credited": 0,
+        "remaining": 1800000,
+        "received": 600000
+      },
+      "after": {
+        "paid": 400000,
+        "credited": 200000,
+        "remaining": 1800000,
+        "received": 400000
+      }
+    }
+  },
+  {
+    "id": "B7.4 refund_processed mail with the credit note PDF",
+    "ok": true,
+    "evidence": [
+      {
+        "to_address": "billing-a@e2e.test",
+        "subject": "Refund of ₹2,000.00 processed",
+        "files": "credit-note-TSCN-2627-000001.pdf"
+      }
+    ]
+  },
+  {
+    "id": "B7.5 payment REFUNDED, refund PROCESSED",
+    "ok": true,
+    "evidence": {
+      "status": "REFUNDED",
+      "refunded": 200000,
+      "refunds": [
+        {
+          "id": "2c6bab52-dece-48cd-9d52-79d5ea0c8775",
+          "amountPaise": 200000,
+          "status": "PROCESSED",
+          "reason": "Customer paid twice by mistake (e2e)",
+          "createdAt": "2026-11-29T12:17:32.745597+00:00"
+        }
+      ]
+    }
+  },
+  {
+    "id": "B7.6 refund beyond the refundable amount refused",
+    "ok": true,
+    "evidence": {
+      "code": "NOT_REFUNDABLE",
+      "message": "Only a captured payment recorded against its invoice can be refunded."
+    }
+  },
+  {
+    "id": "B8.0 manual payment above outstanding refused",
+    "ok": true,
+    "evidence": {
+      "code": "AMOUNT_EXCEEDS_OUTSTANDING",
+      "message": "The amount is more than the invoice has outstanding.",
+      "details": {
+        "outstandingPaise": 200000
+      }
+    }
+  },
+  {
+    "id": "B8.1 manual bank transfer recorded",
+    "ok": true,
+    "evidence": {
+      "status": 201,
+      "id": "76938a72-6860-4a68-849f-5d3e75636557",
+      "status2": "CAPTURED"
+    }
+  },
+  {
+    "id": "B8.2 receipt issued for the bank transfer; invoice 4 PAID",
+    "ok": true,
+    "evidence": [
+      {
+        "number": "TSRC/2627/000004",
+        "amount_paise": "200000",
+        "method": "bank_transfer",
+        "provider": "MANUAL",
+        "reference": "UTR-E2E-0001"
+      }
+    ]
+  },
+  {
+    "id": "B8.3 same UTR again refused",
+    "ok": false,
+    "evidence": {
+      "code": "VALIDATION_FAILED",
+      "message": "Invalid request body",
+      "details": {
+        "formErrors": [],
+        "fieldErrors": {
+          "proofNote": [
+            "Too small: expected string to have >=3 characters"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "id": "B8.4 future received date refused",
+    "ok": true,
+    "evidence": {
+      "code": "VALIDATION_FAILED",
+      "message": "Invalid request body",
+      "details": {
+        "formErrors": [],
+        "fieldErrors": {
+          "proofNote": [
+            "Too small: expected string to have >=3 characters"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "id": "B8.5 payment_successful mail for the bank transfer",
+    "ok": true,
+    "evidence": [
+      {
+        "n": 1
+      }
+    ]
+  }
+]

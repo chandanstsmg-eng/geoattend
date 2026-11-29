@@ -15,7 +15,7 @@ import { presentInvoice } from './invoices.js';
 import { invoiceFile, invoiceView, receiptFile, receiptsOf, sendPdf } from './documents.js';
 import { getSeller } from './settings.js';
 import { presentProfile, profileBody, saveProfile } from './profile.js';
-import { supportContact } from './notify.js';
+import { billingMailErrorsThrow, supportContact } from './notify.js';
 import { queueEmail } from '../../lib/email/index.js';
 
 const READERS = ['OWNER', 'ACCOUNTANT'] as const;
@@ -178,8 +178,12 @@ mount(billingRouter, '/api/v1/billing', 'billing', [
           orgId: user.orgId,
           category: 'billing',
           dedupeKey: `billing-email-change:${user.orgId}:${Date.now()}`,
-          data: { subject: 'Your TimeSync billing e-mail was changed', text: `${user.fullName} (${user.email}) changed the billing e-mail of your company from ${old} to ${body.billingEmail}. If this was not expected, contact TimeSync support.`, changedBy: user.email, newEmail: body.billingEmail },
-        }).catch(() => null);
+          // `event` and `occurredAt` are the template's required fields (API-CONTRACT-MAIL.md); without them the mail is refused.
+          data: { event: `The billing e-mail of your company was changed to ${body.billingEmail} by ${user.email}`, occurredAt: new Date().toISOString(), recipientName: null, subject: 'Your TimeSync billing e-mail was changed', text: `${user.fullName} (${user.email}) changed the billing e-mail of your company from ${old} to ${body.billingEmail}. If this was not expected, contact TimeSync support.`, changedBy: user.email, newEmail: body.billingEmail },
+        }).catch((err) => {
+          if (billingMailErrorsThrow()) throw err;
+          return null;
+        });
       }
       return r.after;
     },

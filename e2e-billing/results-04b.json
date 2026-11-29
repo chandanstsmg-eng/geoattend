@@ -1,0 +1,14 @@
+[
+  {
+    "id": "B8.3 same UTR (case-insensitive) refused again for the same company (rule is per company; another company may reuse it)",
+    "ok": true,
+    "evidence": {
+      "status": 409,
+      "err": {
+        "code": "DUPLICATE_REFERENCE",
+        "message": "A payment with this reference has been recorded for this company already."
+      },
+      "inv5": "TS/2627/000007"
+    }
+  }
+]
