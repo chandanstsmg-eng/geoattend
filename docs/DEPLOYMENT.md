@@ -13,9 +13,11 @@ What must exist outside this repository, and what has really been tested: [EXTER
 * PostgreSQL 15+ (PostGIS recommended) with TLS (`?sslmode=require`), automated backups and point-in-time recovery.
 * Two database logins: `DATABASE_URL` (owner, not a superuser) and `APP_DATABASE_URL` (the restricted `geoattend_tenant`). The API refuses to start otherwise. Connect directly or through a pooler in **session** mode, never transaction mode. See [COMPANY-ISOLATION.md](COMPANY-ISOLATION.md).
 * Set `OPS_TOKEN`, have an outside monitor poll `/api/v1/ops/health` (503 means a check failed), and set `ALERT_WEBHOOK_URL` or `OPS_ALERT_EMAILS`. To keep jobs off the API, set `JOBS_ENABLED=false` and run `npm run worker`. See [BACKGROUND-JOBS.md](BACKGROUND-JOBS.md).
-* A **private** S3-compatible bucket (block all public access) for photos; credentials limited to that bucket.
+* Photos: a **private** S3-compatible bucket (block all public access; credentials limited to that bucket), or `STORAGE_DRIVER=db` (the `stored_objects` table, migration 040; same signed links as `local`), which production also accepts and Vercel uses.
 * `CORS_ORIGINS` = the dashboard origin only. `TRUST_PROXY` = the number of proxy hops (e.g. `1`) so client IPs and `https` are detected correctly. The API refuses to start in production if any required setting is missing, a placeholder, or points at localhost.
 * Restrict database and object-storage ports to the private network.
+
+Vercel + Neon (the launch hosting): [deploy/vercel/api/README.md](../deploy/vercel/api/README.md) — build, deploy, rollback, environment variables, Neon logins, and what changes when moving to the company server.
 
 ## Topology options
 

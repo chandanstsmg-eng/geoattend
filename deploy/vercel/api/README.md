@@ -279,3 +279,31 @@ tenant created by the owner with SQL) and gave exactly the expected results; see
      If `GA_APP_DATABASE_URL` is already set on the project, keep that value instead.
   2. *New password* (`ALTER ROLE geoattend_tenant PASSWORD '<new>';`): every deployment still using the old one
      stops connecting, including the one a rollback would restore. Do it as a separate change after launch.
+
+## Moving to the company's own server later
+
+The same code runs on a server (`npm start` / `server.ts`, or `docker-compose.yml`; docs/DEPLOYMENT.md,
+docs/UBUNTU-SERVER.md). Nothing in this folder is used there. What changes:
+
+| Topic | On Vercel now | On the company server |
+|---|---|---|
+| Process | one function per request; jobs after requests (`waitUntil`) and the daily cron | one long-running API (`JOBS_ENABLED=true`, jobs every 15 s) or API + `npm run worker` |
+| Database URLs | `GA_DATABASE_URL`, `GA_APP_DATABASE_URL` | `DATABASE_URL`, `APP_DATABASE_URL` (the `GA_*` mapping is Vercel-only) |
+| Roles | Neon owner role + `geoattend_tenant` | `geoattend_owner` + `geoattend_tenant` (docs/COMPANY-ISOLATION.md, `docker/db-init/01-roles.sh`) created **before** the restore |
+| Photos | `STORAGE_DRIVER=db` (in the database, so a `pg_dump` carries them) | either keep `db` (accepted in production; `docker-compose.yml` sets `s3`, change that line) or move to the MinIO bucket (`s3`): that needs a one-off copy of `stored_objects` rows to objects with the same keys, which is **not written yet** |
+| `MAX_PHOTO_BYTES` | 4 MiB (Vercel's 4.5 MB body limit) | may go back to 5 MiB; Caddy's `request_body` limit must stay above it |
+| `TRUST_PROXY` | `1` (Vercel's edge replaces `X-Forwarded-For`) | `1` **only** with Caddy in front and the API port bound to 127.0.0.1 (as in `docker-compose.yml`). Exposed directly, `TRUST_PROXY=1` would let a client pick its own rate-limit key (seen in the local test) |
+| `CRON_SECRET` | required, Vercel cron calls `/health/sweep` | optional; unset removes the endpoint |
+| Backups | Neon point-in-time restore; `BACKUP_MAX_AGE_HOURS=0` | `deploy/geoattend-backup.*` + `BACKUP_MAX_AGE_HOURS=26` (production default) so a missed backup raises an alert |
+| Rate limits | in memory per function instance (weak) | in memory in one process (effective); a shared store only for several API processes |
+| Secrets | Vercel environment variables | `.env` with mode 600 (`deploy/staging-bootstrap.sh`). Move `FIELD_ENCRYPTION_KEY` **unchanged** (bank account numbers); keep `JWT_SECRET` to avoid signing everyone out |
+
+Moving the data: stop writes (stop the Vercel API or show a maintenance page), take a Neon branch as a fallback,
+`pg_dump -Fc --no-owner` over the **direct** Neon address (keep privileges: the grants to `geoattend_tenant` are in
+the dump; row-level policies always are), create both roles on the server first, `pg_restore --no-owner` as the
+server's owner login (`npm run db:restore` wraps this; docs/BACKUPS.md), run checks V2–V9 above on the server,
+start the API, smoke-test, then switch DNS.
+
+**Do this now to make the move cheap:** give the API a custom domain on Vercel (e.g. `api.<company domain>`) and
+build the phone app against it. Then moving is a DNS change; with `timesync-api.vercel.app` baked into the
+app, every phone needs an app update.
