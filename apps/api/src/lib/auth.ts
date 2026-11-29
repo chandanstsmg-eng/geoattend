@@ -47,6 +47,8 @@ export interface AuthUser {
   via: 'cookie' | 'bearer';
   /** The phone this sign-in belongs to, from the token, so a client cannot claim another one. */
   deviceId?: string | null;
+  /** The sign-in (refresh-token family) the access token belongs to, from the token. */
+  sessionId?: string | null;
   mustChangePassword?: boolean;
   /** The company's standing on the platform: suspension, edition, modules, limits, subscription. */
   company?: CompanyStanding;
@@ -235,7 +237,7 @@ async function resolveUser(req: Request): Promise<AuthUser | null> {
   const company = await standingFromRow(u);
   // A suspended company's sessions are ended too; it is refused below with the reason (suspended), not "sign in again".
   if (!u.session_alive && company.status !== 'SUSPENDED') throw new HttpError(401, 'TOKEN_EXPIRED', 'This sign-in has ended. Please sign in again.');
-  return { id: u.id, role: u.role, email: u.email, fullName: u.full_name, isDemo: u.is_demo, orgId: u.org_id, access, sites: sitesFor(access, u.site_ids), via, deviceId, mustChangePassword: u.must_change_password, company };
+  return { id: u.id, role: u.role, email: u.email, fullName: u.full_name, isDemo: u.is_demo, orgId: u.org_id, access, sites: sitesFor(access, u.site_ids), via, deviceId, sessionId, mustChangePassword: u.must_change_password, company };
 }
 
 /** What an administrator of a company past its grace period may still change: their own sign-in and password. */
