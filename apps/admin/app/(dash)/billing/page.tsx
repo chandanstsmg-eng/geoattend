@@ -118,10 +118,8 @@ export default function BillingPage() {
 
         {sub && <Schedule />}
         <Invoices query={invoices} focus={focusInvoice} today={today} isOwner={isOwner} busy={checkout.busy} onPay={pay} />
-        <div className="grid gap-5 xl:grid-cols-2">
-          <Receipts />
-          <PaymentHistory />
-        </div>
+        <Receipts />
+        <PaymentHistory />
         <PaymentInstructions instructions={summary.data?.paymentInstructions ?? null} bank={summary.data?.bankDetails ?? null} support={summary.data?.support ?? null} />
         <CompanyBillingProfile canEdit={isOwner} />
       </div>

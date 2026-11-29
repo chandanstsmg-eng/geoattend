@@ -78,10 +78,10 @@ function ProfileForm({ initial, updatedAt }: { initial: BillingProfileForm; upda
           <Input type="email" value={f.billingEmail} onChange={(e) => set('billingEmail')(e.target.value)} autoComplete="email" maxLength={254} />
         </Field>
         <Field label="Phone" error={errors.phone}>
-          <Input type="tel" value={f.phone} onChange={(e) => set('phone')(e.target.value)} autoComplete="tel" placeholder="98765 43210" maxLength={20} />
+          <Input type="tel" value={f.phone} onChange={(e) => set('phone')(e.target.value)} autoComplete="tel" placeholder="e.g. 98765 43210" maxLength={20} />
         </Field>
         <Field label="GSTIN" error={errors.gstin} hint={gstinState && !errors.gstin && f.gstin.trim().length === 15 ? `Registered in ${stateName(gstinState)}` : 'Optional. Leave empty if your business is not registered for GST'}>
-          <Input value={f.gstin} onChange={(e) => set('gstin')(e.target.value.toUpperCase())} maxLength={15} placeholder="27AAPFU0939F1ZV" className="font-mono uppercase" spellCheck={false} />
+          <Input value={f.gstin} onChange={(e) => set('gstin')(e.target.value.toUpperCase())} maxLength={15} placeholder="e.g. 27AAPFU0939F1ZV" className="font-mono uppercase" spellCheck={false} />
         </Field>
         <Field label="Address" required error={errors.address}>
           <Textarea value={f.address} onChange={(e) => set('address')(e.target.value)} rows={3} autoComplete="street-address" maxLength={500} />
