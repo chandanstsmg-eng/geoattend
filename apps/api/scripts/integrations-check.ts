@@ -2,7 +2,7 @@
  * Real test of each external integration, with the settings this server would use (environment / .env).
  *
  *   npm run integrations:check -w @geoattend/api -- [--email you@company.in] [--expo-token ExponentPushToken[…]]
- *                                                   [--whatsapp-to 91XXXXXXXXXX] [--sms-to 91XXXXXXXXXX]
+ *                                                   [--whatsapp-to 91XXXXXXXXXX] [--sms-to 91XXXXXXXXXX (E.164, + optional)]
  *                                                   [--only email,payments,sms,expo,…]
  *
  * Every line ends in one of:
@@ -90,7 +90,8 @@ async function sms() {
   const p = env('SMS_PROVIDER').toLowerCase();
   if (!p) return report('SMS', 'BLOCKED', 'SMS_PROVIDER is not set');
   if (p === 'log') return report('SMS', 'BLOCKED', 'SMS_PROVIDER=log only writes to the log (development and tests)');
-  const to = arg('sms-to');
+  const raw = arg('sms-to');
+  const to = raw && !raw.startsWith('+') ? `+${raw}` : raw; // E.164, as lib/sms expects
   let mod: any;
   try {
     const path = '../src/lib/sms/index.js';
