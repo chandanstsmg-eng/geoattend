@@ -122,7 +122,7 @@ describe('queueing', () => {
     // The company login cannot change delivery state or read suppressions.
     await expect(withOrg(orgA, () => q(`UPDATE email_messages SET status = 'SENT' WHERE id = $1`, [id]))).rejects.toMatchObject({ code: '42501' });
     await q(`INSERT INTO email_suppressions (address, reason, source) VALUES ($1, 'MANUAL', 'test')`, [addr()]);
-    expect(await withOrg(orgA, () => q(`SELECT * FROM email_suppressions`))).toEqual([]);
+    await expect(withOrg(orgA, () => q(`SELECT * FROM email_suppressions`))).rejects.toMatchObject({ code: '42501' });
   });
 });
 

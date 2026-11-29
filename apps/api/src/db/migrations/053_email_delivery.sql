@@ -87,8 +87,8 @@ CREATE POLICY company_isolation ON email_attachments TO geoattend_tenant
   WITH CHECK (EXISTS (SELECT 1 FROM email_messages m WHERE m.id = email_attachments.message_id));
 
 -- Addresses never mailed again: hard bounces and spam complaints (from the provider's webhook) and manual entries.
--- Platform data. Row-level security with a policy that admits no row: a company login sees none of it (whose
--- addresses bounced is not a company's business), and a mail to a suppressed address is checked on the owner login.
+-- Platform data, like the platform_* tables (migration 032): the restricted company login has no rights on it at all
+-- (whose addresses bounced is not a company's business); suppression checks and changes run on the owner login.
 CREATE TABLE email_suppressions (
   address    TEXT PRIMARY KEY CHECK (address = lower(address) AND length(address) BETWEEN 3 AND 320),
   reason     TEXT NOT NULL CHECK (reason IN ('HARD_BOUNCE', 'SPAM_COMPLAINT', 'PROVIDER_INACTIVE', 'MANUAL')),
@@ -98,6 +98,4 @@ CREATE TABLE email_suppressions (
   created_by UUID REFERENCES platform_admins(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-GRANT SELECT ON email_suppressions TO geoattend_tenant;
-ALTER TABLE email_suppressions ENABLE ROW LEVEL SECURITY;
-CREATE POLICY no_company_access ON email_suppressions TO geoattend_tenant USING (false);
+REVOKE ALL ON email_suppressions FROM PUBLIC;
