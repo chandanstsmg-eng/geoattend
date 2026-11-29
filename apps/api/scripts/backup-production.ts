@@ -37,6 +37,8 @@ import { ensureDatabase } from '../src/db/postgres.js';
 import { clientEnvironment, databaseName, ensureTenantRole, prepareRestoreTarget, withDatabase } from '../src/db/restore-target.js';
 import { sha256, writeManifest, type BackupManifest } from '../src/lib/backups.js';
 import { ensurePrivateDir, openBackup, resolveBackupKey, snapshotDump } from '../src/lib/backup-io.js';
+import { extensionSkipArgs } from '../src/lib/restore-extensions.js';
+import { privateTempDir } from '../src/lib/backup-crypto.js';
 import { compareFingerprints, tableFingerprints, type TableFingerprints } from '../src/lib/table-checksums.js';
 import { backupFieldKeyId } from '../src/lib/backup-keys.js';
 import { offsitePutOptions } from '../src/lib/backup-offsite.js';
@@ -90,7 +92,14 @@ async function restoreCheck(verifyUrl: string, expected: TableFingerprints, dump
   const url = await prepareRestoreTarget(verifyUrl, scratch); // creates it; refuses any name already in use
   try {
     const client = clientEnvironment(url);
-    await run(bin('pg_restore'), ['--no-owner', '--exit-on-error', `--dbname=${client.url}`, dumpPath], { env: { ...process.env, PGPASSWORD: client.password }, windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+    // Monitoring extensions the verify login may not create (pg_stat_statements on managed hosts) are left out, with a note.
+    const work = privateTempDir('timesync-restore-list-');
+    try {
+      const skip = await extensionSkipArgs(bin('pg_restore'), dumpPath, work);
+      await run(bin('pg_restore'), ['--no-owner', '--exit-on-error', ...skip, `--dbname=${client.url}`, dumpPath], { env: { ...process.env, PGPASSWORD: client.password }, windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+    } finally {
+      fs.rmSync(work, { recursive: true, force: true });
+    }
     const c = new pg.Client({ connectionString: url });
     await c.connect();
     let restored: TableFingerprints;

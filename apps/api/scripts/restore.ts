@@ -25,6 +25,9 @@ import { openBackup, resolveBackupKey } from '../src/lib/backup-io.js';
 import { checkFieldKey, configuredFieldKeyId, probeBankAccounts } from '../src/lib/backup-keys.js';
 import { compareFingerprints, tableFingerprints } from '../src/lib/table-checksums.js';
 import pg from 'pg';
+import fs from 'node:fs';
+import { privateTempDir } from '../src/lib/backup-crypto.js';
+import { extensionSkipArgs } from '../src/lib/restore-extensions.js';
 
 const [file, target] = process.argv.slice(2);
 if (!file || !target) {
@@ -56,7 +59,12 @@ try {
   await ensureTenantRole(liveUrl); // before creating anything: a missing role must not leave an empty database behind
   const url = await prepareRestoreTarget(liveUrl, target, { production: config.isProduction, confirm: process.env.RESTORE_CONFIRM });
   const client = clientEnvironment(url);
-  execFileSync(pgRestore, ['--no-owner', '--exit-on-error', `--dbname=${client.url}`, opened.dumpPath], { stdio: 'inherit', windowsHide: true, env: { ...process.env, PGPASSWORD: client.password } });
+  // Monitoring extensions (pg_stat_statements, …) are left out with a note; anything else missing still stops the restore.
+  const work = privateTempDir('timesync-restore-list-');
+  const prev = cleanup;
+  cleanup = () => (prev(), fs.rmSync(work, { recursive: true, force: true }));
+  const skip = await extensionSkipArgs(pgRestore, opened.dumpPath, work);
+  execFileSync(pgRestore, ['--no-owner', '--exit-on-error', ...skip, `--dbname=${client.url}`, opened.dumpPath], { stdio: 'inherit', windowsHide: true, env: { ...process.env, PGPASSWORD: client.password } });
   console.log(`  Restored into new database "${target}". The live database was not touched.`);
   if (opened.manifest?.tables) {
     const t1 = Date.now();
