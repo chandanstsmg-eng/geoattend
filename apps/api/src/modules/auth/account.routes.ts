@@ -313,6 +313,13 @@ export const accountRoutes: RouteDef<any, any, any>[] = [
         [user.orgId, user.id],
       );
       for (const o of owners) await sendSecurityNotice(o.email, 'DELETION_REQUESTED', { fullName: o.full_name, requesterName: user.fullName, requesterEmail: user.email }, user.orgId);
+      // An owner's own request is handled by TimeSync support (the account page says so): the platform administrators
+      // are told, and it is left out of the owners' list below (nobody resolves their own request).
+      if (user.access === 'OWNER') {
+        const company = (await one(`SELECT name FROM organizations WHERE id = $1`, [user.orgId]))?.name ?? '';
+        const support = await asSystem(() => q(`SELECT email, full_name FROM platform_admins WHERE is_active ORDER BY created_at`));
+        for (const p of support) await sendSecurityNotice(p.email, 'OWNER_DELETION_REQUESTED', { fullName: p.full_name, requesterName: user.fullName, requesterEmail: user.email, company }, null); // no org_id: platform admins' addresses stay out of the company's mail rows
+      }
       res.status(201);
       return deletionView(r);
     },
@@ -344,15 +351,15 @@ export const accountRoutes: RouteDef<any, any, any>[] = [
   route({
     method: 'get',
     path: '/deletion-requests',
-    summary: 'Account deletion requests in your company (owner)',
+    summary: 'Account deletion requests in your company (owner). Your own request is not listed: TimeSync support handles it',
     access: 'admin',
     ownerOnly: true,
     query: z.object({ status: z.enum(['OPEN', 'ALL']).default('OPEN') }),
-    handler: async ({ query }) => {
+    handler: async ({ query, user }) => {
       const rows = await q(
         `SELECT r.*, u.email, u.full_name, u.role FROM account_deletion_requests r JOIN users u ON u.id = r.user_id
-         WHERE ($1 = 'ALL' OR r.status IN ('REQUESTED', 'ACKNOWLEDGED')) ORDER BY r.requested_at DESC LIMIT 500`,
-        [query.status],
+         WHERE ($1 = 'ALL' OR r.status IN ('REQUESTED', 'ACKNOWLEDGED')) AND r.user_id <> $2 ORDER BY r.requested_at DESC LIMIT 500`,
+        [query.status, user.id],
       );
       return rows.map((r) => ({ ...deletionView(r), user: { id: r.user_id, email: r.email, fullName: r.full_name, role: r.role } }));
     },
@@ -369,6 +376,7 @@ export const accountRoutes: RouteDef<any, any, any>[] = [
       const params = { id: body.id };
       const before = await one('SELECT * FROM account_deletion_requests WHERE id = $1', [params.id]);
       if (!before) throw notFound('Deletion request');
+      if (before.user_id === user.id) throw new HttpError(403, 'SELF_APPROVAL', 'You cannot decide your own deletion request: TimeSync support handles it.');
       if (!['REQUESTED', 'ACKNOWLEDGED'].includes(before.status)) throw conflict('ALREADY_RESOLVED', 'This request is already closed.');
       const final = body.status !== 'ACKNOWLEDGED';
       const r = await one(

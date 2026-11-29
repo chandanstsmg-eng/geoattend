@@ -13,7 +13,8 @@ export type NoticeKind =
   | 'PHONE_REMOVED'
   | 'SIGNUP_ATTEMPT_EXISTING'
   | 'EMAIL_CHANGE_ATTEMPT_EXISTING'
-  | 'DELETION_REQUESTED';
+  | 'DELETION_REQUESTED'
+  | 'OWNER_DELETION_REQUESTED';
 
 /** What was "sent" while tests run (no secrets in these messages). */
 export const accountMailTestOutbox: Array<{ template: string; to: string; data: Record<string, unknown> }> = [];
@@ -40,6 +41,7 @@ const NOTICE_TEXT: Record<NoticeKind, (d: Record<string, any>) => { subject: str
   PHONE_REMOVED: () => ({ subject: 'The mobile number was removed from your TimeSync account', body: 'Your TimeSync account no longer has a verified mobile number; password reset by text message is off.' }),
   SIGNUP_ATTEMPT_EXISTING: () => ({ subject: 'Someone tried to register a company with your e-mail', body: 'Someone tried to register a new company on TimeSync with this e-mail address, which already has an account. No code was sent. To sign in, use your existing account (or "Forgot password").' }),
   EMAIL_CHANGE_ATTEMPT_EXISTING: () => ({ subject: 'Someone tried to move a TimeSync account to your e-mail', body: 'A TimeSync user asked to change their sign-in e-mail to this address, which already has an account. Nothing was changed.' }),
+  OWNER_DELETION_REQUESTED: (d) => ({ subject: `Owner account deletion request: ${d.company}`, body: `${d.requesterName} (${d.requesterEmail}), an owner of ${d.company}, asked for their TimeSync account to be deleted. Owners cannot decide their own request: TimeSync support handles it.` }),
   DELETION_REQUESTED: (d) => ({ subject: 'Account deletion request on TimeSync', body: `${d.requesterName} (${d.requesterEmail}) asked for their TimeSync account to be deleted. Review it in the dashboard (Settings › Account requests). Attendance and payroll records are kept as the law requires.` }),
 };
 

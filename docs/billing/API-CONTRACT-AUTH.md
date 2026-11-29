@@ -152,7 +152,7 @@ the company owner (and, for an owner's own request, TimeSync support via the pla
 | `POST /account/deletion-request` | anyone signed in | `{ currentPassword, reason? (≤1000) }` | 201 `DeletionRequest`; 409 `ALREADY_REQUESTED` while one is open. Owners of the company are e-mailed |
 | `GET /account/deletion-request` | anyone signed in | — | `DeletionRequest | null` (latest) |
 | `POST /account/deletion-request/cancel` | anyone signed in | `{}` | `{ ok }`; 404 if none open |
-| `GET /deletion-requests?status=OPEN|ALL` | owner | — | `[{ ...DeletionRequest, user: { id, email, fullName, role } }]` (OPEN = REQUESTED + ACKNOWLEDGED; default OPEN) |
+| `GET /deletion-requests?status=OPEN|ALL` | owner | — | `[{ ...DeletionRequest, user: { id, email, fullName, role } }]` (OPEN = REQUESTED + ACKNOWLEDGED; default OPEN). The caller's own request is never listed and `resolve` refuses it (403 `SELF_APPROVAL`): an owner's own request goes to TimeSync support — every active platform administrator gets an `account_security_notice` (kind `OWNER_DELETION_REQUESTED`, sent without the company's org_id) |
 | `POST /deletion-requests/resolve` | owner | `{ id, status: "ACKNOWLEDGED"|"COMPLETED"|"REJECTED", note? }` | `DeletionRequest`. COMPLETED means the owner deactivated/anonymised what may be removed; the API does not delete |
 
 ## E-mail templates used (mail agent)

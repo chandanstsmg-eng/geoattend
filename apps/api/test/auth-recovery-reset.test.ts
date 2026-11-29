@@ -229,8 +229,8 @@ describe('auth mail goes through the real mail queue (lib/email), not only the t
   it('every security notice renders and is sent', async () => {
     const { sendSecurityNotice } = await import('../src/modules/auth/account-mail.js');
     const to = `notice-${crypto.randomUUID()}@auth.test`;
-    const kinds = ['EMAIL_CHANGED', 'PHONE_CHANGED', 'PHONE_REMOVED', 'SIGNUP_ATTEMPT_EXISTING', 'EMAIL_CHANGE_ATTEMPT_EXISTING', 'DELETION_REQUESTED'] as const;
-    for (const k of kinds) await sendSecurityNotice(to, k, { fullName: 'Asha', newEmail: 'new@auth.test', phoneLast4: '4321', requesterName: 'Ravi', requesterEmail: 'ravi@auth.test' }, base.orgId);
+    const kinds = ['EMAIL_CHANGED', 'PHONE_CHANGED', 'PHONE_REMOVED', 'SIGNUP_ATTEMPT_EXISTING', 'EMAIL_CHANGE_ATTEMPT_EXISTING', 'DELETION_REQUESTED', 'OWNER_DELETION_REQUESTED'] as const;
+    for (const k of kinds) await sendSecurityNotice(to, k, { fullName: 'Asha', newEmail: 'new@auth.test', phoneLast4: '4321', requesterName: 'Ravi', requesterEmail: 'ravi@auth.test', company: 'Acme' }, base.orgId);
     const mails = await sent(to);
     expect(mails).toHaveLength(kinds.length);
     expect(mails.every((m) => m.template === 'account_security_notice' && m.status === 'SENT')).toBe(true);

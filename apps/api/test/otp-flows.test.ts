@@ -290,4 +290,19 @@ describe('account deletion requests', () => {
     await request(app).post('/api/v1/auth/account/deletion-request/cancel').set(bearer(token)).expect(200);
     expect((await request(app).get('/api/v1/auth/account/deletion-request').set(bearer(token)).expect(200)).body.status).toBe('CANCELLED');
   });
+
+  it('an owner\'s own request is not in their list, cannot be self-resolved, and goes to TimeSync support', async () => {
+    const supportEmail = `support-${crypto.randomUUID()}@platform.test`;
+    await one(`INSERT INTO platform_admins (email, password_hash, full_name, must_change_password) VALUES ($1, 'x', 'Support', false) RETURNING id`, [supportEmail]);
+    const org = (await one(`INSERT INTO organizations (name) VALUES ('Owner Leaves Co') RETURNING id`)).id;
+    const ownerEmail = `leaving-owner-${crypto.randomUUID()}@test.local`;
+    await seedBase(org, ownerEmail);
+    const o = await adminAgent(app, ownerEmail);
+    const r = await o.agent.post('/api/v1/auth/account/deletion-request').set('x-csrf-token', o.csrf).send({ currentPassword: PASSWORD }).expect(201);
+    expect((await o.agent.get('/api/v1/auth/deletion-requests?status=ALL').expect(200)).body.some((x: any) => x.id === r.body.id)).toBe(false);
+    expect((await o.agent.post('/api/v1/auth/deletion-requests/resolve').set('x-csrf-token', o.csrf).send({ id: r.body.id, status: 'COMPLETED' }).expect(403)).body.error.code).toBe('SELF_APPROVAL');
+    expect(notices(supportEmail, 'OWNER_DELETION_REQUESTED').length).toBe(1);
+    // Sent without the company's org_id: the company login never sees the platform administrators' addresses.
+    expect(await one(`SELECT org_id, status FROM email_messages WHERE to_address = $1`, [supportEmail])).toEqual({ org_id: null, status: 'SENT' });
+  });
 });
