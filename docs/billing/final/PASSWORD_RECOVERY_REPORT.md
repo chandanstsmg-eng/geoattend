@@ -1,120 +1,112 @@
 # Password recovery and account management — final report (phase 16)
 
-Date: 29 Nov 2026. Branch: `bl-auth`. **Not yet merged into `billing`.**
-Sources: `bl-auth:docs/billing/PASSWORD_RECOVERY_REPORT.md`, `AUTH_UI_NOTES.md`, `API-CONTRACT-AUTH.md`,
-`bl-docs:docs/billing/PLAY_STORE_APP_STORE_COMPLIANCE_REPORT.md` §5. For the code mechanics (hashing, limits, decoys)
-see [OTP_AUTHENTICATION_REPORT.md](OTP_AUTHENTICATION_REPORT.md).
+Date: 29 Nov 2026. Code: `bl-auth`, merged into `billing` (bafd6d3), with the integration and `bl-e2ea` fixes. State:
+`billing` @ 8e36454.
+Sources: `PASSWORD_RECOVERY_REPORT.md`, `API-CONTRACT-AUTH.md`, `AUTH_UI_NOTES.md`, `AUTH_END_TO_END_TEST_REPORT.md`,
+`PLAY_STORE_APP_STORE_COMPLIANCE_REPORT.md` §5, the integration run. Code mechanics: [OTP_AUTHENTICATION_REPORT.md](OTP_AUTHENTICATION_REPORT.md).
 
-**Status: built, tested with mocks and fixtures. NOT verified against any SMS provider (MSG91/Twilio) or e-mail
-provider (SES/SMTP/Postmark).**
-- Reset by mobile has never sent a real SMS.
-- Reset e-mails, `password_changed` and the security notices went only to the `queueEmail` stub.
+**Status: built, tested with mocks and fixtures. NOT verified against any SMS provider (MSG91, Twilio) or e-mail provider
+(SES, SMTP, Postmark).** Reset e-mails and notices are queued through the real mail module and recorded as SENT, but only to
+the outbox or a local SMTP sink.
 
 ## Completed features
 
 ### API (routes under `/api/v1/auth`)
 | Flow | Behaviour |
 |---|---|
-| Reset by e-mail link (existing): `POST /forgot-password`, `/reset-password` | Request and response are unchanged. It now also sets `email_verified_at`, supersedes open codes and sends `password_changed` |
-| Reset by e-mail code: `POST /password-reset/request-otp {email}`, `/password-reset/confirm-otp` | Unknown, deactivated and suspended accounts get the same 202 answer (a decoy) |
-| Reset by mobile code: `request-otp {phone}` | SMS goes **only to the verified** mobile (`users.phone`), never to the free-text profile phone. National and international formats are accepted |
-| Every reset | One transaction ends every refresh token (so every access token, via the `sid` check), every open invitation/reset link and every open code. **A reset never signs anyone in.** The answer is `{ ok, role }`. Sends `password_changed` |
-| Change password (existing) | Now sends `password_changed`. It shares the current-password lock: 8 wrong attempts lock it for 15 min |
-| Change e-mail | Needs the password. The code goes to the NEW address, and a notice (`EMAIL_CHANGED`) goes to the old one. Open links are cancelled. A taken address gets a decoy, and its owner gets a notice |
-| Verify e-mail; add / change / remove mobile | Needs the password. The SMS code goes to the new number, followed by a notice e-mail |
-| `GET /account` | E-mail and verified flags, the verified mobile, pending changes, any deletion request, and `smsAvailable` |
-| Sessions: `GET /sessions` | Platform, phone model, user agent and last use |
-| Sign out everywhere: `POST /sessions/revoke-all {confirm: true}` | Ends every session including the current one, plus push tokens, links and codes. Web cookies are cleared |
-| Deactivation / suspension | The next request is refused (401 / 403) and refresh fails |
-| Account deletion: `POST/GET /account/deletion-request`, `/cancel`; owner `GET /deletion-requests`, `POST /deletion-requests/resolve {id,status,note?}` | **A recorded request, never a hard delete.** States: REQUESTED → ACKNOWLEDGED → COMPLETED / REJECTED, or CANCELLED. Owners are e-mailed, there is one open request per person, it is RLS-isolated (another company gets 404) and audited |
+| Reset by e-mail link: `POST /forgot-password`, `/reset-password` | The link mail now goes through **`queueEmail('password_reset')`**, sent at once and never stored (cc8f684). The same applies to the platform's owner reset |
+| Reset by e-mail code: `POST /password-reset/request-otp {email}`, `/confirm-otp` | Unknown, deactivated and suspended accounts get the same 202 (a decoy) |
+| Reset by mobile code: `request-otp {phone}` | Only to the **verified** mobile, never to the free-text profile phone. National and international formats are accepted |
+| Every reset | One transaction ends every refresh token (and through it every access token), every open link and every open code. **It never signs anyone in** (`{ ok, role }`). `password_changed` is sent |
+| Change password | Sends `password_changed`. Shares the lock: 8 wrong current passwords → `423 ACCOUNT_LOCKED`, which also locks sign-in |
+| Change e-mail / mobile | Needs the password. The code goes to the NEW address or number, and a notice goes to the old e-mail. A taken address gets a decoy and its owner a notice |
+| `GET /account`, `GET /options` (public) | Verified flags and `smsAvailable`. Before sign-in, `/options` tells the screens whether to offer "Mobile number" |
+| Sessions, sign out one, sign out everywhere (`{confirm:true}`) | The device list shows the phone model from sign-in (05a0943). Signing one out ends it at once. Sign out everywhere ends every session including this one, and clears cookies |
+| Deactivation / suspension | Deactivated → 401. Suspended → **403 `COMPANY_SUSPENDED`**, which web and app treat as signed out, with the reason on the sign-in screen |
+| Account deletion requests | **A recorded request, never a hard delete.** REQUESTED → ACKNOWLEDGED → COMPLETED / REJECTED, or CANCELLED. One open request per person. RLS-isolated and audited. **An owner's own request** never appears in their own list: resolving it is refused (403 `SELF_APPROVAL`), and every active platform administrator is e-mailed (`account_security_notice`, `OWNER_DELETION_REQUESTED`, sent without the company's org_id) (7c88cf9) |
 
-### Web dashboard (`apps/admin`)
-- **Forgot password** (`app/forgot-password/page.tsx`): choose e-mail or mobile, then enter the code and the new password with its rules on one screen. Every address gets the same "If an account uses …" answer. The flow ends with "Back to sign in" and no automatic sign-in.
-- **Reset by link** (`app/reset-password/page.tsx`) uses the same password rules component.
-- **Account & security** (`app/(dash)/account/page.tsx`):
-  - Verified / Not verified badges;
-  - verify or change the e-mail, and add, change or remove the mobile;
-  - change the password;
-  - the signed-in devices, with sign out one, "Sign out everywhere else" and "Sign out all devices";
-  - the deletion request, with its status and a cancel option.
-- **Settings → Privacy:** the owner's list of deletion requests (acknowledge, decline, mark completed).
-
-### Mobile app (`apps/mobile`)
-- `src/app/forgot-password.tsx`: e-mail or mobile, code and new password, then "Back to sign in".
-- `src/app/(app)/security.tsx`: the verified e-mail and mobile, add or change the mobile by SMS code, the devices list, sign out one, and "Sign out of all devices".
-  - "Sign out of all devices" first tries to send queued offline items (10 s limit), then clears only the credentials. Queued items stay on the phone.
-  - If revoke-all fails, for example offline, the phone stays signed in and shows the error.
-- `src/app/(app)/delete-account.tsx`: the in-app deletion request path recommended by the store compliance research, with its status and a cancel option.
+### Screens
+- **Web:**
+  - forgot password: e-mail, or mobile only when SMS is available, then code + new password, then "Back to sign in";
+  - reset by link;
+  - Account & security: badges, change e-mail and mobile, password, the devices list, sign out one / everywhere else / all, deletion request;
+  - Settings → Privacy: the owner's list of other people's requests.
+- **App:**
+  - forgot password;
+  - Sign-in & security;
+  - **in-app deletion request** with its status and cancel (`delete-account.tsx`);
+  - "Sign out of all devices" keeps queued offline items;
+  - a suspended company signs out with its reason.
 
 ## Tests run and results
 
-| Suite | Result |
+| Run | Result |
 |---|---|
-| `test/auth-recovery-reset.test.ts` | 12 / 12 passed |
-| `test/otp-flows.test.ts` (account change and deletion flows) | 17 / 17 passed |
-| `test/otp-core.test.ts` (code mechanics) | 20 / 20 passed |
-| `npx tsc --noEmit` (apps/api) | clean |
-| Admin `npm test` / mobile `npm test` | 114 / 114 and 83 / 83 passed |
-| Browser check (Edge) | Screenshots 05–09 (forgot password), 12–20 (account, deletion, sign out all) and 21 (decoy: an unknown account looks identical) |
+| Integration full API suite (`billing` @ 8e36454) | 88 files, 1,415 passed, 1 failure (load, unrelated; see the OTP report) |
+| Integration admin / mobile | 158 / 158 and 88 / 88 |
+| **Auth end-to-end** (`bl-e2ea`) recovery checks | all PASS; see the table below |
+| `auth-recovery-reset.test.ts` (with the session-model fix, and the tests that reset mail and `password_changed` reach `email_messages` as SENT with no stored body) | 13 / 13 on `bl-e2ea`; included in the 55/55 run of otp-flows + otp-sms + auth-recovery-reset |
 
-`auth-recovery-reset.test.ts` covers:
-- reset by link: sessions end, nobody is signed in, `password_changed` is sent, the address is verified;
-- reset by e-mail code: the old password is refused and open links are cancelled;
-- an administrator's reset;
-- reset by verified mobile, typed in national format and sent to E.164;
-- an unverified profile phone or an unknown number: same answer, nothing sent;
-- a malformed number;
-- e-mail and phone together, or neither;
-- a suspended company: decoy;
-- sign out everywhere from the web (2 browsers) and from a phone;
-- the sessions list on web and on a phone;
-- a deactivated employee and a suspended company: refused at once.
+End-to-end recovery checks:
+
+| Checks | What they covered |
+|---|---|
+| G1–G8 | Reset by mobile code, with a weak password refused without spending the code. No automatic sign-in. All old sessions end (access and refresh 401). The `password_changed` mail. New password works and the old one does not. A code cannot be used twice. Employee reset by e-mail code, through the app's requests |
+| H1–H4 | Reset by link. A reused link → `LINK_INVALID`. An expired link → `LINK_INVALID`. A refused link leaves the password unchanged |
+| I1–I3 | No enumeration for reset by e-mail, by mobile or by link |
+| K1, K3, Q1 | E-mail change, with the notice to the old address. Mobile change. App "Sign-in & security" |
+| L1–L3, Q2 | Sessions, sign out one, sign out all (400 without `confirm`) |
+| M1–M3, Q4 | Deactivated, suspended, reactivated, account lock |
+| N1, N2, W11, Q3 | Deletion request, duplicate (409), owner e-mailed, resolve. **Nothing deleted.** RLS. App request, status and cancel |
+| W14–W17 | Sign-out wording, suspended → signed out, forgot password with and without SMS |
 
 ## Failed tests
 
-- Full API suite on `bl-auth`: **1191 passed, 18 failed, 28 skipped, 1 todo (1238)**. All the failures were load sensitive, and the 13 failing files pass when run alone. Details are in the OTP report.
-- No recovery-specific test failed.
-- Not tested:
-  - the mobile screens on a real iOS or Android device (they were typechecked and unit-tested only);
-  - real e-mail and SMS delivery.
+- **Integration full suite:** `audit-tenant-cross` C5a `EADDRINUSE` under load. It passes 19/19 alone.
+- **End to end:** Q2 (no phone model in the sessions list) and O6 (device id on the app's forgot-password request) failed, were fixed and passed on re-test.
+- **Not tested:**
+  - the app on a real iOS or Android device;
+  - real SMS or e-mail delivery.
 
 ## Blocked integrations
 
-- **Reset by mobile: BLOCKED. There is no SMS provider and no DLT registration.** With `SMS_PROVIDER` unset in production, the request answers the same generic 202 and sends nothing. `smsAvailable: false` lets the UI hide the option.
-- **Reset and notice e-mails: BLOCKED.**
-  - On this branch they go to the `queueEmail` stub.
-  - The existing link reset and invitations in `lib/account-tokens.ts` (`sendAccountMail` / `resetText`) still send plain text through nodemailer directly, not through `queueEmail` (noted by the mail report).
-  - Neither path has been verified against a real provider.
+- **Reset by mobile: BLOCKED.** There is no SMS provider and no DLT registration. With `SMS_PROVIDER` unset, `/options` and `/account` say `smsAvailable: false`, and the screens offer e-mail only.
+- **Delivery of reset and notice mail: BLOCKED.** Queued and recorded, but not delivered by any provider.
+- **Invitations** have no template yet. They are sent as plain text through the configured provider, and are not stored.
 
 ## Missing credentials
 
-- SMS: the DLT entity, header and template, and the MSG91 credentials. The exact list is in the OTP report: `SMS_PROVIDER=msg91`, `MSG91_AUTH_KEY`, `MSG91_OTP_TEMPLATE_ID`, `MSG91_SENDER_ID`.
-- E-mail: `EMAIL_PROVIDER` with either the SES variables or `SMTP_URL`, plus the DNS records SPF, DKIM and DMARC. See the e-mail report.
-- `DASHBOARD_URL` must be the public HTTPS dashboard address, because reset links point to it.
-- **[LAWYER]** The retention list and period for an employee who asks for deletion: Indian wage, PF, ESI and tax records, and the DPDP Act 2023 split between data fiduciary and processor.
+- **SMS:** DLT registration and MSG91 (`SMS_PROVIDER=msg91`, `MSG91_AUTH_KEY`, `MSG91_OTP_TEMPLATE_ID`, `MSG91_SENDER_ID`). See the OTP report.
+- **E-mail:** `EMAIL_PROVIDER` and its settings, plus SPF, DKIM and DMARC. These are required in production. See report 7.
+- **`DASHBOARD_URL`:** the public HTTPS address used in reset links.
+- **[LAWYER] and owner decision:** what account deletion should actually remove, and when (see Security concerns).
 
 ## External provider dependencies
 
-- An SMS provider (MSG91) and DLT, for reset by mobile.
-- An e-mail provider (SES recommended), for codes, `password_changed` and `account_security_notice`.
-- Apple App Review 5.1.1(v) and Google Play's account deletion policy, for the in-app deletion path.
+- An SMS provider and DLT, for reset by mobile.
+- An e-mail provider, for codes, links, `password_changed` and notices.
+- Apple App Review 5.1.1(v) and Google Play's account deletion requirements.
 
 ## Security concerns
 
-- **A reset never signs in**, so a stolen code alone gives no session. Answers do not depend on whether the account exists. A weak new password is refused before the code is checked, so it does not spend the code.
-- **No window for old sessions:** `setChosenPassword` sets the hash and ends tokens, links and codes in the same transaction.
-- **The owner's own deletion request has nobody to review it.**
-  - The contract says it is handled by TimeSync support through the platform, but no platform screen exists.
-  - The browser run showed the owner's own request in the owner list (screenshot 18). Either filter it out or confirm this is intended.
-- **Store compliance gap.** The deletion flow only records a request; the owner then deactivates the person and removes optional personal data where the law allows. Apple says "only offering to temporarily deactivate or disable an account is insufficient". The compliance research recommends deleting or irreversibly anonymising login, devices, push tokens, photo and personal contact data within a stated period (for example 30 days), and keeping only records the law requires. Today COMPLETED depends on manual owner action and no period is stated, so this needs a product and **[LAWYER]** decision before store submission.
+- **Reset protections:**
+  - A reset never signs in, so a stolen code alone gives no session.
+  - Reset answers do not depend on whether an account exists.
+  - The new password and the end of all sessions happen in one transaction.
+- **Account deletion is request-only. This needs the owner's decision before store submission.**
+  - Today nothing is deleted. The owner (or, for an owner, TimeSync support) acts by hand.
+  - Apple says deactivation alone is not enough, and expects a stated time frame.
+  - The choice is between:
+    - **(a)** automatic anonymisation of the login, devices, push tokens, photo and personal contact data after N days, keeping the records the law requires (the [LAWYER] retention list);
+    - **(b)** keeping the manual process, with a stated period and a confirmation to the person.
+- **Mobile-only accounts:** someone can use up the 5 reset codes per hour for a number. With no e-mail on the account there is no link fallback.
+- **Shared office address (NAT):** one person's wrong guesses can block colleagues' codes for an hour. The link still works.
+- **An owner's deletion request reaches support only by e-mail.** There is no platform-console list. If platform admins have no working mailbox, the request can go unseen. It is still recorded in `account_deletion_requests`.
 
 ## Remaining implementation work
 
-1. Merge `bl-auth` into `billing`. Move the link reset and invitations in `lib/account-tokens.ts` to `queueEmail` (using the `password_reset` template). Re-run the full suite.
-2. Build a platform console view of owners' deletion requests (`account_deletion_requests`, owner login), and decide whether an owner's own request should appear in their own list.
-3. Decide the deletion outcome to meet Apple 5.1.1(v) and Google:
-   - automatic anonymisation of login and contact data after a stated period;
-   - the retention list;
-   - a public `/account-deletion` page, and the direct link to it from the owner path.
-4. With real credentials, verify on staging: reset by e-mail code and by SMS, `password_changed` received, notice to the old address.
-5. Test the mobile screens on iOS and Android builds.
+1. **Decide and build the deletion outcome:** automatic anonymisation after N days, or the manual process with a stated period. Publish `/account-deletion` and link it from the owner's in-app path.
+2. **Optional:** a platform-console list of owners' deletion requests, alongside the e-mail.
+3. **With real credentials, verify on staging:** reset by e-mail code and by SMS, the reset link e-mail, `password_changed`, and the notice to the old address.
+4. **An invitation e-mail template** (today plain text).
+5. **iOS and Android device runs** of the app's recovery and security screens.

@@ -1,188 +1,180 @@
 # Payment gateway (Razorpay) — final report (phase 18)
 
-Date: 29 Nov 2026. Code: branch `bl-pay`, merged into `billing` (402e2ba). Company checkout UI: `bl-ui`, merged (2318ae2).
-Sources: `PAYMENT_GATEWAY_REPORT.md` (bl-pay), `COMPANY_BILLING_UI_NOTES.md` and `PLATFORM_UI_NOTES.md` (bl-ui),
-`API-CONTRACT-PAYMENTS.md`, `research/PAYMENT_GATEWAY_RESEARCH.md` (bl-docs).
+Date: 29 Nov 2026. Code: `bl-pay`, merged into `billing` (402e2ba), with the integration and `bl-e2e` fixes. State:
+`billing` @ 8e36454 (includes migration 054). Company checkout: `bl-ui`.
+Sources: `PAYMENT_GATEWAY_REPORT.md`, `API-CONTRACT-PAYMENTS.md`, `COMPANY_BILLING_UI_NOTES.md`, `PLATFORM_UI_NOTES.md`,
+`BILLING_END_TO_END_TEST_REPORT.md`, `research/PAYMENT_GATEWAY_RESEARCH.md`, the integration run.
 
-**Status: built, tested with mocks/fixtures. NOT verified against the Razorpay sandbox (test mode).** Testing used the
-mock gateway and a stubbed Razorpay API (`fetch` stub, synthetic HMAC secrets, no network). No real or test-mode payment
-was made, no live key was used, and nothing was pushed or deployed.
+**Status: built, tested with mocks and fixtures. NOT verified against the Razorpay sandbox (test mode).**
+- Every test and the full end-to-end run used the mock gateway: Razorpay-shaped ids, signatures and webhooks, with public development secrets.
+- The Razorpay adapter has only run against a stubbed `fetch`.
+- No real or test-mode payment was made. Nothing was deployed.
 
 ## Completed features
 
 ### API
-- **Migration 052:** `payment_orders`, `payments`, `refunds`, `manual_payments` and `webhook_events`, with foreign keys to `invoices`. Every table has RLS, the company login can only read them, and a rollback exists.
-- **Gateway interface:** `PaymentGateway { createOrder, verifyCheckoutSignature, verifyWebhook, parseEvent, fetchPayment, capturePayment, listPayments, createPaymentLink, cancelPaymentLink, refund }`.
-- **Razorpay adapter:** REST calls with `fetch` and basic auth (no SDK). It has a 15 s timeout and error mapping that never carries secrets.
-- **Mock gateway:** returns deterministic, Razorpay-shaped ids, signatures and webhooks. It is refused in production.
+- **Migration 052:** `payment_orders`, `payments`, `refunds`, `manual_payments` and `webhook_events`. RLS on all of them, and the company login can only read. Rollback included.
+- **Migration 054:** a manual-payment bank reference (UTR) is **unique across the whole platform**. The unique index is on the reference with spaces removed and case ignored, and replaces 052's per-company index. Rollback included.
+- **The `PaymentGateway` interface** with the Razorpay adapter (REST with `fetch` and basic auth, 15 s timeout, errors never carry secrets) and the mock adapter (refused in production).
 - **Company endpoints (owner only):**
   - `POST /api/v1/billing/invoices/:id/pay`
-  - `POST /api/v1/billing/invoices/:id/payment-link`
-  - `POST /api/v1/billing/payments/verify`
-  - `POST /api/v1/billing/payments/cancel`
-  - `POST /api/v1/billing/payments/mock/complete` (mock only)
+  - `/invoices/:id/payment-link`
+  - `/payments/verify`
+  - `/payments/cancel`
+  - `/payments/mock/complete` (mock gateway only)
 
-  The history is billing-core's `GET /api/v1/billing/payments`, which carries `gatewayPayments`.
-- **Webhook:** `POST /api/v1/payments/webhooks/razorpay`. It is mounted before `express.json` so it receives the raw body.
-- **Platform endpoints:** payments list and detail, manual bank transfer, refund, payment links, reconciliation (up to 31 days), sync, and the webhook event log.
-- **Rules enforced:**
-  - **The client never sets the amount.** `{ mode }` only; `.strict()` rejects `amountPaise` with 400. The amount is the outstanding balance of the invoice, read under a row lock.
-  - **No duplicate orders.** An open order is reused. A `PENDING` row is committed before the gateway is called. A unique index allows one open order per invoice and kind, and a concurrent request gets 409 `PAYMENT_IN_PROGRESS`.
-  - **An invoice is marked paid only after the gateway confirms it.** The HMAC is checked against our stored order id, and the payment is fetched from Razorpay. It must be `captured` (an `authorized` payment is captured first) with the same amount and currency. A redirect or the browser handler alone never marks anything paid. A mismatch returns 409 `PAYMENT_MISMATCH`, and a payment that is not yet captured stays `PENDING`.
-  - **Each payment is applied once.** Verify, every webhook and sync all go through `recordGatewayPayment`, which upserts on `(gateway, gateway_payment_id)` and calls the ledger only while `applied_at IS NULL`. Statuses never move backwards.
+  History is the one `GET /api/v1/billing/payments` route (billing-core's), which owners and accountants can read. **These routes work while the company is read-only**, because `lib/auth.ts` exempts `/api/v1/billing/`; test in b9794b3.
+- **Webhook:** `POST /api/v1/payments/webhooks/razorpay`, raw body, mounted before JSON parsing. `/mock` exists only with the mock gateway; with the mock on, the Razorpay route answers 404.
+- **Platform endpoints:** list and detail, manual bank transfer, refund, payment links, reconciliation (up to 31 days), sync, webhook event log.
+- **Daily reconciliation job `payments-reconcile`** (12a0954): it runs for the previous day with a real gateway and is skipped on mock. While differences exist it fails, so they show on the job list, and as an operations alert after three days running.
+- **Reminder e-mails carry a Razorpay payment link** when the gateway makes links (f8f1bf8): `startPayment(invoiceId,'link',{kind:'system'})`, reused while the amount is unchanged. Otherwise they link to the dashboard billing page.
+- **Rules:**
+  - **The amount never comes from the client.** Extra keys → 400.
+  - **One open order per invoice and kind.** A concurrent start → 409.
+  - **An invoice is paid only after the HMAC check on our stored order id *and* a gateway fetch** showing it captured, with the same amount and currency.
+  - **Each payment is applied once,** whether it arrives through verify, a webhook or sync.
   - **Webhooks:**
-    - The signature is checked over the raw bytes with a constant-time compare.
-    - An invalid delivery gets 400 and is stored with a hash only. It cannot squat the event id, because the unique index covers valid events only.
-    - A valid event is processed in the same transaction it is stored in. A duplicate gets 200 `{duplicate:true}`. A failure is rolled back and answered 500, so Razorpay retries.
-    - Out-of-order events are handled: refund before capture, and a link's `payment.captured` before `payment_link.paid`.
-  - **Lock order:** billing lock, then order, then payment or refund, then invoice. This fixed a deadlock seen under load.
-  - **Refunds:** full or partial, with `X-Refund-Idempotency`. Refunds made on the Razorpay dashboard are learnt from the webhook. A refund of a manual payment is recorded at once.
-  - **Manual bank transfer:**
-    - The reference must be unique per company.
-    - The amount cannot exceed the outstanding balance, and the date cannot be in the future.
-    - A proof note is required.
-    - Both the platform log and the company log record it.
-  - **Reconciliation** reports `MISSING_LOCALLY`, `NOT_APPLIED`, `STATUS_DIFFERS`, `AMOUNT_DIFFERS` and `MISSING_AT_GATEWAY`, and is read-only. Sync records one payment through the normal path.
+    - the signature is checked over the raw bytes;
+    - each event is processed once, by event id;
+    - an invalid delivery is stored but cannot squat the event id;
+    - a failure rolls back and is answered 500, so Razorpay retries;
+    - out-of-order events are handled.
+  - **Lock order:** billing lock, then order, then payment, then invoice.
+  - **Refunds** use `X-Refund-Idempotency`. Refunds made on the Razorpay dashboard are learnt from the webhook.
+  - **Manual transfer:**
+    - the UTR must be unique across the platform, enforced in code under an advisory lock and by migration 054;
+    - the amount cannot exceed the outstanding balance;
+    - the date cannot be in the future;
+    - a proof note is required;
+    - both audit logs record it.
   - **Config:**
-    - Production refuses the mock gateway.
-    - Razorpay needs a key id, a key secret and a webhook secret of at least 16 characters that differs from the key secret.
-    - Production refuses `rzp_test_` keys unless `RAZORPAY_ALLOW_TEST_KEYS=true`.
-    - Outside production, `rzp_live_` keys are refused.
-    - If none of this is set, online payments answer 503 `PAYMENTS_NOT_CONFIGURED`, and manual transfers still work.
-- **Card data never reaches our servers.** We keep only the method, card network and last 4 digits, a masked UPI id, the bank or wallet, fees, and error codes.
+    - production refuses the mock gateway;
+    - Razorpay needs a key id, a key secret and a webhook secret (at least 16 characters, different from the key secret);
+    - `rzp_test_` keys are refused in production unless `RAZORPAY_ALLOW_TEST_KEYS=true`;
+    - `rzp_live_` keys are refused outside production.
+  - **Card data never reaches our servers.**
+- **Not in v1:** recurring auto-debit (UPI Autopay / e-mandate). It needs a mandate from the customer, a pre-debit notice 24 h ahead, and extra authentication above ₹15,000.
 
-### Company web checkout (billing-ui, merged from the UI notes)
-- **Flow** (`components/billing/company-checkout.tsx`):
-  1. `pay {mode:'checkout'}`.
-  2. `checkout.js` is injected on the first Pay click only.
-  3. `new Razorpay({...})` opens the payment window.
-  4. The handler moves to "Verifying payment… Do not close this page" and calls `verify`.
-  5. Paid is shown only when `verify` answers `PAID`. `PENDING` shows "being confirmed — you do not need to pay again".
-  6. `ondismiss` calls `cancel`.
-- **During a payment:** Pay buttons are disabled, and leaving the page asks first.
-- **Mock mode:** a labelled "Test payment (mock gateway)" window with Cancel, Decline and Pay.
-- **CSP** (`apps/admin/next.config.ts`) adds the Razorpay origins only when `PAYMENT_GATEWAY=razorpay` at build time:
-  - `script-src https://checkout.razorpay.com`
-  - `frame-src https://api.razorpay.com https://checkout.razorpay.com`
-  - `connect-src https://api.razorpay.com https://lumberjack.razorpay.com`
-  - `img-src https://*.razorpay.com`
-- **Mobile:** no payment UI, by store-compliance decision (report 8).
+### Company web checkout (billing-ui)
+- **Flow:**
+  1. Pay now: `pay {mode:'checkout'}`.
+  2. `checkout.js` is loaded on the first click only.
+  3. The handler shows "Verifying payment… Do not close this page" and calls `verify`.
+  4. **"Paid" is shown only when `verify` answers PAID.** PENDING shows "being confirmed — you do not need to pay again".
+  5. Dismissing the window calls `cancel`.
+- **Mock mode:** a labelled test window.
+- **CSP:** the Razorpay origins are added only when the dashboard is **built** with `PAYMENT_GATEWAY=razorpay`:
+  - `script-src checkout.razorpay.com`
+  - `frame-src api/checkout.razorpay.com`
+  - `connect-src api.razorpay.com lumberjack.razorpay.com`
+  - `img-src *.razorpay.com`
+- **The mobile app has no payment UI** (report 8).
 
-### Platform console (platform-ui)
-- Record bank transfer, Refund… (with a confirm step), payments per company, and refunds per payment.
-- The **Reconciliation** tab, with "Fetch and apply" for `MISSING_LOCALLY` and `NOT_APPLIED`.
-
-### Not in v1 (by decision)
-No automatic recurring charges: no card-on-file, UPI Autopay or e-mandate. These would need a mandate registered by the customer, a pre-debit notice at least 24 h ahead (RBI) and additional authentication above ₹15,000. Out of scope unless authorised.
+### Platform console
+Record bank transfer, Refund… with a confirm step, payments per company, and Reconciliation with "Fetch and apply".
 
 ## Tests run and results
 
-| Suite | Result |
+| Run | Result |
 |---|---|
-| `test/payments-gateway.test.ts`. Covers the Razorpay adapter against a stubbed `fetch`: checkout and webhook signatures, request body and basic auth, refund idempotency header, links, pagination, error mapping; the mock gateway; the key rules | 19 / 19 passed |
-| `test/payments-flows.test.ts`. Covers the HTTP API with the mock gateway and a mocked ledger; see below | 29 / 29 passed, including the re-run after the merge |
-| `test/payments-ledger.test.ts` against the **real** billing-core ledger (bl-core @ 238e41c): checkout → verify → PAID with one receipt, 2 webhooks change nothing; manual transfer → PAID; refund → credit note | 2 passed (+1 marker skipped) |
-| `isolation`, `migration-rollback-chain` (051 + 052), `security`, `deploy-config`, `dates`, `tenancy`, `audit-tenant-inventory` | passed |
-| `npx tsc --noEmit` (apps/api) | clean |
-| Admin `npm test` (bl-ui, after merging bl-core, bl-pay, bl-mail): `lib/billing.test.ts` 13, including the checkout state machine; `billing-api.test.ts` 4; `roles.test.ts` 1 | 144 / 144 passed (whole admin suite) |
-| Browser check, **mock gateway only** (Edge, :4711/:3711) | Pay → mock window → no request to any razorpay.com host → "Verifying…" → PAID. Balances were refetched: paid ₹1,800 → ₹3,600, 2 of 12, outstanding ₹0, receipt TSRC/2627/000002, banner gone. Cancel → "Nothing was charged". Decline → FAILED message. 0 console errors |
+| **Integration full API suite** (`billing` @ 8e36454) | 88 files, **1,415 passed**, 1 failure (`audit-tenant-cross` C5a `EADDRINUSE` under load; 19/19 alone) |
+| Integration `tsc` api + admin; admin tests | clean; 158 / 158 |
+| **Billing end-to-end, payment checks** (`bl-e2e`, mock gateway, Edge browser) | **all PASS**; see the table below |
+| Multi-company payment checks (M5–M7) | Owner A paying, linking, mock-completing, **verifying with B's valid signature** or cancelling B's order → 404, and B's invoice is untouched. A forged signature on A's own order → 400 `INVALID_SIGNATURE` |
+| Component suites | `payments-gateway` 19/19, `payments-flows` 29/29 (with the platform-wide UTR, read-only pay and reconcile-job tests added), `payments-ledger` 2/2 (+1 skipped) |
+| Serial regression after the e2e fixes | 10 files, 189 passed, 1 skipped, 0 failed. Then billing and payments files 64 + 1 skipped, then 5 / 29 / 4 |
 
-`payments-flows.test.ts` covers:
-- order reuse, and 6 concurrent starts producing 1 order;
-- an owner cannot set the amount;
-- the verify variants: valid, invalid signature, not captured, authorized, amount mismatch, failed;
-- duplicate webhooks, and a forged event that cannot squat the event id;
-- **concurrent verify plus 2 webhooks, 3 times over: the ledger is called once each time**;
-- cross-company and role refusals, and the company login cannot write the payment tables (42501);
-- manual transfer rules, partial and full refunds, a dashboard refund arriving by webhook, and reconciliation → sync.
+End-to-end payment checks:
+
+| Check | What it showed |
+|---|---|
+| B2 | Pay now → mock window → "Payment received and confirmed". Invoice PAID, receipt `TSRC/2627/000001`, payment CAPTURED and applied. ₹2,000 paid, ₹22,000 remaining. `payment_successful` mail with receipt and invoice PDFs |
+| B4 | A declined payment shows "Payment failed", sends `payment_failed`, and records the ledger row; the invoice stays open. Retry → PAID |
+| B5 | A payment while read-only restores access at once |
+| B6 | The same signed event sent twice → applied once and `duplicate:true`, one receipt. Another event for the same payment → `ALREADY_APPLIED`. A bad signature → 400, stored as invalid. A second Pay click reuses the order. A crafted `amountPaise` → 400 |
+| B7 | Full refund by the super admin → PROCESSED, credit note `TSCN/2627/000001`, `refund_processed` with its PDF. A second refund → 409 |
+| B8 | Bank transfer → receipt, PAID. Refused: more than outstanding (409); the same UTR again, case-insensitive (409); **the same UTR at another company, with spaces and case ignored (409)**; a future date (400) |
+| B9 | A renewal invoice paid by Pay now or by bank transfer → ACTIVE |
 
 ## Failed tests
 
-Full API suite on `bl-pay` after merging bl-core @ 238e41c: the payments suites passed. Many unrelated suites failed under parallel load with 500/503 "database unavailable", because other agents were running suites at the same time; these pass when re-run alone. Four failures remained when run alone:
-1. `audit-permission-matrix.test.ts` (9 tests): the 13 payment routes were not in MATRIX. Integration commit 5d9a9df on `billing` adds them. **No re-run result is recorded in the sources.**
-2. `platform-console.test.ts`, "every platform route that changes something writes the platform audit log". This concerns billing-core's `/platform/billing/...` routes.
-3. `roles.test.ts`, accountants: billing-core's `/api/v1/billing/...` routes are open to accountants.
-4. `penetration.test.ts` / `audit-tenant-cross.test.ts` C2b: `GET /api/v1/billing/invoices/:id` answers 400 instead of 404 for another company's id.
-
-The billing-core report says penetration, audit-tenant-cross, platform-console and roles were fixed and re-run (6 files, 104 / 104). The order of these runs against the payments run is not recorded. **The integrated `billing` branch has no full-suite result yet.** That run is pending in report 9.
-
-Not exercised at all:
-- the real Razorpay Checkout (checkout.js, `handler`, `payment.failed`, `ondismiss`);
-- payment links paid by a customer;
-- refunds against a real gateway payment;
-- a reconciliation with real gateway data. The UI went only as far as the dialog and an empty mismatch list.
+- **Integration:** the single load-related failure above. No payment test failed.
+- **Resolved since the component run:**
+  - the permission-matrix entries for the 13 payment routes (5d9a9df);
+  - accountant access and 400-instead-of-404 on another company's invoice (fixed in bl-core; M2, M10 pass);
+  - platform audit on billing routes (d12dd12).
+- **Not exercised:**
+  - real Razorpay Checkout (checkout.js, `payment.failed`, the CSP in a browser);
+  - real capture and refund;
+  - Razorpay's own webhook retries and signatures;
+  - a customer paying a real payment link;
+  - a reconciliation with real gateway data.
 
 ## Blocked integrations
 
-- **Razorpay test mode: BLOCKED. No test credentials.** Nothing has been verified against the sandbox: Orders, Checkout, payment fetch and capture, Payment Links, Refunds, the payments list, and real webhook delivery and signatures.
-- **The CSP origins are unverified.** They are the commonly documented set, but Razorpay's CSP page could not be fetched. Check the browser console on the first sandbox run.
-- **Unconfirmed in Razorpay's docs, and not relied on:**
+- **Razorpay test mode: BLOCKED.** No test credentials. None of these has been verified against the sandbox: Orders, Checkout, payment fetch and capture, Payment Links, Refunds, the payments list, and webhook delivery and signatures.
+- **The CSP origins are unverified.** Razorpay's CSP page could not be fetched. Check the browser console on the first sandbox run.
+- **Not confirmed in Razorpay's docs:**
   - the field order of the payment-link callback signature (we never mark paid from a redirect);
-  - the exact `payment.captured` / `payment.failed` sample payloads;
-  - the `rzp_test_` / `rzp_live_` prefix as a documented rule.
+  - sample payloads for `payment.captured` and `payment.failed`;
+  - the key prefix as a documented rule.
 
 ## Missing credentials
 
 Create these in the Razorpay Dashboard, in **Test mode**:
-1. API keys (Account & Settings → API Keys): `RAZORPAY_KEY_ID=rzp_test_…` and `RAZORPAY_KEY_SECRET`. The secret is shown only once.
-2. A webhook (Account & Settings → Webhooks):
-   - URL: `https://<public API host>/api/v1/payments/webhooks/razorpay`. It must be public HTTPS on port 443, so for local tests use a tunnel. The domain must not contain "razorpay".
-   - Secret: at least 16 random characters, different from the key secret. This becomes `RAZORPAY_WEBHOOK_SECRET`.
-   - Events: `payment.authorized`, `payment.captured`, `payment.failed`, `order.paid`, `payment_link.paid`, `refund.processed`, `refund.failed`.
-   - Alert e-mail: the ops address.
-3. Payment Capture: automatic, which is the default.
-4. On a non-production API, set `PAYMENT_GATEWAY=razorpay`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET`. A production-mode staging server additionally needs `RAZORPAY_ALLOW_TEST_KEYS=true`. `PAYMENT_CHECKOUT_NAME` is optional.
-5. **The dashboard build also needs `PAYMENT_GATEWAY=razorpay`.** The CSP is fixed at build time, and without it the browser blocks Checkout.
+1. **API keys:** `RAZORPAY_KEY_ID=rzp_test_…` and `RAZORPAY_KEY_SECRET` (the secret is shown once).
+2. **A webhook:**
+   - URL `https://<public API host>/api/v1/payments/webhooks/razorpay`, public HTTPS on port 443 (use a tunnel locally; the domain must not contain "razorpay");
+   - a secret of at least 16 random characters, different from the key secret: `RAZORPAY_WEBHOOK_SECRET`;
+   - events `payment.authorized`, `payment.captured`, `payment.failed`, `order.paid`, `payment_link.paid`, `refund.processed`, `refund.failed`;
+   - the ops alert e-mail.
+3. **Payment Capture:** automatic.
+4. **On a non-production API:** `PAYMENT_GATEWAY=razorpay` plus the three variables. On a staging server running in production mode, also `RAZORPAY_ALLOW_TEST_KEYS=true`. `PAYMENT_CHECKOUT_NAME` is optional.
+5. **The dashboard build also needs `PAYMENT_GATEWAY=razorpay`,** or the CSP will block Checkout.
 
-Later, for live mode, and only with the owner's approval:
-- KYC: business PAN, signatory PAN, the GST certificate or UDYAM plus one more business document, ID, and a bank account.
-- Razorpay website verification: the site must have Contact, Pricing, Terms, Privacy, and Cancellation/Refund pages.
-- Live keys, set on production only.
+Later, for live mode, only with the owner's approval:
+- KYC: business PAN, signatory PAN, GST certificate or UDYAM, ID, and a bank account;
+- website verification: Contact, Pricing, Terms, Privacy and Refund pages;
+- live keys on production only.
 
 ## External provider dependencies
 
-- Razorpay: Orders API, Standard Checkout (`https://checkout.razorpay.com/v1/checkout.js`), Payments (fetch, capture, list), Payment Links, Refunds, and Webhooks. Webhooks need a 2xx answer within 5 s; Razorpay retries for 24 h and may deliver out of order.
-- Razorpay test data, for the sandbox run: card 4100 2800 0000 1007, UPI `success@razorpay` and `failure@razorpay`.
-- Fallback gateways (Cashfree, PayU) are possible through the same interface but not built. Stripe India is invite-only, per the research.
+- **Razorpay:**
+  - Orders, Standard Checkout, Payments (fetch, capture, list), Payment Links, Refunds;
+  - Webhooks: a 2xx answer within 5 s, retries for 24 h, possibly out of order.
+- **Sandbox test data:** card 4100 2800 0000 1007; UPI `success@razorpay` and `failure@razorpay`.
+- **Fallbacks (not built):** Cashfree and PayU, through the same interface. Stripe India is invite-only.
 
 ## Security concerns
 
-- **Secrets:**
-  - Secrets come only from env. They are never logged and never appear in errors.
-  - The mock secrets are public by design, and the mock is refused in production.
-  - Live keys are refused outside production.
-- **Webhook endpoint:**
-  - The signature is its authentication, so it needs no cookies or CSRF.
-  - Rate limit 600/min, raw body limit 256 kB.
-  - The payload is stored only when the signature is valid.
-- **Rate limits:** 30/min per user on pay, verify, link, refund and sync.
-- **Company isolation:** RLS on all five tables, with read-only rights for the company login. Every owner-path write checks the company, and another company's id answers 404.
-- **Over-payment is possible:** if a checkout order and a payment link for the same invoice are both paid, both are real money. Both are recorded, the excess becomes credit through the ledger, and reconciliation shows it.
-- **No webhook secret rotation.** Research suggests `RAZORPAY_WEBHOOK_SECRET_PREVIOUS` so retried events signed with an old secret still verify. It is not implemented, so rotating the secret can drop events that are mid-retry. Reconciliation and sync are the recovery path.
-- **`webhook_events` is platform data kept under RLS.** The integrator may move it to `NOT_TENANT_DATA` and revoke the company SELECT.
-- **PCI:** card data stays on Razorpay's hosted Checkout and links, which keeps our PCI scope minimal.
+- **Secrets:** taken from env only. They are never logged and never put in errors. The mock is refused in production, and live keys are refused outside it.
+- **Webhooks:** the signature is the authentication. Limits: 600 per minute and a 256 kB body. A payload is stored only when its signature is valid.
+- **Abuse limits:** 30 per minute per user on pay, verify, link, refund and sync.
+- **Company isolation:** RLS, and the company login is read-only. Owner-path writes check the company. Cross-company ids answer 404 (tested end to end, M5–M7).
+- **Webhook secret rotation is not implemented.** There is no "previous secret" setting, so events still being retried under an old secret would fail after a rotation. The daily reconciliation job and sync are the recovery path. Rotate only with care.
+- **Over-payment:** a checkout and a payment link for the same invoice can both be paid. Both are recorded, the excess is held as credit, and reconciliation shows it.
+- **Without the payment settings, online payments are off** (503 `PAYMENTS_NOT_CONFIGURED`) and bank transfers still work. Adding Razorpay keys to any deployment is the owner's decision.
 
 ## Remaining implementation work
 
-1. **The sandbox run.** Once the test keys and webhook secret exist, pay an invoice by:
-   - checkout;
-   - payment link;
-   - a failed payment;
-   - a partial and then a full refund;
-   - a reconciliation for the day.
+1. **The sandbox run, once test keys and the webhook secret exist:**
+   - checkout, payment link, a failed payment, partial and full refund, reconciliation;
+   - each webhook landing once in `GET /api/v1/platform/payments/webhook-events`;
+   - the CSP, in the browser console.
 
-   Confirm that each webhook lands once in `GET /api/v1/platform/payments/webhook-events`, and check the CSP in the console. Only then record "verified against Razorpay test mode".
-2. Schedule `reconcile(yesterday, yesterday)` as a daily job and alert on mismatches. Today it runs on demand only.
-3. Wire Razorpay payment links into reminder e-mails with `startPayment(invoiceId, 'link', { kind: 'system' })`. Today reminders link to `DASHBOARD_URL/billing?invoice=<id>` (see report 5).
-4. UI follow-ups:
-   - poll the invoice while a payment is `PENDING` (today it refreshes with the 5-minute summary or a reload);
-   - optionally add a "pay by link" button;
-   - show payment links and webhook events in the platform console;
+   Only then record "verified against Razorpay test mode".
+2. **Webhook secret rotation** (accept a previous secret for a limited time).
+3. **UI follow-ups:**
+   - poll while a payment is PENDING;
+   - optionally a "pay by link" button;
+   - show payment links and the webhook log in the platform console;
    - optionally return the receipt number from `verify`.
-5. Optional: webhook secret rotation, and Cashfree or PayU fallback adapters.
-6. Recurring auto-debit (UPI Autopay / e-mandate) only if the owner authorises it as a separate project.
+4. **Recurring auto-debit,** only as a separate project, if the owner authorises it.
 
 ## Source notes
 
-- **Read-only companies and the pay routes.** The payments report says these routes are refused with 403 `SUBSCRIPTION_EXPIRED` and asks for them to be added to `allowedWhenReadOnly`. Billing-core's report says `/api/v1/billing/*` is already exempt. On the integrated `billing` branch, `lib/auth.ts:247` exempts `/api/v1/billing/`, which covers the four routes. The payments note is out of date.
-- **`GET /api/v1/billing/payments`.** The company UI notes say it is defined twice (core and pay). The payments report says the pay version was dropped. On `billing` only billing-core's route exists, so accountants can read the payment history.
+The contradictions in the component reports are resolved on `billing`:
+- **Read-only companies can pay.** The exemption in `lib/auth.ts` covers it, with a test.
+- **There is one `/billing/payments` route.**
+- **The UTR is now unique across the platform,** in code and by migration 054. The e-2e report's handoff note that the index was "still per company" is out of date.
+- **Reminder payment links and the daily reconciliation job,** listed as remaining in the payments report, are now built.

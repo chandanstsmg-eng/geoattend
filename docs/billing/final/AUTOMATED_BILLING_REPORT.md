@@ -1,150 +1,146 @@
 # Automated billing: job, reminders, overdue/read-only, ledger, company billing page — final report (phase 22)
 
-Date: 29 Nov 2026. Code: `bl-core` (job, ledger) and `bl-ui` (company billing page, banner), both merged into `billing`.
-Sources: `AUTOMATED_BILLING_REPORT.md` (bl-core), `COMPANY_BILLING_UI_NOTES.md` (bl-ui), `EMAIL_DELIVERY_REPORT.md` §7,
-`PAYMENT_GATEWAY_REPORT.md` › Handoff, `DESIGN.md`.
+Date: 29 Nov 2026. Code: `bl-core` and `bl-ui`, merged into `billing` with the integration and `bl-e2e` fixes. State:
+`billing` @ 8e36454.
+Sources: `AUTOMATED_BILLING_REPORT.md`, `COMPANY_BILLING_UI_NOTES.md`, `BILLING_END_TO_END_TEST_REPORT.md`,
+`EMAIL_DELIVERY_REPORT.md`, `PAYMENT_GATEWAY_REPORT.md`, the integration run.
 
-**Status: built and tested on throw-away databases and in the browser with the mock payment gateway and the outbox e-mail
+**Status: built and tested end to end, on the real API and database with the mock payment gateway and the outbox e-mail
 provider.**
-- **Reminder, invoice and overdue e-mails are NOT verified against a real e-mail provider** (SES/SMTP).
+- **Billing e-mails are NOT verified against a real e-mail provider.** They are rendered, stored with their PDFs and marked SENT by the outbox, but never delivered.
 - **Payment-driven restoration is NOT verified against the Razorpay sandbox.**
-- The run on the integrated branch is pending (report 9).
 
 ## Completed features
 
-### The billing job
-- **Registration:** JOBS entry `billing` in `modules/jobs/sweeper.ts`, `everyMs: 3600_000`. It runs every hour and is idempotent.
-- **Isolation:**
-  - It runs on the owner login, one company at a time, each in its own transaction holding that company's billing advisory lock. Payments and platform actions take the same lock, so they never interleave with the job.
-  - If one company fails, the others still run. The failure is recorded in `job_failures`.
-  - It visits read-only companies too, and never deletes data.
+### The billing job (`billing`, hourly, idempotent)
+- **Isolation:** runs on the owner login, one company at a time, under the company's billing lock. One company failing never stops the others. It visits read-only companies too, and never deletes data.
+- **Two transactions per company** (f8f1bf8): first issue, then remind. Payment links for the reminders are made in between, never under the lock.
 - **Steps:**
-  1. **Auto-renew**, `renewalAdvanceDays` before the end, followed by the `subscription_renewed` mail.
-  2. **Invoices** for instalments due within `issueAdvanceDays` (default 7):
-     - none while the company is suspended;
-     - held credit is applied;
-     - `invoice_generated` is sent with the PDF attached.
-  3. **Statuses:** DUE → OVERDUE the day after the due date; only invoiced instalments can be overdue. Platform admins get `payment_overdue` once per instalment that becomes overdue.
-  4. **Reminders** at the offsets in `platform_settings.billing_reminders` (default −7, −3, −1, 0, +1, +3, +7, editable through `PUT /platform/billing/settings/reminders`):
-     - **Each (instalment, offset) pair is sent at most once.** `billing_reminders` is UNIQUE on it, and the row is inserted in the same transaction as the mail.
-     - After a missed run, only the latest due offset is sent, never a burst.
-     - Offsets ≤ 0 send `payment_reminder`; offsets > 0 send `payment_overdue`.
-     - The mail carries the company, plan, invoice number, amount due, due date, amount already paid, outstanding, pay link (`DASHBOARD_URL/billing?invoice=<id>`) and support contact.
+  1. **Auto-renew** `renewalAdvanceDays` before the end. A lapsed subscription renews into "awaiting payment" (report 4).
+  2. **Invoices** `issueAdvanceDays` (7) before the due date. Credit held is applied first, and `invoice_generated` is sent with the PDF.
+  3. **DUE → OVERDUE** the day after the due date. Platform admins are told once per instalment.
+  4. **Reminders** at the platform offsets (default −7, −3, −1, 0, +1, +3, +7):
+     - **each (instalment, offset) once only**;
+     - after a missed run, only the latest due offset is sent;
+     - offsets ≤ 0 send `payment_reminder`, offsets > 0 send `payment_overdue`;
+     - the mail carries the invoice's own outstanding amount and **a Razorpay payment link when the gateway makes links**, otherwise the dashboard billing page.
+
+     **Bookkeeping** (2b0e361): the mail is queued first and the `billing_reminders` row is written after it, in the same transaction. A mail that could not be queued is not marked as sent; it is counted (`reminderFailures`) and retried next run, and the dedupe key prevents a second copy.
   5. **Standing:**
-     - PAST_DUE while an instalment is overdue.
-     - **Read-only from due date + grace days + 1.** Grace comes from the subscription, then the plan, then the platform default. While read-only, admins can read and export, and employees keep recording attendance. `subscription_suspended` is sent when read-only starts.
-     - **A verified payment that clears every overdue amount restores ACTIVE immediately** (in the payment transaction) and sends `subscription_reactivated`.
-  6. **Expiry warning:** sent once, `warningDays` before the end of a non-renewing term.
+     - PAST_DUE while overdue;
+     - **read-only from due date + grace + 1**: admins can read and export, employees keep recording attendance;
+     - **a verified payment that clears the overdue amount restores ACTIVE at once** and sends `subscription_reactivated`.
+  6. **Access-limited mail** (fabac37): when a subscription becomes EXPIRED, or read-only begins (overdue past grace, suspended, or a renewal awaiting payment), `subscription_suspended` is sent **once per subscription and state**. It says what happened, that the data is kept, and how to pay or renew.
+  7. **Expiry warning** once before the end of a non-renewing term.
 - **On demand:** `POST /api/v1/platform/billing/run`.
 
-### Ledger (`ledger.ts`, the signatures in DESIGN.md)
+### Ledger
 - **`applyVerifiedPayment`:**
-  - Idempotent on `paymentId`: a repeat returns `{applied:false}`.
-  - Partial payments are allowed. **Overpayment is held as credit**, and that credit is applied automatically to the next invoice.
-  - Refused: VOID invoices, credit notes, another company's invoice (404), and amounts ≤ 0.
-  - It issues the receipt (TSRC series), syncs the standing and queues `payment_successful` with the receipt and invoice PDFs.
-- **`applyRefund`:**
-  - Idempotent on `refundId`.
-  - Unused credit is taken first. The rest becomes a credit note, and the outstanding balance does not reappear.
-  - `REFUND_TOO_LARGE` is refused, and `refund_processed` is sent with the credit-note PDF.
-- **`recordFailedPayment`:** idempotent on `attemptId`. It sends `payment_failed` and counts toward the dashboard.
-- **The ledger must run on the owner login.** A company connection gets `BILLING_NEEDS_SYSTEM`.
-- **E-mail:** sent through `queueEmail`, category `billing`, with a dedupe key per recipient and PDFs as attachments. The idempotency of reminders and payments relies on unique keys in the database, not on mail. A transport error is logged and never undoes a payment.
+  - idempotent on `paymentId`;
+  - partial payments allowed;
+  - overpayment held as credit and auto-applied;
+  - refuses VOID invoices, credit notes, another company's invoice and amounts ≤ 0;
+  - issues a receipt, syncs the standing, and sends `payment_successful` with the receipt and invoice PDFs.
+- **`applyRefund`:** idempotent. Credit is taken first, the rest becomes a credit note, and the outstanding balance does not reappear. `REFUND_TOO_LARGE` is refused. Sends `refund_processed`.
+- **`recordFailedPayment`:** idempotent. Sends `payment_failed`.
+- **The ledger must run on the owner login** (otherwise `BILLING_NEEDS_SYSTEM`).
 
-### Company billing page `/billing` (billing-ui; owner, accountant read-only)
-- **Figures strip:** total value (excluding GST), amount paid (n of m), outstanding (overdue since …, or credit held), and the next payment.
-- **Subscription card:** red callout when view-only; amber callout "becomes view only on …" during grace.
-- **To pay now**, with Pay now (owner only).
-- **Instalment schedule** (Month · Amount · Status: Paid, Due, Part paid, Upcoming, Scheduled, Overdue, Waived, Cancelled). Overdue rows are tinted.
-- **Invoices:** Tax invoice, Invoice or Credit note, with CGST+SGST or IGST; overdue rows are highlighted; PDF download. `?invoice=<id>`, the link in reminder mails, scrolls to and outlines that invoice. It deliberately does not open Checkout.
-- **Receipts, payment history with failure reasons, and Pay by bank transfer:** the seller bank details and instructions as configured, with nothing invented.
-- **Billing contact form:** GSTIN check character and state match, validated before sending.
-- **Access:** the accountant sees the same page without Pay buttons, with the contact read-only. Managers and supervisors cannot open it.
-- **Payment-pending banner** (`components/billing/company-banner.tsx`, levels from `bannerFor()`):
-  - **due:** owner only, within 3 days of the due date;
-  - **grace:** "… from 2 Dec (in 3 days) the dashboard becomes view only …";
-  - **overdue**;
-  - **read-only:** "Your data is safe … employees keep recording attendance".
+### Billing e-mail now actually sent (critical fix)
+- **Before the fix, no billing e-mail of any kind was ever queued.** The billing module sent its own field names, and the mail templates require `companyName`, `planName`, `issueDate`, `totalPaise`, `amountPaise`, `daysUntilDue` and others.
+- Every mail failed the template checks, and the error was logged and swallowed. Reminders were still marked as sent, so they were never retried.
+- Fixed in `da85411` (bl-e2e) and `f8f1bf8` (billing): fields are filled from the invoice and subscription, and each caller adds its own.
+- In tests, billing mail errors are now **rethrown**, so a mismatch fails the test that causes it (`BILLING_MAIL_ERRORS=log` opts back into logging).
+- Tests: `billing-mail.test.ts` (fails before the fix, passes after), and billing-core "billing e-mail", which requires all 11 billing templates in `email_messages`.
 
-  The owner gets Pay now, the accountant View billing, and the others "Ask the company owner to pay it". Nothing is ever blocked silently.
-- **Mobile app: no billing, by store-compliance decision.**
+### Company billing page `/billing` (owner; accountant read-only)
+- **Content:** figures strip, subscription card, To pay now, schedule, invoices (overdue highlighted; `?invoice=<id>` from mails), receipts, payment history, bank transfer details, billing contact form.
+- **Payment-pending banner levels:**
+  - due (within 3 days);
+  - grace ("from … the dashboard becomes view only");
+  - overdue;
+  - read-only ("Your data is safe … employees keep recording attendance");
+  - **renewal awaiting payment** (5f071ff);
+  - plain "view only" when nothing is overdue.
+- **Who sees what:** the owner gets Pay now, the accountant View billing, the others "Ask the company owner to pay it".
+- **Messages on refused changes** while read-only now give the real reason: a payment is overdue (400cae7), or a renewal invoice must be paid (b7674c4). The old message said the subscription had ended. The code `SUBSCRIPTION_EXPIRED` is kept for clients.
+- **A billing-contact change** sends `account_security_notice` to the previous address (90dc313; before the fix it was never sent).
+- **The mobile app has no billing** (store compliance).
 
 ## Tests run and results
 
-| Suite | Result |
+| Run | Result |
 |---|---|
-| `test/billing-core.test.ts`: reminders once per offset, safe to re-run, only the latest after a missed run; overdue → read-only after grace → restored by payment; idempotent payment; failed attempts; `BILLING_NEEDS_SYSTEM`; overpayment credit; refund → credit note, idempotent, too-large refused; void + reissue; isolation; settings validation; CSV/XLSX/PDF report | 17 / 17 passed |
-| `test/billing-schedule.test.ts` | 13 / 13 passed |
-| Re-run of the previously failing files | 6 files, 104 / 104 passed |
-| Full API suite on `bl-core` | **1181 passed, 1 failed, 11 skipped, 1 todo (1194)** |
-| `test/payments-ledger.test.ts` (payments driving the real ledger) | 2 passed (+1 skipped) |
-| `npx tsc --noEmit` (apps/api) | clean |
-| `lib/billing.test.ts` (13), `lib/billing-api.test.ts` (4), `lib/roles.test.ts` (1), inside the whole admin suite | 144 / 144 passed |
-| `npx tsc --noEmit` apps/admin and apps/api, after the merges | clean |
-| Browser check (Edge, mock gateway, outbox mail); see below | passed; 0 page errors, 0 console errors |
+| **Integration full API suite** (`billing` @ 8e36454) | 88 files, **1,415 passed**, 1 failure (load; see below) |
+| Integration `tsc` api + admin; admin `npm test` | clean; **158 / 158** (includes `lib/billing.test.ts` with the renewal-pending banner) |
+| **Billing end-to-end** (`bl-e2e`) | **116 checks, all PASS**; see the table below |
+| New suites | `billing-mail.test.ts`, `billing-reminders-retry.test.ts` (queue down → no row and no mail; queue back → one reminder; mail error in a test → 500 and nothing half-issued), `billing-renewal.test.ts` |
+| Serial regression (`--maxWorkers=1`) | 10 files, 189 passed, 1 skipped, 0 failed; after round 2: billing and payments files 64 + 1 skipped, then 5 / 29 / 4 |
 
-`lib/billing.test.ts` covers:
-- paise formatting with exact BigInt sums;
-- the labels, including the 30-day Upcoming window;
-- the banner levels by role;
-- the checkout state machine: Paid only after verify answers PAID, and a late dismiss cannot cancel a verifying payment;
-- the GSTIN mod-36 check character;
-- validation of the billing contact.
+End-to-end billing checks:
 
-The browser check (data: plan "Standard annual" ₹24,000 − ₹2,400 = 12 × ₹1,800, no seller GSTIN):
-1. The owner's `/billing` shows the banner "₹1,800 is due today".
-2. Pay → Verifying → Paid: outstanding ₹0, 2 of 12 paid, receipt and history row, banner gone.
-3. Cancel and Decline leave the invoice payable.
-4. Contact errors are shown before sending.
-5. Grace and read-only banners render, with the summary rewritten in the browser.
-6. At 390 px there is no overflow.
-
-Screenshots: `docs/billing/screens/company-*.png` (10).
+| Check | What it showed |
+|---|---|
+| B2 | `payment_successful` with **two PDFs** attached: receipt 15,064 B and invoice 17,309 B, both valid `%PDF-` |
+| B3 | Instalment 2 invoiced 7 days ahead (`TS/2627/000004`) with `invoice_generated` and its PDF. Reminders −7, −3, −1, 0, +1, +3 **each sent once and logged with the message id; re-running the job sends nothing new** |
+| B4 | Declined payment → `payment_failed` |
+| B5 | One day late → OVERDUE / PAST_DUE, `payment_overdue` to the company and once to the platform admins. Past grace → **read-only**: owner writes 403, reads and `/billing/*` work, **no data deleted** (users, attendance, workplaces and invoices counted). Banners for owner, accountant and supervisor. **The employee records attendance through the real mobile API (201 VERIFIED) while read-only.** A payment restores ACTIVE, writes return 201, and `subscription_reactivated` is sent |
+| B9 | Expiry: one `subscription_suspended` (the job ran twice, it was sent once). The renewal invoice and "pay the renewal invoice" mail |
+| B10 | The e-mail log lists 47 messages, all Sent (outbox) |
 
 ## Failed tests
 
-- **On `bl-core`:** `vercel-production.test.ts` start-up refusal, a 60 s timeout under parallel load. It passes alone (31 passed, 1 skipped).
-- **On `bl-core`:** an earlier one-off `migration-rollback-chain` ordering flake.
-- **Banners:** the grace and read-only banners were checked by rewriting the API response in the browser, not by letting an invoice really go overdue. The logic is unit-tested.
-- **Not checked:** the accountant view in the browser (no accountant login in the test database).
-- **The job's timing:** hourly runs, a real missed run, and a reminder sequence spread over days were tested only in the API tests, not on a running server over time.
+- **Integration:** `audit-tenant-cross` C5a `EADDRINUSE` under load. It passes 19/19 alone.
+- **End-to-end bugs found and fixed:**
+  - no billing mail sent (critical);
+  - billing-contact notice not sent;
+  - wrong read-only message;
+  - reminder marked sent when its mail failed;
+  - renewal activating before payment;
+  - UTR unique only per company;
+  - no mail when access was limited.
+
+  All are re-tested PASS.
+- **One results-04 FAIL row** was a wrong test input. It passed when re-run in results-04b.
+- **Not testable here:**
+  - the hourly sweeper crossing a real midnight (dates were moved backwards in the test database);
+  - GST invoices (no seller GSTIN);
+  - real delivery.
 
 ## Blocked integrations
 
-- **Billing e-mails: BLOCKED.** No e-mail provider credentials, sending domain or DNS. Affected: `invoice_generated` with the PDF, `payment_reminder`, `payment_overdue`, `payment_successful`, `payment_failed`, `refund_processed`, `subscription_*`. Rendering and queueing are tested against local fakes and the outbox only.
-- **Payment-driven restoration: BLOCKED.** No Razorpay test credentials. The ledger is exercised with `provider: 'MOCK'` only.
+- **Billing e-mails: BLOCKED.** No e-mail provider credentials, sending domain or DNS. Affected: `invoice_generated`, `payment_reminder`, `payment_overdue`, `payment_successful`, `payment_failed`, `refund_processed`, `subscription_*`. Each was checked in `email_messages` and `email_attachments`, not in a mailbox.
+- **Payment-driven restoration and reminder payment links: BLOCKED.** There are no Razorpay test credentials. With the mock gateway, reminders link to the dashboard. The gateway-link path is unit-tested.
 
 ## Missing credentials
 
-- **E-mail:** `EMAIL_PROVIDER` and its variables; `EMAIL_FROM_BILLING` (recommended); `EMAIL_REPLY_TO` and `EMAIL_SUPPORT_ADDRESS`/`EMAIL_SUPPORT_PHONE`, the support contact shown in reminders. Plus the DNS records. See report 7.
-- **Payments:** `PAYMENT_GATEWAY=razorpay`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`. See report 3.
-- **`DASHBOARD_URL`:** the public HTTPS dashboard address, used by the pay link in reminder mails.
-- **Seller bank details and payment instructions** for the "Pay by bank transfer" card, entered in `/platform/settings`. They are empty by default.
+- **E-mail:** `EMAIL_PROVIDER` and its settings, which are **required in production**. Also `EMAIL_FROM_BILLING`, `EMAIL_REPLY_TO`, `EMAIL_SUPPORT_ADDRESS` / `EMAIL_SUPPORT_PHONE`, and DNS. Report 7.
+- **Payments:** `PAYMENT_GATEWAY=razorpay`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, plus `PAYMENT_GATEWAY=razorpay` in the dashboard build. Report 3.
+- **`DASHBOARD_URL`:** the public HTTPS dashboard address.
+- **Seller bank details and payment instructions,** in `/platform/settings`. Empty by default.
 
 ## External provider dependencies
 
-- The e-mail provider (SES recommended), for every billing notification.
-- Razorpay, for online payments that clear overdue amounts.
-- None for the job's scheduling. It runs on the app's own sweeper.
+The e-mail provider (SES recommended) and Razorpay. The job itself runs on the app's own sweeper.
 
 ## Security concerns
 
-- **The job and the ledger run on the owner login,** which bypasses RLS by design. A company connection gets `BILLING_NEEDS_SYSTEM`. Company isolation in the ledger relies on explicit checks (another company's invoice → 404, tested).
-- **Read-only never blocks billing routes** (`/api/v1/billing/*` is exempt), so a company that must pay can always reach the payment flow.
-- **The company UI shows Paid only after verify answers PAID.** It never trusts the checkout handler alone.
-- **Billing mail goes to suspended companies too,** by design, so that suspension notices arrive.
-- **Time zone:** the billing date is India time, while the 032 standing uses UTC. Expect up to one day of difference around midnight IST in the 032 end-date grace.
+- **The job and the ledger run on the owner login,** which bypasses RLS by design. Company checks in the ledger are explicit, with cross-company 404 tested.
+- **Read-only never blocks billing routes,** so a company that must pay can always pay.
+- **"Paid" is shown only after the server verifies.**
+- **Silently swallowed mail errors were the cause of the critical bug.** Production still logs, rather than throws, billing mail errors, so a future template mismatch would again be visible only in logs. Monitor the logs for `EmailDataError`, and the `reminderFailures` count.
+- **Billing mail reaches suspended companies too,** by design.
+- **Time zone:** India date for billing, UTC for the 032 grace.
 
 ## Remaining implementation work
 
-1. **Reminder pay links point to the dashboard** (`DASHBOARD_URL/billing?invoice=<id>`), not to a Razorpay Payment Link. The payments handoff suggests `startPayment(invoiceId, 'link', { kind: 'system' })` for a "pay now" link that works without signing in. This is not wired yet.
-2. Schedule daily payment reconciliation and alert on mismatches (report 3).
-3. Pass the seller support contact to billing mail as `data.supportEmail` once `platform_settings.billing` has it.
-4. Poll the invoice while a payment is PENDING. Today the page refreshes with the 5-minute summary.
-5. Check the accountant view in the browser, and watch a real overdue-to-read-only cycle on staging.
-6. Run the integrated end-to-end test (report 9).
+1. Verify billing mail with the real provider (report 7) and payment links with Razorpay test mode (report 3).
+2. Add an alert on billing mail errors and `reminderFailures` in production.
+3. Pass the seller support contact as `data.supportEmail` once the seller profile is filled.
+4. Poll the invoice while a payment is PENDING.
+5. Check the accountant view, and a real overdue → read-only cycle over real days, on staging.
 
 ## Source notes
 
-- **Superseded e-mail stub note.** The billing-core report says the e-mail stub "sends nothing without `SMTP_URL`" and cannot deduplicate. That described the stub on `bl-core`. On `billing` the real `bl-mail` module, with dedupe, an outbox and retries, has replaced it.
-- **Banner text.** `summary.banner` from the API is not used for the banner's wording; the dashboard builds the text from `figures`. Both exist, so the two can diverge if one is changed.
+- **The `SMTP_URL` stub.** The component report's note that "the stub sends nothing without `SMTP_URL`" is superseded. The real mail module is in place.
+- **The e-mail critical bug.** The component report did not catch it, because no billing mail was ever queued. It was found in the end-to-end run.
+- **Reminder pay links.** The component report says reminders link to the dashboard. On `billing` they use a Razorpay payment link when the gateway makes links.

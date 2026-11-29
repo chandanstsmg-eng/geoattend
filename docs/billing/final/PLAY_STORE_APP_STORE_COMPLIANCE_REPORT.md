@@ -1,14 +1,16 @@
 # Play Store / App Store compliance — final report (phase 25)
 
 Date: 29 Nov 2026. Research: `bl-docs:docs/billing/PLAY_STORE_APP_STORE_COMPLIANCE_REPORT.md`, merged into `billing`
-(c1bb853). Related: `COMPANY_BILLING_UI_NOTES.md` › Mobile, `AUTH_UI_NOTES.md` (in-app deletion request, `bl-auth`),
-`PASSWORD_RECOVERY_REPORT.md`. **This is a research summary, not legal advice. Items marked [LAWYER] need counsel.**
-All store pages were read on 29 Nov 2026.
+(c1bb853). Code state: `billing` @ 8e36454, which includes `bl-auth` and `bl-e2ea`. Related: `COMPANY_BILLING_UI_NOTES.md` › Mobile,
+`AUTH_UI_NOTES.md`, `API-CONTRACT-AUTH.md`, `AUTH_END_TO_END_TEST_REPORT.md`, `PASSWORD_RECOVERY_REPORT.md`.
+**This is a research summary, not legal advice. Items marked [LAWYER] need counsel.** All store pages were read on 29 Nov 2026.
 
 **Status:**
 - The research and the product decision are done.
-- **The apps have NOT been submitted to or reviewed by Apple or Google.**
+- The code follows the decision: no billing in the apps, and an in-app deletion request path.
+- **The apps have NOT been built for or submitted to Apple or Google, and have not been run on a device.**
 - How reviewers treat employer-provisioned accounts is **not verified**.
+- **Account deletion is request-only and needs the owner's decision before submission.**
 
 ## Completed features
 
@@ -26,17 +28,22 @@ metadata.** The organisation buys and pays on the web dashboard, using Razorpay.
 ### What is in the code
 - **No billing in the mobile app.** billing-ui changed nothing in `apps/mobile`, and owners manage billing on the web (company billing UI notes).
 - **No sign-up or create-company flow** in the mobile app. Accounts are created by the employer.
-- **In-app account deletion request** (`bl-auth`, `apps/mobile/src/app/(app)/delete-account.tsx`): request, status and cancel. The research recommends it even though neither store strictly requires it, since our apps do not create accounts. **It is not yet merged into `billing`.**
-- **Payment reminder and invoice e-mails link to the web.** Communication outside the app is allowed by both stores.
+- **In-app account deletion request** (`apps/mobile/src/app/(app)/delete-account.tsx`, now on `billing`): request, status and cancel.
+  - The research recommends this path even though neither store strictly requires it, since our apps do not create accounts.
+  - **The request is recorded and nothing is deleted** (end-to-end check N1: the user row still exists and is active after COMPLETED).
+  - An owner's own request goes to TimeSync support: every platform administrator is e-mailed, and the owner cannot approve their own request (403 `SELF_APPROVAL`).
+- **A suspended company is signed out with its reason** in the app (70d8d35). Queued attendance is kept.
+- **Payment reminder and invoice e-mails link to the web,** or to a Razorpay payment link. Communication outside the app is allowed by both stores.
 
 ## Tests run and results
 
-- **No store tests exist; this phase is research only.** No app build was submitted, and there was no TestFlight or Play internal testing track.
-- **Desk check by the reports editor (29 Nov 2026).** I grepped `apps/mobile/src` on `billing` and `bl-auth` for `razorpay|checkout|pricing|upgrade|subscribe|₹|price|pay now|/billing`, as checklist §7 suggests:
-  - **No billing, Razorpay, pricing, upgrade or pay-now UI was found.**
-  - The hits are payroll content (loan request amounts, payslip and EMI lines, which are allowed), attendance "checkOut", and an internal store `subscribe` function.
+- **No store tests exist.** No app build was submitted, and there was no TestFlight or Play internal track.
+- **Desk check by the reports editor**, re-run on the final `billing` @ 8e36454. I grepped `apps/mobile/src` for `razorpay|pricing|upgrade|pay now|/billing|invoice`, leaving out payroll and loan files:
+  - **0 billing or payment hits.** The only hit is a code comment naming `API-CONTRACT-AUTH.md`.
+  - An earlier wider search (`₹|price|subscribe|checkout`) found only payroll content (loan amounts, payslip and EMI lines, which are allowed), attendance "checkOut", and an internal store `subscribe`.
   - This is a text search, not a review of the running app.
-- **Mobile auth tests:** `npm test` in apps/mobile gave 83 / 83 on `bl-auth`, including the deletion-request screen's shared logic. The app has not been run on a device.
+- **Integration:** mobile `npm test` gave 88 / 88. Mobile `tsc` could not be run in the integration worktree; it was clean on `bl-e2ea`.
+- **Auth end-to-end:** the app's flows (deletion request, status and cancel Q3; sign-in and security Q1–Q2) were run at API level with the app's exact requests. There is no device.
 
 ## Failed tests
 
@@ -88,15 +95,19 @@ The owner must provide:
   - Apple: "only offering to temporarily deactivate or disable an account is insufficient". The account must be deletable along with its personal data, with a stated time frame and a confirmation.
   - The current API records a request. The owner then deactivates the person and removes optional data by hand (password recovery report). COMPLETED has no automatic deletion or anonymisation step and states no period.
   - The research recommends deleting or anonymising login, devices, push tokens, photo and personal contact data within a stated period (for example 30 days), while keeping the records the law requires.
-  - This must be decided **[LAWYER]** and built before submission.
-- **The owner's own deletion request** must not require a support flow (Apple: no phone, e-mail or chat support flows outside regulated industries). Today it relies on "TimeSync support via the platform", and that platform screen is not built.
+  - **The owner must decide before submission:**
+    - **(a)** automatic anonymisation after N days, keeping only the legally required records; or
+    - **(b)** keep it manual, with a stated period and a confirmation to the person.
+
+    Either way, the [LAWYER] retention list comes first.
+- **The owner's own deletion request** is started in the app with no phone, e-mail or chat step, as Apple requires. It then reaches TimeSync support by e-mail to every platform administrator. No platform-console list exists, so a missed e-mail means a missed request; the request itself stays recorded in the database.
 - **Location:** check-in depends on location. Explain the purpose, ask for consent first, and keep the non-location parts working when location is denied (history, payslips, profile) (Apple 5.1.2(i), 5.1.5). **[LAWYER]/product**: not verified in the app.
 - **Push notifications** must not carry payment calls to action.
 
 ## Remaining implementation work
 
-1. Merge `bl-auth` (the in-app deletion request) into `billing`.
-2. Add the automatic deletion or anonymisation outcome and the stated period, after the [LAWYER] retention list.
+1. **Owner decision:** automatic anonymisation after N days, or manual with a stated period. Then build it, after the [LAWYER] retention list.
+2. **Run the apps on iOS and Android builds (EAS)** and test them on devices. No device testing has been done.
 3. From the owner deletion path, add a direct link to the web company-closure page. That page must carry no billing calls to action, and outstanding invoices must not block the deletion request.
 4. Publish `/privacy` and `/account-deletion`, and link the privacy policy inside the app.
 5. Check the location consent and purpose strings, and that non-location features work when location is denied.
@@ -106,5 +117,5 @@ The owner must provide:
 
 ## Source notes
 
-- **The research is out of date on the deletion screen.** It says the mobile app has no account-deletion screens, because it read `bl-docs`. `bl-auth` has since added `delete-account.tsx`. The recommendation is partly implemented (the request path), but the outcome the research recommends, actual deletion or anonymisation within a stated period, is not.
+- **The research is out of date on the deletion screen.** It says the mobile app has no account-deletion screens, because it read `bl-docs`. `delete-account.tsx` has since been added, and is now on `billing`. The recommendation is partly implemented (the request path), but the outcome the research recommends, actual deletion or anonymisation within a stated period, is not.
 - **Owner status line.** The research describes a neutral status line for an owner signed in on mobile. The company billing UI notes say the app is the employee app with no owner screens, and nothing was built. That is consistent with "status optional".

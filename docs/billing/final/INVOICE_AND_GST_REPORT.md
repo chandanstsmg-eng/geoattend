@@ -1,14 +1,15 @@
 # Invoices and GST — final report (phase 19)
 
-Date: 29 Nov 2026. Code: `bl-core`, merged into `billing`. Seller profile and invoice screens: `bl-ui`, merged.
+Date: 29 Nov 2026. Code: `bl-core` and `bl-ui`, merged into `billing`. State: `billing` @ 8e36454.
 Sources: `INVOICE_AND_GST_REPORT.md` (bl-core), `research/GST_INVOICE_RULES.md` (bl-docs), `PLATFORM_UI_NOTES.md`,
-`COMPANY_BILLING_UI_NOTES.md`, `AUTOMATED_BILLING_REPORT.md` › Test results.
+`COMPANY_BILLING_UI_NOTES.md`, `AUTOMATED_BILLING_REPORT.md`, `BILLING_END_TO_END_TEST_REPORT.md`, the integration run.
 
 **Not tax advice.** Every item marked **[CA]** needs the chartered accountant's confirmation before the first live invoice.
-**Status: built and tested on throw-away databases.**
-- No live invoice has been issued.
-- The seller profile is empty, so every document produced so far is a plain "Invoice" with no GST.
-- The tax-invoice path (with a GSTIN) is tested in the API only.
+**Status: built, and tested end to end for invoices without GST.**
+- No seller GSTIN is configured, so every document produced so far is a plain "Invoice" with no GST.
+- The GST tax-invoice path (CGST/SGST/IGST, `SAC_REQUIRED`) is tested in the API suites only.
+- **No live invoice has been issued.**
+- The seller details are missing and the CA review is outstanding.
 - Invoice e-mails are NOT verified against a real e-mail provider.
 
 ## Completed features
@@ -68,13 +69,22 @@ Sources: `INVOICE_AND_GST_REPORT.md` (bl-core), `research/GST_INVOICE_RULES.md` 
 |---|---|
 | `test/billing-schedule.test.ts`: GST split, numbers, GSTIN, rupees in words | 13 / 13 passed |
 | `test/billing-core.test.ts`: 20 concurrent numbers + 2 rollbacks gap-free; GST none / intra / inter; `SAC_REQUIRED`; immutability; void + reissue; refund → credit note; CSV/XLSX/PDF report | 17 / 17 passed |
-| Full API suite on `bl-core` | 1181 passed, 1 failed (unrelated timeout), 11 skipped, 1 todo (1194) |
-| Admin `lib/platform-billing.test.ts`: GSTIN check character and seller rules, prefixes and number preview, CSV quoting and formula neutralising | 22 / 22 passed; admin suite 144 / 144 |
-| Browser (platform-ui) | invoices `TS/2627/000001…3` and receipt `TSRC/2627/000001` issued with no seller GSTIN, so plain "Invoice". The invoice-number preview was fixed to match the API (`PREFIX/YYZZ/NNNNNN`) |
+| **Integration full API suite** (`billing` @ 8e36454) | 88 files, **1,415 passed**, 1 failure (`audit-tenant-cross` C5a `EADDRINUSE` under load, 19/19 alone) |
+| Integration `tsc` api + admin; admin `npm test` (includes `lib/platform-billing.test.ts`: GSTIN rules, prefixes, number preview, CSV formula neutralising) | clean; 158 / 158 |
+| **Billing end-to-end** (`bl-e2e`), invoice checks | **PASS**: B1, B2, B3, B7, M2; see below |
+| Component run on `bl-core` | 1181 passed, 1 failed (unrelated timeout), 11 skipped, 1 todo (1194) |
+| Browser (platform-ui) | invoices `TS/2627/000001…3` and receipt `TSRC/2627/000001` issued with no seller GSTIN, so plain "Invoice". The invoice-number preview matches the API (`PREFIX/YYZZ/NNNNNN`) |
+
+End-to-end invoice checks:
+- **B1:** `TS/2627/000001` is 14 characters (limit 16), in one gap-free series across companies, titled "Invoice" (no GSTIN, no GST).
+- **B2:** the receipt and invoice PDFs are valid `%PDF-` files.
+- **B3:** the invoice is issued 7 days before the due date.
+- **B7:** the credit note `TSCN/2627/000001` on refund.
+- **M2:** another company's invoice, PDF or receipt answers 404.
 
 ## Failed tests
 
-- **No invoice or GST test failed.** The only full-suite failure on `bl-core` is the unrelated `vercel-production` start-up timeout.
+- **No invoice or GST test failed** in the integration run or the end-to-end run. Moving due dates in the e2e test database needed `session_replication_role = replica` to get past the immutability trigger. That is test set-up only, and it shows the trigger works.
 - **Not tested:**
   - a tax invoice PDF printed with a **real** seller GSTIN and CA-approved SAC;
   - the PDF's appearance in real e-mail clients;
