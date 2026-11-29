@@ -427,3 +427,18 @@ describe('platform: manual payments, refunds, reconciliation', () => {
     expect(ev.body.items.every((e: any) => e.signatureValid === false)).toBe(true);
   });
 });
+
+describe('a company that is read-only for non-payment', () => {
+  it('can still pay: start a checkout, verify it, ask for a link — while other changes stay refused', async () => {
+    const R = await company(app, 'Read-only payer');
+    const inv = await invoice(R.org, 50000);
+    await q(`UPDATE organizations SET billing_read_only = true, billing_due_paise = 50000 WHERE id = $1`, [R.org]);
+    expect((await R.owner.agent.get('/api/v1/auth/me').expect(200)).body.plan.subscription.readOnly).toBe(true);
+    expect((await send(R.owner, 'post', '/api/v1/holidays', { date: '2031-01-01', name: 'X' })).body.error.code).toBe('SUBSCRIPTION_EXPIRED');
+    const o = await checkout(R.owner, inv.id);
+    const h = mockGateway.complete(o.orderId, 'success');
+    expect((await send(R.owner, 'post', '/api/v1/billing/payments/verify', h).expect(200)).body.status).toBe('PAID');
+    const inv2 = await invoice(R.org, 20000);
+    await send(R.owner, 'post', `/api/v1/billing/invoices/${inv2.id}/payment-link`, {}).expect(200);
+  });
+});
