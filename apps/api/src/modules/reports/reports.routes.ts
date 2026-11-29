@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { DateTime } from 'luxon';
 import { asSupervisor, one, q, qPrepared } from '../../db/pool.js';
+import { DAY_LOOKUPS_AT_ONCE, mapLimit } from '../../lib/concurrency.js';
 import { dayEndSql, dayStartSql, orgTimezoneSql, orgToday } from '../../lib/dates.js';
 import { isoDate, mount, PAY_ADMINS, route } from '../../lib/http.js';
 import { heavyExport, yieldToEventLoop } from '../../lib/busy.js';
@@ -243,14 +244,19 @@ async function withLeaveAndNoShowByDate<R extends { date: string; employee_id: s
  * test/report-speed.test.ts checks that both give the same rows for every date, filter and scope.
  */
 export async function rosterRange(orgId: string, from: string, to: string, workplaceId: string | null, includeSimulated = true, sites: string[] | null = null, employment: EmploymentFilter = {}, employeeId: string | null = null, now = new Date()) {
-  const rows: any[] = [];
   if (to < from) return new Map<string, any[]>();
-  for (let d = DateTime.fromISO(from); d.toISODate()! <= to; d = d.plus({ days: DAY_COUNT_CHUNK_DAYS })) {
-    const a = d.toISODate()!;
-    const end = d.plus({ days: DAY_COUNT_CHUNK_DAYS - 1 }).toISODate()!;
-    const b = end < to ? end : to;
-    rows.push(
-      ...(await q(
+  // A few pieces of the range at once (as many as a report may run, DAY_LOOKUPS_AT_ONCE): one statement for a whole
+  // month ran on one database process and took three times as long as the per-day lookups it replaced, which ran four
+  // at a time. A month is four pieces of 8 days; a year 12 pieces of 31.
+  const days = Math.round((DateTime.fromISO(to).toMillis() - DateTime.fromISO(from).toMillis()) / 86_400_000) + 1;
+  const span = Math.min(DAY_COUNT_CHUNK_DAYS, Math.max(7, Math.ceil(days / DAY_LOOKUPS_AT_ONCE)));
+  const pieces: [string, string][] = [];
+  for (let d = DateTime.fromISO(from); d.toISODate()! <= to; d = d.plus({ days: span })) {
+    const end = d.plus({ days: span - 1 }).toISODate()!;
+    pieces.push([d.toISODate()!, end < to ? end : to]);
+  }
+  const parts = await mapLimit(pieces, DAY_LOOKUPS_AT_ONCE, ([a, b]) =>
+      q(
         // Two materialized sets joined on (employee, shift, date), as in rosterDayCounts: the range's attendance with its
         // worked time (attendance_work), and its sessions with their absences. Joining more sets in the outer query
         // let the planner pair them by nested loops over unindexed CTE scans (seconds per month).
@@ -301,9 +307,9 @@ export async function rosterRange(orgId: string, from: string, to: string, workp
            AND ${employmentMatch('ep', '$7', '$8')} AND ($9::uuid IS NULL OR esa.employee_id = $9)
          ORDER BY d.day, w.name, start_time, u.full_name`,
         [a, b, workplaceId, includeSimulated, orgId, sites, ...employmentParams(employment), employeeId],
-      )),
-    );
-  }
+      ),
+  );
+  const rows = parts.flat();
   const { workforce } = await getSettings(orgId);
   return withLeaveAndNoShowByDate(orgId, from, to, rows, now, (r) => workFlags(r, workforce));
 }
