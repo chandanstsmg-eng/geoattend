@@ -70,6 +70,7 @@ Then `DATABASE_URL` uses `geoattend_owner` and `APP_DATABASE_URL` uses `geoatten
 Other requirements:
 
 - PostgreSQL 15 or newer (`security_invoker`).
+- **Neon:** create `geoattend_tenant` with SQL (`CREATE ROLE`), never in the console: console and API roles are members of `neon_superuser` (BYPASSRLS, CREATEROLE). The API refuses a restricted login that is a member of any such role, and a `-pooler` (transaction mode) address. Read-only checks: [deploy/vercel/api/README.md](../deploy/vercel/api/README.md#neon-database-logins).
 - Connect directly or through a pooler in **session** mode. Transaction pooling would mix up the company setting on a connection, and PgBouncer refuses the startup option that pins connections to UTC.
 - A logical restore needs the role to exist first. `npm run db:restore` creates it. This has **not** been run end to end: the embedded database has no `pg_dump` or `pg_restore`, so `db:backup` and `db:restore` need the PostgreSQL client tools. `db:backup:online` does not, and is what has been used and verified. Try a logical restore on the test server.
 

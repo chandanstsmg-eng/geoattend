@@ -11,7 +11,9 @@ import { buildOpenApi } from './lib/openapi.js';
 import { getPool } from './db/pool.js';
 import { refreshLimiters } from './lib/rate-limits.js';
 import { PLATFORM_REFRESH_COOKIE } from './lib/platform-auth.js';
+import { bearerMatches } from './lib/bearer.js';
 import { jobHealth } from './modules/jobs/runner.js';
+import { sweepOnce } from './modules/jobs/sweeper.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { meRouter } from './modules/employees/me.routes.js';
 import { employeesRouter } from './modules/employees/employees.routes.js';
@@ -130,6 +132,21 @@ export function createApp() {
     try {
       if (!hasOpsToken(req)) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'No such endpoint' } });
       res.json(await jobHealth());
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // For hosts that cannot keep a worker running (Vercel): a scheduler calls this to run the jobs that are due.
+  // Absent (404) unless CRON_SECRET is set; 401 to anyone without it (what Vercel's cron logs report as a mismatch).
+  // Jobs hold leases, so overlapping calls are harmless.
+  app.get('/health/sweep', async (req, res, next) => {
+    try {
+      if (!config.jobs.cronSecret) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'No such endpoint' } });
+      if (!bearerMatches(req.headers.authorization, config.jobs.cronSecret)) return res.status(401).json({ error: { code: 'UNAUTHORIZED', message: 'Unauthorized' } });
+      const t0 = Date.now();
+      await sweepOnce();
+      res.json({ ok: true, ms: Date.now() - t0 });
     } catch (err) {
       next(err);
     }

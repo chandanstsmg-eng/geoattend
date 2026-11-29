@@ -1,10 +1,12 @@
 /**
  * Private object storage for attendance photographs.
  *
- * Two drivers with the same contract:
+ * Three drivers with the same contract:
  *  - local: files under STORAGE_LOCAL_DIR (outside any web root). Uploads and
  *    downloads go through API endpoints authorised by short-lived HMAC-signed
  *    tokens bound to one object key, content type and byte limit.
+ *  - db:    the same signed-token flow as local, with the bytes in the stored_objects table (migration 040),
+ *    for hosts whose disk is temporary or not shared between instances (Vercel).
  *  - s3:    any S3-compatible bucket (AWS S3, MinIO, Cloudflare R2, …) with
  *    pre-signed PUT/GET URLs. The bucket must be private (block public access).
  *
@@ -17,6 +19,7 @@ import path from 'node:path';
 import { DeleteObjectCommand, GetObjectCommand, HeadBucketCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { config } from '../config.js';
+import { asSystem, q } from '../db/pool.js';
 import { HttpError } from './errors.js';
 import { logger } from './logger.js';
 
@@ -138,15 +141,40 @@ export async function createDownloadUrl(key: string) {
   return `/api/v1/storage/object?token=${token}`;
 }
 
-/** Local driver: persist an uploaded body (already size-limited by the body parser). */
+const inDatabase = () => config.storage.driver === 'db';
+
+/** Local and db drivers: persist an uploaded body (already size-limited by the body parser). */
 export async function writeLocalObject(key: string, body: Buffer) {
+  if (inDatabase()) {
+    const type = detectImageType(body);
+    if (!type) throw new HttpError(415, 'UNSUPPORTED_MEDIA_TYPE', 'Only JPEG or PNG photos are accepted');
+    try {
+      // ON CONFLICT DO NOTHING + rowCount: an object key can be written once only, as with the local driver's 'wx'.
+      const r = await asSystem(() => q('INSERT INTO stored_objects (key, content_type, size_bytes, body) VALUES ($1, $2, $3, $4) ON CONFLICT (key) DO NOTHING RETURNING key', [key, type, body.length, body]));
+      if (!r.length) throw Object.assign(new Error('object exists'), { code: 'EEXIST' });
+    } catch (err: any) {
+      if (err?.code === 'EEXIST') throw err;
+      throw storageFailed(err, 'write');
+    }
+    return;
+  }
   const p = localPath(key);
   fs.mkdirSync(path.dirname(p), { recursive: true });
   // 'wx' — an object key can be written once only.
   await fs.promises.writeFile(p, body, { flag: 'wx', mode: 0o600 });
 }
 
-export function readLocalObject(key: string) {
+export async function readLocalObject(key: string): Promise<Buffer> {
+  if (inDatabase()) {
+    let rows: Array<{ body: Buffer }>;
+    try {
+      rows = await asSystem(() => q<{ body: Buffer }>('SELECT body FROM stored_objects WHERE key = $1', [key]));
+    } catch (err) {
+      throw storageFailed(err, 'read');
+    }
+    if (!rows.length) throw new HttpError(404, 'NOT_FOUND', 'Photo not found');
+    return rows[0].body;
+  }
   return fs.promises.readFile(localPath(key));
 }
 
@@ -192,11 +220,23 @@ export async function deleteObject(key: string) {
     }
     return;
   }
+  if (inDatabase()) {
+    try {
+      await asSystem(() => q('DELETE FROM stored_objects WHERE key = $1', [key]));
+    } catch (err) {
+      throw storageFailed(err, 'delete');
+    }
+    return;
+  }
   await fs.promises.rm(localPath(key), { force: true });
 }
 
-/** Throws unless photo storage can be reached: the bucket answers, or the folder can be written. */
+/** Throws unless photo storage can be reached: the bucket answers, the table can be read, or the folder can be written. */
 export async function checkStorage() {
+  if (inDatabase()) {
+    await asSystem(() => q('SELECT 1 FROM stored_objects LIMIT 1'));
+    return;
+  }
   if (config.storage.driver === 's3') {
     await s3Client().send(new HeadBucketCommand({ Bucket: config.storage.s3Bucket }));
     return;

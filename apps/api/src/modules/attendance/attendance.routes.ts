@@ -299,7 +299,7 @@ export const storageRouter = Router();
 // The token is checked first, so nobody without an upload slot can make the server read a body.
 const uploadSlot: RequestHandler = (req, _res, next) => {
   try {
-    if (config.storage.driver !== 'local') throw new HttpError(404, 'NOT_FOUND', 'Not found');
+    if (config.storage.driver === 's3') throw new HttpError(404, 'NOT_FOUND', 'Not found'); // local and db drivers only
     verifyToken(String(req.query.token ?? ''), 'put');
     next();
   } catch (err) {
@@ -335,7 +335,7 @@ storageRouter.put('/upload', uploadSlot, express.raw({ type: ['image/jpeg', 'ima
 });
 storageRouter.get('/object', async (req, res, next) => {
   try {
-    if (config.storage.driver !== 'local') throw new HttpError(404, 'NOT_FOUND', 'Not found');
+    if (config.storage.driver === 's3') throw new HttpError(404, 'NOT_FOUND', 'Not found'); // local and db drivers only
     const t = verifyToken(String(req.query.token ?? ''), 'get');
     const buf = await readLocalObject(t.key).catch(() => null);
     if (!buf) throw new HttpError(404, 'NOT_FOUND', 'Photo not found');

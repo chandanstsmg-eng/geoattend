@@ -68,9 +68,9 @@ Then `npx expo start` and open the project from the dev client.
 
 | Profile | Output | Notes |
 | --- | --- | --- |
-| `development` | APK with dev client | `APP_VARIANT=development`, cleartext allowed, package `com.geoattend.employee.development` |
-| `preview` | installable APK | `APP_VARIANT=preview`, package `com.geoattend.employee.preview`, HTTPS unless `ALLOW_CLEARTEXT=1` |
-| `production` | AAB for Play Store | `APP_VARIANT=production`, package `com.geoattend.employee`, HTTPS only |
+| `development` | APK with dev client | `APP_VARIANT=development`, cleartext allowed, package `com.dhishaai.timesync.development` |
+| `preview` | installable APK | `APP_VARIANT=preview`, package `com.dhishaai.timesync.preview`, HTTPS unless `ALLOW_CLEARTEXT=1` |
+| `production` | AAB for Play Store | `APP_VARIANT=production`, package `com.dhishaai.timesync`, HTTPS only |
 
 Set `EXPO_PUBLIC_API_URL`, `GOOGLE_MAPS_ANDROID_API_KEY` (and `EAS_PROJECT_ID`) as
 EAS environment variables / secrets for cloud builds (`.env` is not uploaded).
@@ -97,7 +97,7 @@ npm test                                                 # offline-queue unit te
 
 1. Google Cloud Console → enable **Maps SDK for Android**.
 2. Create an API key, restrict it to *Android apps* with your package name
-   (`com.geoattend.employee[.development|.preview]`) and the signing SHA-1
+   (`com.dhishaai.timesync[.development|.preview]`) and the signing SHA-1
    (`npx eas-cli@latest credentials` shows it for EAS builds).
 3. Put it in `GOOGLE_MAPS_ANDROID_API_KEY` and rebuild (it is a native setting; Metro reload is not enough).
 

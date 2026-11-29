@@ -29,7 +29,7 @@ TimeSync uses Google Maps **only** to visualise workplaces and employees and to 
 ## Android key (mobile app)
 
 1. Enable **Maps SDK for Android**.
-2. Create a separate key restricted to **Android apps** with the package name (`com.geoattend.employee`) and your signing certificate SHA‑1 (debug, upload and Play App Signing certificates).
+2. Create a separate key restricted to **Android apps** with the package name (`com.dhishaai.timesync`) and your signing certificate SHA‑1 (debug, upload and Play App Signing certificates).
 3. Put it in `apps/mobile/.env` as `GOOGLE_MAPS_ANDROID_API_KEY=` and rebuild the native app (the key is baked in at build time).
 
 ## Status in this repository

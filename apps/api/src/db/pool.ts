@@ -108,6 +108,23 @@ export async function prepareTenantLogin() {
   }
 }
 
+/**
+ * Roles `role` is a member of (directly or through other roles) that are superusers, bypass row-level security or
+ * can create roles: one SET ROLE away from every company. E.g. a role made in Neon's console or API is a member of
+ * neon_superuser, which has BYPASSRLS, CREATEROLE and CREATEDB.
+ */
+export async function escalationRoles(role: string): Promise<string[]> {
+  const rows = await asSystem(() =>
+    q<{ rolname: string }>(
+      `SELECT x.rolname FROM pg_roles r JOIN pg_roles x ON x.oid <> r.oid
+       WHERE r.rolname = $1 AND (x.rolsuper OR x.rolbypassrls OR x.rolcreaterole) AND pg_has_role(r.oid, x.oid, 'MEMBER')
+       ORDER BY x.rolname`,
+      [role],
+    ),
+  );
+  return rows.map((r) => r.rolname);
+}
+
 /** Everything wrong with the two database logins, as readable lines. */
 export async function databaseRoleProblems() {
   const problems: string[] = [];
@@ -117,6 +134,8 @@ export async function databaseRoleProblems() {
                 pg_has_role(current_user, (SELECT relowner FROM pg_class WHERE oid = 'users'::regclass), 'MEMBER') AS can_become_owner
          FROM pg_roles r WHERE r.rolname = current_user`),
   );
+  const escalates = await escalationRoles(t!.name);
+  if (escalates.length) problems.push(`The restricted login ${t!.name} is a member of ${escalates.join(', ')}, which can bypass row-level security or create roles. Create it with SQL (CREATE ROLE), not in a hosting console.`);
   if (t!.rolsuper) problems.push(`The restricted login ${t!.name} is a superuser.`);
   if (t!.rolbypassrls) problems.push(`The restricted login ${t!.name} can bypass row-level security.`);
   if (t!.rolcreaterole || t!.rolcreatedb) problems.push(`The restricted login ${t!.name} can create roles or databases.`);
