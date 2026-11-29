@@ -73,6 +73,12 @@ describe('billing mail reaches the outbox', () => {
     expect(m.find((x: any) => x.template === 'payment_successful')).toMatchObject({ attachments: 2 });
     expect(m.find((x: any) => x.template === 'refund_processed')).toMatchObject({ attachments: 1 });
     expect(m.find((x: any) => x.template === 'subscription_reactivated')).toBeTruthy();
+    // A changed billing e-mail is announced to the previous address.
+    const owner = await adminAgent(app, email);
+    await send(owner, 'put', '/api/v1/billing/profile', { billingName: 'Mail Co', billingEmail: 'old-billing@mail.test' }).expect(200);
+    await send(owner, 'put', '/api/v1/billing/profile', { billingName: 'Mail Co', billingEmail: 'new-billing@mail.test' }).expect(200);
+    m = await mails(org);
+    expect(m.find((x: any) => x.template === 'account_security_notice')).toMatchObject({ to_address: 'old-billing@mail.test' });
     // Nothing was refused by the templates.
     expect(m.every((x: any) => x.status !== 'FAILED')).toBe(true);
   });

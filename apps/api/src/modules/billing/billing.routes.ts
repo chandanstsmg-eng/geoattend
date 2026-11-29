@@ -178,7 +178,8 @@ mount(billingRouter, '/api/v1/billing', 'billing', [
           orgId: user.orgId,
           category: 'billing',
           dedupeKey: `billing-email-change:${user.orgId}:${Date.now()}`,
-          data: { subject: 'Your TimeSync billing e-mail was changed', text: `${user.fullName} (${user.email}) changed the billing e-mail of your company from ${old} to ${body.billingEmail}. If this was not expected, contact TimeSync support.`, changedBy: user.email, newEmail: body.billingEmail },
+          // `event` and `occurredAt` are the template's required fields (API-CONTRACT-MAIL.md); without them the mail is refused.
+          data: { event: `The billing e-mail of your company was changed to ${body.billingEmail} by ${user.email}`, occurredAt: new Date().toISOString(), recipientName: null, subject: 'Your TimeSync billing e-mail was changed', text: `${user.fullName} (${user.email}) changed the billing e-mail of your company from ${old} to ${body.billingEmail}. If this was not expected, contact TimeSync support.`, changedBy: user.email, newEmail: body.billingEmail },
         }).catch(() => null);
       }
       return r.after;
