@@ -15,7 +15,7 @@
 import { asSystem, one, q, tx, type Queryable } from '../../db/pool.js';
 import { eachRecord, throwIfAny } from '../jobs/runner.js';
 import { addDays, billingToday, daysBetween, rupees } from './money.js';
-import { billingLock, renewSubscription, syncStanding, refreshInstalments } from './subscriptions.js';
+import { billingLock, renewSubscription, syncStanding, refreshInstalments, RENEWAL_PAYMENT_PENDING } from './subscriptions.js';
 import { outstandingOf } from './invoices.js';
 import { afterStandingChange, issueAndNotify } from './events.js';
 import { getInvoicing, getReminderSettings } from './settings.js';
@@ -50,8 +50,10 @@ export async function processCompany(db: Queryable, orgId: string, today: string
   const { issueAdvanceDays } = await getInvoicing(db);
   const toIssue = await q(
     `SELECT si.id FROM subscription_instalments si JOIN subscriptions s ON s.id = si.subscription_id
-     WHERE si.org_id = $1 AND si.invoice_id IS NULL AND si.status = 'SCHEDULED' AND si.due_on <= $2::date AND s.status <> 'SUSPENDED' ORDER BY si.due_on, si.seq`,
-    [orgId, addDays(today, issueAdvanceDays)],
+     WHERE si.org_id = $1 AND si.invoice_id IS NULL AND si.status = 'SCHEDULED' AND si.due_on <= $2::date
+       AND (s.status <> 'SUSPENDED' OR s.suspended_reason = $3) ORDER BY si.due_on, si.seq`,
+    // A renewal waiting for its first payment is suspended, but its invoices are what the company pays to come back.
+    [orgId, addDays(today, issueAdvanceDays), RENEWAL_PAYMENT_PENDING],
     db,
   );
   for (const i of toIssue) if ((await issueAndNotify(db, i.id, today, null)).created) out.invoices++;
