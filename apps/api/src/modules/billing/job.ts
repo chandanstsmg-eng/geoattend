@@ -19,12 +19,12 @@ import { billingLock, renewSubscription, syncStanding, refreshInstalments } from
 import { outstandingOf } from './invoices.js';
 import { afterStandingChange, issueAndNotify } from './events.js';
 import { getInvoicing, getReminderSettings } from './settings.js';
-import { billingData, billingRecipients, payLink, platformAdminEmails, sendBilling, supportContact } from './notify.js';
+import { billingData, billingMailErrorsThrow, billingRecipients, payLink, platformAdminEmails, sendBilling, supportContact } from './notify.js';
 import { audit } from '../../lib/audit.js';
 
 export async function processCompany(db: Queryable, orgId: string, today: string) {
   await billingLock(db, orgId);
-  const out = { renewed: 0, invoices: 0, reminders: 0, overdue: 0 };
+  const out = { renewed: 0, invoices: 0, reminders: 0, overdue: 0, reminderFailures: 0 };
   const company = (await one('SELECT name FROM organizations WHERE id = $1', [orgId], db))?.name ?? '';
   const support = await supportContact(db);
 
@@ -89,32 +89,45 @@ export async function processCompany(db: Queryable, orgId: string, today: string
       const eligible = rs.offsets.filter((o) => o <= d && (r.last_offset === null || o > r.last_offset));
       if (!eligible.length) continue;
       const offset = Math.max(...eligible);
-      const logged = await one(`INSERT INTO billing_reminders (org_id, instalment_id, invoice_id, offset_days) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING id`, [orgId, r.id, r.invoice_id, offset], db);
-      if (!logged) continue;
+      if (await one(`SELECT 1 FROM billing_reminders WHERE instalment_id = $1 AND offset_days = $2`, [r.id, offset], db)) continue;
       const to = await billingRecipients(orgId, db);
       const outstanding = outstandingOf({ kind: r.kind, status: r.inv_status, total_paise: r.total_paise, paid_paise: r.inv_paid, credited_paise: r.inv_credited });
       const when = offset < 0 ? `due in ${-offset} day${offset === -1 ? '' : 's'}` : offset === 0 ? 'due today' : `${offset} day${offset === 1 ? '' : 's'} overdue`;
-      const id = await sendBilling(db, {
-        template: offset > 0 ? 'payment_overdue' : 'payment_reminder',
-        orgId,
-        to,
-        dedupeKey: `billing-reminder:${r.id}:${offset}`,
-        data: billingData({
-          company,
-          plan: r.plan_snapshot?.name ?? null,
-          invoiceNumber: r.number,
-          amountDuePaise: outstanding,
-          dueDate: r.due_on,
-          amountPaidPaise: Number(r.inv_paid),
-          outstandingPaise: outstanding,
-          payLink: payLink(r.invoice_id),
-          support,
-          subject: `TimeSync invoice ${r.number}: ${rupees(outstanding)} ${when}`,
-          lines: [`Invoice ${r.number} for your TimeSync ${r.plan_snapshot?.name ?? ''} subscription is ${when}.`],
-          extra: { offsetDays: offset, invoiceId: r.invoice_id, ...(offset > 0 ? { daysOverdue: offset, graceEndsOn: addDays(r.due_on, Number(r.grace_days ?? 0)) } : { daysUntilDue: -offset }) },
-        }),
-      });
-      await q(`UPDATE billing_reminders SET recipient = $2, email_message_id = $3 WHERE id = $1`, [logged.id, to.join(', ').slice(0, 200) || null, id], db);
+      // Queued first, logged after, in this transaction: a reminder that could not be queued is not marked as sent,
+      // so the next run tries it again (the dedupe key stops a second copy once it has been queued).
+      let id: string | null;
+      try {
+        id = await sendBilling(db, {
+          strict: true,
+          template: offset > 0 ? 'payment_overdue' : 'payment_reminder',
+          orgId,
+          to,
+          dedupeKey: `billing-reminder:${r.id}:${offset}`,
+          data: billingData({
+            company,
+            plan: r.plan_snapshot?.name ?? null,
+            invoiceNumber: r.number,
+            amountDuePaise: outstanding,
+            dueDate: r.due_on,
+            amountPaidPaise: Number(r.inv_paid),
+            outstandingPaise: outstanding,
+            payLink: payLink(r.invoice_id),
+            support,
+            subject: `TimeSync invoice ${r.number}: ${rupees(outstanding)} ${when}`,
+            lines: [`Invoice ${r.number} for your TimeSync ${r.plan_snapshot?.name ?? ''} subscription is ${when}.`],
+            extra: { offsetDays: offset, invoiceId: r.invoice_id, ...(offset > 0 ? { daysOverdue: offset, graceEndsOn: addDays(r.due_on, Number(r.grace_days ?? 0)) } : { daysUntilDue: -offset }) },
+          }),
+        });
+      } catch (err) {
+        if (billingMailErrorsThrow()) throw err;
+        out.reminderFailures++;
+        continue; // logged by sendBilling; retried next run
+      }
+      await q(
+        `INSERT INTO billing_reminders (org_id, instalment_id, invoice_id, offset_days, recipient, email_message_id) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING`,
+        [orgId, r.id, r.invoice_id, offset, to.join(', ').slice(0, 200) || null, id],
+        db,
+      );
       out.reminders++;
     }
   }
@@ -147,12 +160,12 @@ const billingCompanies = () =>
 
 export async function runBillingJob(now: Date = new Date()) {
   const today = billingToday(now);
-  const totals = { companies: 0, renewed: 0, invoices: 0, reminders: 0, overdue: 0 };
+  const totals = { companies: 0, renewed: 0, invoices: 0, reminders: 0, overdue: 0, reminderFailures: 0 };
   const failures = await asSystem(async () =>
     eachRecord(await billingCompanies(), async (orgId) => {
       const r = await tx((db) => processCompany(db, orgId, today));
       totals.companies++;
-      for (const k of ['renewed', 'invoices', 'reminders', 'overdue'] as const) totals[k] += r[k];
+      for (const k of ['renewed', 'invoices', 'reminders', 'overdue', 'reminderFailures'] as const) totals[k] += r[k];
     }),
   );
   throwIfAny(failures);

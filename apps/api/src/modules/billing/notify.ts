@@ -131,10 +131,20 @@ export async function mailFields(db: Queryable, orgId: string | null, data: Reco
   return d;
 }
 
-/** Queues one template to each recipient. Returns the first message id (null when deduplicated or not sent). */
+/**
+ * Tests never swallow a billing mail error: a data/contract mismatch (EmailDataError) must fail the test that caused it.
+ * A test that checks the production behaviour (logged, not thrown) sets BILLING_MAIL_ERRORS=log.
+ */
+export const billingMailErrorsThrow = () => process.env.NODE_ENV === 'test' && process.env.BILLING_MAIL_ERRORS !== 'log';
+
+/**
+ * Queues one template to each recipient. Returns the first message id (null when deduplicated or not sent).
+ * Default: a failure is logged and the caller goes on (a mail problem must not undo a payment or an invoice).
+ * `strict`: a failure throws, for callers that record the mail as sent (reminders) and must retry it instead.
+ */
 export async function sendBilling(
   db: Queryable,
-  e: { template: EmailTemplate; orgId: string | null; to: string[]; data: Record<string, unknown>; dedupeKey: string; attachments?: EmailAttachment[] },
+  e: { template: EmailTemplate; orgId: string | null; to: string[]; data: Record<string, unknown>; dedupeKey: string; attachments?: EmailAttachment[]; strict?: boolean },
 ) {
   let first: string | null = null;
   const data = e.to.length ? await mailFields(db, e.orgId, e.data) : e.data;
@@ -143,9 +153,8 @@ export async function sendBilling(
       const id = await queueEmail({ template: e.template, to, data, orgId: e.orgId, dedupeKey: `${e.dedupeKey}:${to.toLowerCase()}`, attachments: e.attachments, category: 'billing' }, db);
       first ??= id;
     } catch (err) {
-      // The stub sends at once over SMTP; a mail server problem must not undo a payment or an invoice. The outbox
-      // (mail agent) queues inside the transaction instead, so this only catches transport errors.
       logger.error({ err, template: e.template, orgId: e.orgId }, 'billing e-mail could not be queued');
+      if (e.strict || billingMailErrorsThrow()) throw err;
     }
   }
   return first;
