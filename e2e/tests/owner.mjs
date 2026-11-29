@@ -700,7 +700,7 @@ export default function ownerFlows(suite, run) {
     const d = dialog(page, 'Deduction settings');
     await d.getByRole('button', { name: 'Review and save' }).waitFor({ timeout: 20_000 });
     for (const [box, fields] of [
-      [/Deduct the employee.s PF share/, []],
+      [/PF applies \(deduct the employee.s PF share\)/, []], // label since the per-employee PF option
       [/Deduct the employee.s ESI share/, []],
       [/Deduct professional tax/, []],
     ]) {
@@ -753,10 +753,14 @@ export default function ownerFlows(suite, run) {
     const name = ((await d.locator('h1,h2,h3').first().textContent()) ?? '').replace(/^Pay for /, '').trim();
     await d.getByLabel('Paid').selectOption('MONTHLY');
     await d.getByLabel(/^Amount/).fill('30000');
-    for (const box of [/Deduct PF/, /Deduct ESI/, /Deduct professional tax/]) {
+    // Per-employee switches ("PF applies …" since the per-employee statutory options).
+    for (const box of [/^PF applies/, /^ESI applies/, /^PT applies/]) {
       const cb = d.getByRole('checkbox', { name: box });
       if (!(await cb.isChecked())) await cb.check();
     }
+    // With automatic TDS for the company, a fixed monthly amount is chosen per employee first.
+    const tdsMode = d.getByLabel('TDS (income tax)');
+    if (await tdsMode.isVisible().catch(() => false)) await tdsMode.selectOption('MANUAL');
     await d.getByLabel('TDS per month (₹)').fill('1500');
     await t.shot(page, 'pay-form');
     const [saveResp] = await Promise.all([
