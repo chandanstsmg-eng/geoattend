@@ -210,6 +210,21 @@ export const config = {
   },
   /** Bearer token for /health/jobs and /api/v1/ops. Unset: those endpoints do not exist. */
   opsToken: str('OPS_TOKEN'),
+  /**
+   * Online payments of TimeSync invoices (modules/payments, docs/billing/PAYMENT_GATEWAY_REPORT.md). `razorpay`, or
+   * `mock` (development and tests only; refused in production). Unset: no online payments (in development and tests
+   * the mock gateway is used); platform administrators can still record bank transfers.
+   */
+  payments: {
+    gateway: (str('PAYMENT_GATEWAY') || (nodeEnv === 'production' ? '' : 'mock')).toLowerCase() as '' | 'razorpay' | 'mock',
+    razorpayKeyId: str('RAZORPAY_KEY_ID'),
+    razorpayKeySecret: str('RAZORPAY_KEY_SECRET'),
+    razorpayWebhookSecret: str('RAZORPAY_WEBHOOK_SECRET'),
+    /** Production only: accept rzp_test_ keys (a staging server that runs with NODE_ENV=production). */
+    allowTestKeys: bool('RAZORPAY_ALLOW_TEST_KEYS', false),
+    /** Seller name shown in the checkout window. */
+    checkoutName: str('PAYMENT_CHECKOUT_NAME', 'TimeSync'),
+  },
   logLevel: str('LOG_LEVEL', nodeEnv === 'test' ? 'silent' : 'info'),
 };
 
@@ -310,6 +325,34 @@ export function productionConfigErrors(env: Record<string, string | undefined>) 
     if (Boolean(get('S3_ACCESS_KEY_ID')) !== Boolean(get('S3_SECRET_ACCESS_KEY'))) e.push('S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY must be set together.');
     if (get('S3_ENDPOINT') && !isPublicHttps(get('S3_PUBLIC_ENDPOINT') || get('S3_ENDPOINT'))) e.push('S3_PUBLIC_ENDPOINT must be the https:// address phones can reach the bucket on.');
   }
+  e.push(...paymentConfigErrors(env, true));
+  return e;
+}
+/**
+ * Everything wrong with the payment settings (PAYMENT_GATEWAY, RAZORPAY_*). Never includes a key or secret.
+ * Production: the mock gateway is refused; Razorpay needs its key id, key secret and webhook secret, and live keys
+ * (rzp_live_) unless RAZORPAY_ALLOW_TEST_KEYS=true says this production-mode server is a staging one.
+ * Anywhere else: live keys are refused, so development and tests can never move real money.
+ */
+export function paymentConfigErrors(env: Record<string, string | undefined>, production: boolean) {
+  const e: string[] = [];
+  const get = (k: string) => (env[k] ?? '').trim();
+  const gateway = get('PAYMENT_GATEWAY').toLowerCase();
+  if (gateway && !['razorpay', 'mock'].includes(gateway)) e.push('PAYMENT_GATEWAY must be razorpay or mock (or unset for no online payments).');
+  if (gateway === 'mock' && production) e.push('PAYMENT_GATEWAY=mock is for development and tests only; it is refused in production.');
+  if (gateway !== 'razorpay') return e;
+  const keyId = get('RAZORPAY_KEY_ID');
+  const secret = get('RAZORPAY_KEY_SECRET');
+  const hook = get('RAZORPAY_WEBHOOK_SECRET');
+  if (!keyId) e.push('RAZORPAY_KEY_ID is required with PAYMENT_GATEWAY=razorpay.');
+  else if (!/^rzp_(test|live)_[A-Za-z0-9]+$/.test(keyId)) e.push('RAZORPAY_KEY_ID must look like rzp_test_… or rzp_live_….');
+  else if (production && keyId.startsWith('rzp_test_') && !bool2(env.RAZORPAY_ALLOW_TEST_KEYS, false)) e.push('RAZORPAY_KEY_ID is a test key: production needs a live key (rzp_live_…), or RAZORPAY_ALLOW_TEST_KEYS=true on a staging server.');
+  else if (!production && keyId.startsWith('rzp_live_')) e.push('RAZORPAY_KEY_ID is a live key: live keys are accepted only with NODE_ENV=production. Use test keys (rzp_test_…) here.');
+  if (!secret) e.push('RAZORPAY_KEY_SECRET is required with PAYMENT_GATEWAY=razorpay.');
+  else if (PLACEHOLDER.test(secret)) e.push('RAZORPAY_KEY_SECRET is still a placeholder value.');
+  if (!hook) e.push('RAZORPAY_WEBHOOK_SECRET is required with PAYMENT_GATEWAY=razorpay (Dashboard › Webhooks › Secret).');
+  else if (hook.length < 16 || PLACEHOLDER.test(hook)) e.push('RAZORPAY_WEBHOOK_SECRET must be at least 16 random characters.');
+  else if (hook === secret) e.push('RAZORPAY_WEBHOOK_SECRET must be different from RAZORPAY_KEY_SECRET.');
   return e;
 }
 /** E-mail rules for production (lib/email). Nothing is required while EMAIL_PROVIDER is unset (mail is then held, not sent). */
@@ -365,6 +408,10 @@ export function assertRuntimeConfig() {
   if (config.fieldEncryptionKey) {
     const problem = fieldKeyProblem(config.fieldEncryptionKey);
     if (problem) throw new Error(`Invalid configuration: ${problem}`);
+  }
+  if (!config.isProduction) {
+    const errors = paymentConfigErrors(process.env, false);
+    if (errors.length) throw new Error(`Invalid payment configuration:\n - ${errors.join('\n - ')}`);
   }
   if (config.isProduction) {
     const errors = productionConfigErrors(process.env);

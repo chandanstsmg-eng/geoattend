@@ -49,6 +49,7 @@ import { platformAuthRouter, platformRouter } from './modules/platform/platform.
 import { emailEventsRouter, emailPlatformRouter } from './modules/email-events/email-events.routes.js';
 import { billingRouter } from './modules/billing/billing.routes.js';
 import { platformBillingRouter } from './modules/billing/platform-billing.routes.js';
+import { billingPaymentsRouter, paymentWebhooksRouter, platformPaymentsRouter } from './modules/payments/payments.routes.js';
 
 export function createApp() {
   const app = express();
@@ -114,6 +115,8 @@ export function createApp() {
     rateLimit({ windowMs: 60_000, limit: config.isTest ? 100_000 : 600, standardHeaders: 'draft-8', legacyHeaders: false, message: { error: { code: 'RATE_LIMITED', message: 'Too many requests' } } }),
     storageRouter, // raw image bodies — must precede the JSON parser
   );
+  // Payment gateway webhooks: the signature is over the exact bytes received, so the raw body — before the JSON parser.
+  app.use('/api/v1/payments/webhooks', paymentWebhooksRouter);
   app.use(express.json({ limit: '512kb' }));
 
   app.use(
@@ -193,12 +196,14 @@ export function createApp() {
   app.use('/api/v1/analytics', analyticsRouter);
   app.use('/api/v1/ops', opsRouter);
   app.use('/api/v1/billing', billingRouter);
+  app.use('/api/v1/billing', billingPaymentsRouter);
   // Platform administration: separate accounts, separate sign-in (lib/platform-auth.ts).
   // The console's refresh has the same dedicated limits as company sign-ins (lib/rate-limits.ts).
   app.post('/api/v1/platform/auth/refresh', ...refreshLimiters(PLATFORM_REFRESH_COOKIE));
   app.use('/api/v1/platform/auth', platformAuthRouter);
   app.use('/api/v1/platform/email', emailPlatformRouter);
   app.use('/api/v1/platform/billing', platformBillingRouter);
+  app.use('/api/v1/platform/payments', platformPaymentsRouter);
   app.use('/api/v1/platform', platformRouter);
   app.use('/api/v1/email-events', emailEventsRouter);
   if (config.demoMode) app.use('/api/v1/demo', demoRouter);
