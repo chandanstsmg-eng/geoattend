@@ -52,6 +52,20 @@ describe('T-02 overview counts (GET /reports/overview: pending leave, open revie
   });
 });
 
+describe('T-05 settings cache (modules/settings/settings.service.ts)', () => {
+  it('a lookup of another company’s settings made inside a company does not cache defaults for that company', async () => {
+    const { withOrg } = await import('../src/db/pool.js');
+    const { getSettings, invalidateSettings, DEFAULT_SETTINGS } = await import('../src/modules/settings/settings.service.js');
+    const other = await one(`INSERT INTO organizations (name) VALUES ('Other company') RETURNING id`);
+    await one(`INSERT INTO application_settings (org_id, key, value) VALUES ($1, 'tracking', $2) RETURNING org_id`, [other.id, JSON.stringify({ ...DEFAULT_SETTINGS.tracking, entryStabilizationSec: 77 })]);
+    invalidateSettings(other.id);
+    // Inside company A the other company's rows are invisible (row-level security), so this read sees only defaults...
+    expect((await withOrg(A.orgId, () => getSettings(other.id))).tracking.entryStabilizationSec).toBe(DEFAULT_SETTINGS.tracking.entryStabilizationSec);
+    // ...which must not be what the other company itself is served afterwards.
+    expect((await withOrg(other.id, () => getSettings(other.id))).tracking.entryStabilizationSec).toBe(77);
+  });
+});
+
 describe('T-03 guard', () => {
   it('employeeSite refuses a bare column, which would bind inside its own subquery', () => {
     expect(() => employeeSite('employee_id')).toThrow(/qualify/);
