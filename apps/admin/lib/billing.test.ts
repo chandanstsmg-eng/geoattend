@@ -99,11 +99,11 @@ test('banner: nothing when paid up; due soon for owners only', () => {
 });
 
 test('banner: grace, overdue and read-only, each with a clear message', () => {
-  const g = bannerFor({ status: 'PAST_DUE', overduePaise: 200_000, oldestOverdueOn: '2026-11-25', graceEndsOn: '2026-12-02' }, '2026-11-29', { isOwner: true });
+  const g = bannerFor({ status: 'PAST_DUE', overduePaise: 200_000, oldestOverdueOn: '2026-11-25', readOnlyFrom: '2026-12-02' }, '2026-11-29', { isOwner: true });
   assert.equal(g?.level, 'grace');
-  assert.match(g!.text, /₹2,000 is due on 2026-11-25\. Everything keeps working until 2026-12-02 \(3 days\)/);
+  assert.match(g!.text, /₹2,000 is due on 2026-11-25\. Everything keeps working for now; from 2026-12-02 \(in 3 days\) the dashboard becomes view only/);
   assert.equal(g!.action, 'pay');
-  const od = bannerFor({ status: 'PAST_DUE', overduePaise: 200_000, graceEndsOn: '2026-11-28' }, '2026-11-29', { isOwner: true });
+  const od = bannerFor({ status: 'PAST_DUE', overduePaise: 200_000, readOnlyFrom: '2026-11-29' }, '2026-11-29', { isOwner: true });
   assert.equal(od?.level, 'overdue');
   const ro = bannerFor({ status: 'SUSPENDED', readOnly: true, overduePaise: 400_000, oldestOverdueOn: '2026-10-25' }, '2026-11-29', { isOwner: false });
   assert.equal(ro?.level, 'readonly');
@@ -127,16 +127,21 @@ test('checkout: success path reaches paid only after the API verifies', () => {
   assert.match(checkoutMessage(st)!.text, /Verifying payment/);
   // A late close of the Checkout window does not cancel a payment being verified, nor does reset.
   assert.equal(run([{ t: 'dismissed' }, { t: 'reset' }], st).s, 'verifying');
-  st = run([{ t: 'verified', applied: true, receiptNumber: 'RCPT/2026-27/0001' }], st);
-  assert.deepEqual(st, { s: 'paid', invoiceId: 'inv1', paymentId: 'pay_1', receiptNumber: 'RCPT/2026-27/0001' });
+  st = run([{ t: 'verified', status: 'PAID' }], st);
+  assert.deepEqual(st, { s: 'paid', invoiceId: 'inv1', paymentId: 'pay_1' });
   assert.ok(!checkoutBusy(st));
-  assert.match(checkoutMessage(st)!.text, /RCPT\/2026-27\/0001/);
+  assert.match(checkoutMessage(st)!.text, /confirmed/);
 });
 
-test('checkout: verify not applied yet is "pending", never "paid"', () => {
-  const st = run([{ t: 'start', invoiceId: 'i' }, { t: 'opened', orderId: 'o' }, { t: 'success', paymentId: 'p' }, { t: 'verified', applied: false }]);
+test('checkout: PENDING (or anything unknown) is "pending", never "paid"; FAILED is failed', () => {
+  const pre: CheckoutEvent[] = [{ t: 'start', invoiceId: 'i' }, { t: 'opened', orderId: 'o' }, { t: 'success', paymentId: 'p' }];
+  const st = run([...pre, { t: 'verified', status: 'PENDING' }]);
   assert.equal(st.s, 'pending');
   assert.match(checkoutMessage(st)!.text, /do not need to pay again/);
+  assert.equal(run([...pre, { t: 'verified', status: 'WHATEVER' }]).s, 'pending');
+  const f = run([...pre, { t: 'verified', status: 'FAILED' }]);
+  assert.equal(f.s, 'failed');
+  assert.match(checkoutMessage(f)!.text, /reports that the payment failed\. If money/);
 });
 
 test('checkout: cancellation, gateway failure, verify refusal, start error', () => {
@@ -165,7 +170,7 @@ test('GSTIN: format, state code and check character', () => {
   assert.match(gstinProblem('99AAPFU0939F1ZV')!, /Unknown state code 99/);
 });
 
-const good = { ...EMPTY_PROFILE, billingName: 'Shree Ganesh Traders', billingEmail: 'accounts@example.in', addressLine1: '12 MG Road', city: 'Pune', pincode: '411001', stateCode: '27', gstin: '27aapfu0939f1zv' };
+const good = { ...EMPTY_PROFILE, billingName: 'Shree Ganesh Traders', billingEmail: 'accounts@example.in', address: '12 MG Road\nPune', postalCode: '411001', stateCode: '27', gstin: '27aapfu0939f1zv' };
 
 test('billing details: a complete form passes; GSTIN optional and normalised', () => {
   assert.deepEqual(validateProfile(good), {});
@@ -174,16 +179,18 @@ test('billing details: a complete form passes; GSTIN optional and normalised', (
   assert.equal(body.billingEmail, 'accounts@example.in');
   assert.equal(body.gstin, '27AAPFU0939F1ZV');
   assert.equal(body.phone, '9876543210');
-  assert.equal(body.address.line2, null);
+  assert.equal(body.address, '12 MG Road\nPune');
+  assert.equal(body.postalCode, '411001');
+  assert.equal(profilePayload({ ...good, postalCode: ' ' }).postalCode, null);
   assert.equal(profilePayload({ ...good, gstin: '' }).gstin, null);
 });
 
 test('billing details: each problem is explained', () => {
   const e = validateProfile(EMPTY_PROFILE);
-  assert.ok(e.billingName && e.billingEmail && e.addressLine1 && e.city && e.stateCode);
+  assert.ok(e.billingName && e.billingEmail && e.address && e.stateCode);
   assert.equal(e.gstin, undefined);
   assert.match(validateProfile({ ...good, billingEmail: 'not-an-email' }).billingEmail!, /valid email/);
-  assert.match(validateProfile({ ...good, pincode: '01234' }).pincode!, /6 digits/);
+  assert.match(validateProfile({ ...good, postalCode: '01234' }).postalCode!, /6 digits/);
   assert.match(validateProfile({ ...good, phone: '12345' }).phone!, /10-digit/);
   assert.equal(validateProfile({ ...good, phone: '+91 98765 43210' }).phone, undefined);
   assert.match(validateProfile({ ...good, stateCode: '29' }).gstin!, /registered in Maharashtra, but the state chosen is Karnataka/);

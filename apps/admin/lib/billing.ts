@@ -53,7 +53,7 @@ export const monthOf = (iso: string | null | undefined) => (iso ? new Date(`${da
 // Statuses and labels
 // ---------------------------------------------------------------------------------------------------
 
-export type Tone = 'gray' | 'green' | 'amber' | 'red' | 'blue' | 'violet';
+export type Tone = 'gray' | 'green' | 'amber' | 'red' | 'blue' | 'purple';
 
 export type SubscriptionStatus = 'TRIAL' | 'ACTIVE' | 'PAST_DUE' | 'SUSPENDED' | 'EXPIRED' | 'CANCELLED';
 export const SUBSCRIPTION_LABEL: Record<SubscriptionStatus, string> = {
@@ -112,7 +112,7 @@ export function instalmentLabel(i: { status: string; dueOn: string; amountPaise:
 
 export type InvoiceStatus = 'ISSUED' | 'PARTIALLY_PAID' | 'PAID' | 'VOID';
 export type InvoiceLabel = 'Paid' | 'Unpaid' | 'Part paid' | 'Overdue' | 'Void' | 'Credit note';
-export const INVOICE_TONE: Record<InvoiceLabel, Tone> = { Paid: 'green', Unpaid: 'amber', 'Part paid': 'amber', Overdue: 'red', Void: 'gray', 'Credit note': 'violet' };
+export const INVOICE_TONE: Record<InvoiceLabel, Tone> = { Paid: 'green', Unpaid: 'amber', 'Part paid': 'amber', Overdue: 'red', Void: 'gray', 'Credit note': 'purple' };
 
 export function invoiceOutstanding(inv: { totalPaise: number; paidPaise: number; outstandingPaise?: number; status: string; kind?: string }): number {
   if (inv.kind === 'CREDIT_NOTE' || inv.status === 'VOID' || inv.status === 'PAID') return 0;
@@ -141,7 +141,7 @@ export const PAYMENT_STATUS_LABEL: Record<string, string> = {
 };
 export const paymentStatusLabel = (s: string | null | undefined) => (s ? PAYMENT_STATUS_LABEL[s] ?? s.replace(/_/g, ' ').toLowerCase() : '—');
 export const paymentStatusTone = (s: string | null | undefined): Tone =>
-  s === 'CAPTURED' || s === 'SUCCEEDED' || s === 'PAID' ? 'green' : s === 'FAILED' ? 'red' : s === 'REFUNDED' || s === 'PARTIALLY_REFUNDED' ? 'violet' : 'amber';
+  s === 'CAPTURED' || s === 'SUCCEEDED' || s === 'PAID' ? 'green' : s === 'FAILED' ? 'red' : s === 'REFUNDED' || s === 'PARTIALLY_REFUNDED' ? 'purple' : 'amber';
 
 export const METHOD_LABEL: Record<string, string> = { card: 'Card', upi: 'UPI', netbanking: 'Net banking', wallet: 'Wallet', emi: 'EMI', bank_transfer: 'Bank transfer', BANK_TRANSFER: 'Bank transfer', MANUAL: 'Recorded by TimeSync', MOCK: 'Test payment', cheque: 'Cheque' };
 export const methodLabel = (m: string | null | undefined) => (m ? METHOD_LABEL[m] ?? m : '—');
@@ -156,7 +156,7 @@ export interface BannerInput {
   readOnly?: boolean; // the API's standing: admins read and export only
   overduePaise?: number;
   oldestOverdueOn?: string | null; // due date of the oldest unpaid overdue instalment / invoice
-  graceEndsOn?: string | null; // last day before the company becomes read-only
+  readOnlyFrom?: string | null; // the day the company becomes read-only if still unpaid (end of grace)
   nextDueOn?: string | null;
   nextDuePaise?: number;
 }
@@ -188,13 +188,13 @@ export function bannerFor(b: BannerInput, today: string, opts: { isOwner: boolea
   }
   const overdue = b.status === 'PAST_DUE' || (b.overduePaise ?? 0) > 0;
   if (overdue) {
-    const inGrace = !!b.graceEndsOn && day(b.graceEndsOn) >= day(today);
+    const inGrace = !!b.readOnlyFrom && day(b.readOnlyFrom) > day(today);
     if (inGrace) {
-      const left = daysBetween(today, b.graceEndsOn!);
+      const left = daysBetween(today, b.readOnlyFrom!);
       return {
         level: 'grace',
         title: 'Payment overdue',
-        text: `${amount} ${b.overduePaise ? 'is' : 'was'} due${b.oldestOverdueOn ? ` on ${f(b.oldestOverdueOn)}` : ''}. Everything keeps working until ${f(b.graceEndsOn!)}${left === 0 ? ' (today)' : left === 1 ? ' (tomorrow)' : ` (${left} days)`}; after that the dashboard becomes view only until it is paid.${ask}`,
+        text: `${amount} ${b.overduePaise ? 'is' : 'was'} due${b.oldestOverdueOn ? ` on ${f(b.oldestOverdueOn)}` : ''}. Everything keeps working for now; from ${f(b.readOnlyFrom!)}${left === 1 ? ' (tomorrow)' : ` (in ${left} days)`} the dashboard becomes view only until it is paid.${ask}`,
         action,
       };
     }
@@ -221,14 +221,15 @@ export function bannerFor(b: BannerInput, today: string, opts: { isOwner: boolea
  * idle → starting (POST /pay) → open (Checkout on screen) → verifying (POST /verify) → paid
  *                                     ↘ cancelled (closed by the user)   ↘ failed (gateway or verify refused)
  *  starting / verifying can also end in `error` (network, API refused). "Paid" is reached ONLY when the
- *  verify call answers that the payment was applied; a Checkout success callback alone is "verifying".
+ *  verify call answers status PAID (applied now, or already by the webhook); a Checkout success callback alone
+ *  is "verifying", and PENDING (signature valid, not captured yet) is "pending".
  */
 export type CheckoutState =
   | { s: 'idle' }
   | { s: 'starting'; invoiceId: string }
   | { s: 'open'; invoiceId: string; orderId: string }
   | { s: 'verifying'; invoiceId: string; orderId: string; paymentId: string }
-  | { s: 'paid'; invoiceId: string; paymentId: string; receiptNumber?: string | null }
+  | { s: 'paid'; invoiceId: string; paymentId: string }
   | { s: 'pending'; invoiceId: string; paymentId: string } // verify said "received, not yet confirmed" (webhook will settle it)
   | { s: 'cancelled'; invoiceId: string }
   | { s: 'failed'; invoiceId: string; message: string }
@@ -240,7 +241,7 @@ export type CheckoutEvent =
   | { t: 'success'; paymentId: string }
   | { t: 'dismissed' }
   | { t: 'gatewayFailed'; message: string }
-  | { t: 'verified'; applied: boolean; receiptNumber?: string | null }
+  | { t: 'verified'; status: 'PAID' | 'PENDING' | 'FAILED' | string; message?: string }
   | { t: 'verifyFailed'; message: string }
   | { t: 'error'; message: string }
   | { t: 'reset' };
@@ -266,7 +267,11 @@ export function checkoutReducer(st: CheckoutState, ev: CheckoutEvent): CheckoutS
       if (ev.t === 'error') return { s: 'error', invoiceId: st.invoiceId, message: ev.message };
       return st;
     case 'verifying':
-      if (ev.t === 'verified') return ev.applied ? { s: 'paid', invoiceId: st.invoiceId, paymentId: st.paymentId, receiptNumber: ev.receiptNumber ?? null } : { s: 'pending', invoiceId: st.invoiceId, paymentId: st.paymentId };
+      if (ev.t === 'verified') {
+        if (ev.status === 'PAID') return { s: 'paid', invoiceId: st.invoiceId, paymentId: st.paymentId };
+        if (ev.status === 'FAILED') return { s: 'failed', invoiceId: st.invoiceId, message: ev.message ?? 'The payment provider reports that the payment failed.' };
+        return { s: 'pending', invoiceId: st.invoiceId, paymentId: st.paymentId }; // PENDING or anything unknown: never Paid
+      }
       if (ev.t === 'verifyFailed') return { s: 'failed', invoiceId: st.invoiceId, message: ev.message };
       if (ev.t === 'error') return { s: 'error', invoiceId: st.invoiceId, message: ev.message };
       return st; // a late "dismissed" from Checkout after success must not turn a payment into "cancelled"
@@ -285,13 +290,13 @@ export function checkoutMessage(st: CheckoutState): { tone: 'info' | 'success' |
     case 'verifying':
       return { tone: 'info', text: 'Verifying payment… Do not close this page.' };
     case 'paid':
-      return { tone: 'success', text: `Payment received and confirmed.${st.receiptNumber ? ` Receipt ${st.receiptNumber}.` : ''} The balance below is updated.` };
+      return { tone: 'success', text: 'Payment received and confirmed. The balance below is updated; the receipt is under Receipts and was e-mailed to the billing contact.' };
     case 'pending':
       return { tone: 'warning', text: 'Your payment was received by the payment provider and is being confirmed. This page updates when it is; you do not need to pay again.' };
     case 'cancelled':
       return { tone: 'warning', text: 'Payment cancelled. Nothing was charged. You can try again when you are ready.' };
     case 'failed':
-      return { tone: 'danger', text: `Payment failed: ${st.message} If money was taken from your account it is refunded automatically by your bank or the provider.` };
+      return { tone: 'danger', text: `Payment failed: ${/[.!?]$/.test(st.message) ? st.message : `.`} If money was taken from your account it is refunded automatically by your bank or the provider.` };
     case 'error':
       return { tone: 'danger', text: st.message };
     default:
@@ -343,14 +348,13 @@ export interface BillingProfileForm {
   billingName: string;
   billingEmail: string;
   phone: string;
-  addressLine1: string;
-  addressLine2: string;
-  city: string;
-  pincode: string;
+  /** One multi-line address, as printed on invoices (PUT /billing/profile `address`). */
+  address: string;
+  postalCode: string;
   stateCode: string;
   gstin: string;
 }
-export const EMPTY_PROFILE: BillingProfileForm = { billingName: '', billingEmail: '', phone: '', addressLine1: '', addressLine2: '', city: '', pincode: '', stateCode: '', gstin: '' };
+export const EMPTY_PROFILE: BillingProfileForm = { billingName: '', billingEmail: '', phone: '', address: '', postalCode: '', stateCode: '', gstin: '' };
 export type ProfileErrors = Partial<Record<keyof BillingProfileForm, string>>;
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -364,11 +368,9 @@ export function validateProfile(f: BillingProfileForm): ProfileErrors {
   else if (!EMAIL_RE.test(email) || email.length > 254) e.billingEmail = 'Enter a valid email address';
   const phone = f.phone.replace(/[\s-]/g, '');
   if (phone && !/^(\+91)?[6-9]\d{9}$/.test(phone) && !/^\+\d{8,15}$/.test(phone)) e.phone = 'Enter a 10-digit mobile number or an international number starting with +';
-  if (!f.addressLine1.trim()) e.addressLine1 = 'Enter the billing address';
-  else if (f.addressLine1.length > 200) e.addressLine1 = 'At most 200 characters';
-  if (f.addressLine2.length > 200) e.addressLine2 = 'At most 200 characters';
-  if (!f.city.trim()) e.city = 'Enter the city';
-  if (f.pincode.trim() && !/^[1-9]\d{5}$/.test(f.pincode.trim())) e.pincode = 'A PIN code has 6 digits';
+  if (!f.address.trim()) e.address = 'Enter the billing address (it is printed on invoices)';
+  else if (f.address.length > 500) e.address = 'At most 500 characters';
+  if (f.postalCode.trim() && !/^[1-9]\d{5}$/.test(f.postalCode.trim())) e.postalCode = 'A PIN code has 6 digits';
   if (!f.stateCode) e.stateCode = 'Choose the state (it decides CGST + SGST or IGST)';
   else if (!STATE_CODES.has(f.stateCode)) e.stateCode = 'Choose a state from the list';
   const g = normalizeGstin(f.gstin);
@@ -387,8 +389,12 @@ export function profilePayload(f: BillingProfileForm) {
     billingName: f.billingName.trim(),
     billingEmail: f.billingEmail.trim().toLowerCase(),
     phone: opt(f.phone.replace(/[\s-]/g, '')),
-    address: { line1: f.addressLine1.trim(), line2: opt(f.addressLine2), city: f.city.trim(), pincode: opt(f.pincode) },
-    stateCode: f.stateCode,
+    address: opt(f.address.replace(/\r\n/g, '\n')),
+    postalCode: opt(f.postalCode),
+    stateCode: f.stateCode || null,
     gstin: opt(normalizeGstin(f.gstin)),
   };
 }
+
+/** API error codes of PUT /billing/profile → the field they belong to. */
+export const PROFILE_ERROR_FIELD: Record<string, keyof BillingProfileForm> = { INVALID_GSTIN: 'gstin', UNKNOWN_STATE: 'stateCode' };
