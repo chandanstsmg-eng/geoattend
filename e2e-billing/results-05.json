@@ -1,0 +1,102 @@
+[
+  {
+    "id": "B9.0 company C pays its annual invoice (Rs 18,000) via the API mock checkout",
+    "ok": true,
+    "evidence": {
+      "status": "PAID",
+      "paymentId": "f5a9d61b-c345-49dc-984e-cbcfa47a0f42",
+      "invoiceId": "b81a3bc4-2e63-40d7-a45c-8803196aa3b8",
+      "applied": true
+    }
+  },
+  {
+    "id": "B9.1 past its end date: subscription EXPIRED; company read-only (expired past platform grace)",
+    "ok": true,
+    "evidence": {
+      "status": "EXPIRED",
+      "endsOn": "2026-11-16",
+      "platformGraceDays": 7,
+      "me": {
+        "state": "EXPIRED",
+        "readOnly": true,
+        "daysLeft": -13
+      }
+    }
+  },
+  {
+    "id": "B9.2 writes refused, reads allowed, nothing deleted",
+    "ok": true,
+    "evidence": {
+      "write": 403,
+      "code": "SUBSCRIPTION_EXPIRED",
+      "before": {
+        "u": 1,
+        "i": 1,
+        "r": 1,
+        "s": 1
+      },
+      "after": {
+        "u": 1,
+        "i": 1,
+        "r": 1,
+        "s": 1
+      }
+    }
+  },
+  {
+    "id": "B9.3 (info) expiry mails",
+    "ok": true,
+    "evidence": []
+  },
+  {
+    "id": "B9.4 platform renews: new subscription + renewal invoice",
+    "ok": true,
+    "evidence": {
+      "status": 200,
+      "sub": "ACTIVE",
+      "startsOn": "2026-11-29",
+      "endsOn": "2027-11-28",
+      "invoice": "TS/2627/000008",
+      "total": 1800000,
+      "readOnlyBeforePayment": false
+    }
+  },
+  {
+    "id": "B9.5 renewal paid (verified) -> ACTIVE, writes work, old data still there",
+    "ok": true,
+    "evidence": {
+      "verify": "PAID",
+      "sub": "ACTIVE",
+      "readOnly": false,
+      "write": 201,
+      "history": [
+        [
+          "EXPIRED",
+          "2025-11-16",
+          "2026-11-16"
+        ]
+      ],
+      "counts": {
+        "u": 1,
+        "i": 2,
+        "r": 2,
+        "s": 2
+      }
+    }
+  },
+  {
+    "id": "B9.6 renewal + payment mails",
+    "ok": true,
+    "evidence": [
+      {
+        "template": "subscription_renewed"
+      },
+      {
+        "template": "payment_successful"
+      },
+      {
+        "template": "payment_successful"
+      }
+    ]
+  }
+]

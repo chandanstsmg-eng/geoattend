@@ -1,0 +1,17 @@
+[
+  {
+    "id": "M16 billing e-mail change by owner B: saved, audited (billing.profile.update), security notice to the previous address (after fix)",
+    "ok": true,
+    "evidence": {
+      "status": 200,
+      "mails": [
+        {
+          "template": "account_security_notice",
+          "to_address": "accounts-b@e2e.test",
+          "status": "QUEUED",
+          "subject": "TimeSync security notice: The billing e-mail of your company was changed to billing-b@e2e.test by owner-b@e2e.test"
+        }
+      ]
+    }
+  }
+]

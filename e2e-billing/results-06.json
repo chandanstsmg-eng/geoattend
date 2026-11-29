@@ -1,0 +1,136 @@
+[
+  {
+    "id": "B10.1 MRR = sum(commitment / term months) of current ACTIVE/PAST_DUE = Rs 2,000 (A) + Rs 1,500 (B) + Rs 1,500 (C)",
+    "ok": true,
+    "evidence": {
+      "api": 500000,
+      "expected": 500000,
+      "subs": [
+        {
+          "name": "Bravo Logistics (Company B)",
+          "status": "ACTIVE",
+          "c": "150000",
+          "t": 1,
+          "ends_on": "2026-12-28",
+          "auto_renew": true
+        },
+        {
+          "name": "Alpha Traders (Company A)",
+          "status": "ACTIVE",
+          "c": "2400000",
+          "t": 12,
+          "ends_on": "2027-11-28",
+          "auto_renew": false
+        },
+        {
+          "name": "Charlie Foods (Company C)",
+          "status": "ACTIVE",
+          "c": "1800000",
+          "t": 12,
+          "ends_on": "2027-11-28",
+          "auto_renew": false
+        }
+      ]
+    }
+  },
+  {
+    "id": "B10.2 ARR = 12 x MRR = Rs 60,000",
+    "ok": true,
+    "evidence": {
+      "api": 6000000
+    }
+  },
+  {
+    "id": "B10.3 outstanding = unpaid issued invoices (A inv 7 Rs 2,000 + B Rs 1,499 after the Re 1 transfer)",
+    "ok": true,
+    "evidence": {
+      "api": {
+        "invoices": 2,
+        "amountPaise": 349900
+      },
+      "expected": {
+        "n": 2,
+        "amt": "349900"
+      }
+    }
+  },
+  {
+    "id": "B10.4 overdue invoices = 0 now (all overdue ones were paid)",
+    "ok": true,
+    "evidence": {
+      "api": {
+        "invoices": 0,
+        "amountPaise": 0,
+        "companies": 0
+      },
+      "expected": 0
+    }
+  },
+  {
+    "id": "B10.5 failed payments (30 days) = 1 (the declined attempt)",
+    "ok": true,
+    "evidence": {
+      "api": 1,
+      "expected": 1
+    }
+  },
+  {
+    "id": "B10.6 upcoming renewals (ends within 30 days) = Company B",
+    "ok": true,
+    "evidence": {
+      "api": [
+        {
+          "orgId": "c3804517-62d2-442b-b163-8afbddbed4fd",
+          "name": "Bravo Logistics (Company B)",
+          "endsOn": "2026-12-28",
+          "planName": "E2E Monthly",
+          "autoRenew": true
+        }
+      ],
+      "expected": [
+        "Bravo Logistics (Company B)"
+      ]
+    }
+  },
+  {
+    "id": "B10.7 payments received (all time / this month) = receipts net of refunds",
+    "ok": true,
+    "evidence": {
+      "api": {
+        "thisMonthPaise": 4200100,
+        "allTimePaise": 4200100
+      },
+      "receiptsGross": 4400100,
+      "refunds": 200000,
+      "net": 4200100,
+      "basis": "net of refunds"
+    }
+  },
+  {
+    "id": "B10.8 companies / subscriptions counts",
+    "ok": true,
+    "evidence": {
+      "companies": {
+        "total": 3,
+        "active": 3,
+        "trial": 0,
+        "suspended": 0,
+        "readOnly": 0,
+        "withPlan": 3
+      },
+      "subscriptions": {
+        "active": 3,
+        "trial": 0,
+        "pastDue": 0,
+        "suspended": 0,
+        "expired": 0,
+        "cancelled": 0
+      }
+    }
+  },
+  {
+    "id": "B10.9 platform pages render without page errors",
+    "ok": true,
+    "evidence": []
+  }
+]

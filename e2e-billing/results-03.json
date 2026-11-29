@@ -1,0 +1,202 @@
+[
+  {
+    "id": "B5.1 one day late: OVERDUE, subscription PAST_DUE, not yet read-only",
+    "ok": true,
+    "evidence": {
+      "job": {
+        "companies": 3,
+        "renewed": 0,
+        "invoices": 0,
+        "reminders": 0,
+        "overdue": 0
+      },
+      "status": "PAST_DUE",
+      "readOnlyFrom": "2026-12-02"
+    }
+  },
+  {
+    "id": "B5.2 +1 overdue mail to company and overdue notice to platform admins",
+    "ok": true,
+    "evidence": [
+      {
+        "to_address": "platform@e2e.test",
+        "subject": "Overdue: ₹2,000.00 for invoice TS/2627/000004"
+      },
+      {
+        "to_address": "owner-a@e2e.test",
+        "subject": "Overdue: ₹2,000.00 for invoice TS/2627/000004"
+      },
+      {
+        "to_address": "demo.admin@example.test",
+        "subject": "Overdue: ₹2,000.00 for invoice TS/2627/000004"
+      }
+    ]
+  },
+  {
+    "id": "B5.3 past grace (due today-4, grace 3): company read-only",
+    "ok": true,
+    "evidence": {
+      "job": {
+        "companies": 3,
+        "renewed": 0,
+        "invoices": 0,
+        "reminders": 1,
+        "overdue": 0
+      },
+      "readOnlyFrom": "2026-11-29",
+      "me": {
+        "paymentPending": true,
+        "amountDuePaise": 200000,
+        "nextDueOn": "2026-11-25",
+        "pastDueSince": "2026-11-25",
+        "readOnly": true
+      }
+    }
+  },
+  {
+    "id": "B5.4 subscription_suspended (read-only) mail + +3 reminder",
+    "ok": true,
+    "evidence": {
+      "rem": [
+        -7,
+        -3,
+        -1,
+        0,
+        1,
+        3
+      ]
+    }
+  },
+  {
+    "id": "B5.5 owner writes refused while read-only",
+    "ok": true,
+    "evidence": {
+      "status": 403,
+      "code": "SUBSCRIPTION_EXPIRED",
+      "message": "Your TimeSync subscription has ended. Your data is kept and you can still view and export it; renew to make changes again."
+    }
+  },
+  {
+    "id": "B5.6 owner can still read (employees, billing)",
+    "ok": true,
+    "evidence": {
+      "employees": 200,
+      "invoices": 200
+    }
+  },
+  {
+    "id": "B5.7 billing routes stay writable while read-only (billing contact)",
+    "ok": true,
+    "evidence": {
+      "status": 200
+    }
+  },
+  {
+    "id": "B5.8 no data deleted",
+    "ok": true,
+    "evidence": {
+      "countsBefore": {
+        "users": 8,
+        "attendance": 1,
+        "workplaces": 1,
+        "invoices": 2
+      },
+      "countsAfter": {
+        "users": 8,
+        "attendance": 1,
+        "workplaces": 1,
+        "invoices": 2
+      }
+    }
+  },
+  {
+    "id": "B5.9 employee records attendance while the company is read-only (mobile API)",
+    "ok": true,
+    "evidence": {
+      "steps": {
+        "login": 200,
+        "noticeAck": 200,
+        "assignment": 200,
+        "startSession": 201,
+        "permissions": 200,
+        "locations": 200,
+        "sessionState": "ATTENDANCE_READY",
+        "intent": 201,
+        "upload": 201,
+        "submit": 201
+      },
+      "attendance": {
+        "id": "b85ae57d-71f9-4d86-81a9-ec0fe5c36546",
+        "recordedAt": "2026-11-29T12:15:46.431Z",
+        "verificationStatus": "VERIFIED",
+        "isLate": true,
+        "lateByMinutes": 1065
+      }
+    }
+  },
+  {
+    "id": "B5.10 supervisor sees paymentPending/readOnly in /auth/me (for the banner)",
+    "ok": true,
+    "evidence": {
+      "paymentPending": true,
+      "amountDuePaise": 200000,
+      "nextDueOn": "2026-11-25",
+      "pastDueSince": "2026-11-25",
+      "readOnly": true
+    }
+  },
+  {
+    "id": "B5.11 accountant page: no Pay now buttons",
+    "ok": true,
+    "evidence": "e2e-08"
+  },
+  {
+    "id": "B5.12 supervisor dashboard shows the read-only banner",
+    "ok": true,
+    "evidence": "e2e-09"
+  },
+  {
+    "id": "B5.13 retry succeeded: invoice PAID, subscription ACTIVE, read-only lifted automatically",
+    "ok": true,
+    "evidence": {
+      "sub": "ACTIVE",
+      "me": {
+        "paymentPending": false,
+        "amountDuePaise": 0,
+        "nextDueOn": "2027-01-29",
+        "pastDueSince": null,
+        "readOnly": false
+      }
+    }
+  },
+  {
+    "id": "B5.14 owner writes work again",
+    "ok": true,
+    "evidence": {
+      "status": 201
+    }
+  },
+  {
+    "id": "B5.15 subscription_reactivated mail (to the new billing e-mail)",
+    "ok": true,
+    "evidence": [
+      {
+        "to_address": "billing-a@e2e.test",
+        "subject": "TimeSync is fully active again for Alpha Traders (Company A)"
+      }
+    ]
+  },
+  {
+    "id": "B5.16 figures: Rs 4,000 paid, Rs 20,000 remaining",
+    "ok": true,
+    "evidence": {
+      "paid": 400000,
+      "remaining": 2000000
+    }
+  },
+  {
+    "id": "B5.17 no page errors",
+    "ok": true,
+    "evidence": []
+  }
+]
