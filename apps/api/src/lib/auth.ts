@@ -272,7 +272,15 @@ export function requireAuth(role?: Role) {
       if (role && user.role !== role) throw forbidden();
       // Expired past the grace period: administrators keep reading and exporting; nothing is removed. Employees keep recording attendance.
       if (user.role === 'ADMIN' && user.company?.subscription.readOnly && !SAFE_METHODS.has(req.method) && !allowedWhenReadOnly(req.originalUrl)) {
-        throw new HttpError(403, 'SUBSCRIPTION_EXPIRED', 'Your TimeSync subscription has ended. Your data is kept and you can still view and export it; renew to make changes again.');
+        // Same code either way (clients key on it); the words say why: an unpaid invoice past its grace days, or the end date.
+        const unpaid = user.company.subscription.billing?.readOnly && user.company.subscription.state !== 'EXPIRED';
+        throw new HttpError(
+          403,
+          'SUBSCRIPTION_EXPIRED',
+          unpaid
+            ? 'A TimeSync payment is overdue, so the dashboard is view only. Your data is kept and you can still view and export it; pay the overdue invoice under Billing to make changes again.'
+            : 'Your TimeSync subscription has ended. Your data is kept and you can still view and export it; renew to make changes again.',
+        );
       }
       (req as any).user = user;
       next();

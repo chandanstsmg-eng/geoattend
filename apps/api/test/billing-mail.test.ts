@@ -62,6 +62,10 @@ describe('billing mail reaches the outbox', () => {
     expect(m.filter((x: any) => x.template === 'payment_reminder')).toHaveLength(1);
     expect(m.filter((x: any) => x.template === 'payment_overdue').length).toBeGreaterThanOrEqual(1);
     expect(m.filter((x: any) => x.template === 'subscription_suspended')).toHaveLength(1);
+    // Read-only for non-payment says so (not "your subscription has ended").
+    const ro = await send(await adminAgent(app, email), 'post', '/api/v1/holidays', { date: '2031-01-01', name: 'X' });
+    expect(ro.status).toBe(403);
+    expect(ro.body.error).toMatchObject({ code: 'SUBSCRIPTION_EXPIRED', message: expect.stringContaining('payment is overdue') });
 
     const attemptId = `att_${uid()}`;
     await asSystem(() => tx((x) => recordFailedPayment(x, { orgId: org, invoiceId: inv.id, reason: 'Card declined', attemptId })));
