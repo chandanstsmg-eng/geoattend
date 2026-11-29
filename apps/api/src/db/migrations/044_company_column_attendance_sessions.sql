@@ -20,6 +20,14 @@
 -- (87,161 attendance records and 87,161 sessions, a shared laptop): 11.6–20.1 s in four runs. The ALTER TABLEs take an
 -- exclusive lock on each table for the rest of the transaction, so reads and writes of attendance and sessions wait
 -- that long: run it in a quiet hour. The production database is far smaller at launch.
+--
+-- Both tables are locked first, together, and the wait for that is capped at 15 s: applied while the API was serving
+-- (the audit's load-test stack), taking the locks one statement at a time deadlocked with a running request and the
+-- migration was rolled back. With the cap it either gets both tables or stops with "lock timeout", changing
+-- nothing; run it again.
+SET LOCAL lock_timeout = '15s';
+LOCK TABLE attendance_records, tracking_sessions IN ACCESS EXCLUSIVE MODE;
+SET LOCAL lock_timeout = 0;
 
 -- Copies the company of NEW.employee_id into NEW.org_id (invoker's rights: the restricted login sees only its own
 -- company's users).

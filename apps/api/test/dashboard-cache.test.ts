@@ -14,14 +14,14 @@ import { hashPassword } from '../src/lib/password.js';
 
 describe('ShortCache', () => {
   it('shares one computation between identical requests and reuses it for its time, never across keys', async () => {
-    const c = new ShortCache<number>(50);
+    const c = new ShortCache<number>(1_000);
     let runs = 0;
     const work = () => new Promise<number>((r) => setTimeout(() => r(++runs), 10));
     const [a, b] = await Promise.all([c.get('k', work), c.get('k', work)]);
     expect([a, b, runs]).toEqual([1, 1, 1]);
     expect(await c.get('other', work)).toBe(2);
     expect(await c.get('k', work)).toBe(1);
-    await new Promise((r) => setTimeout(r, 60));
+    await new Promise((r) => setTimeout(r, 1_100));
     expect(await c.get('k', work)).toBe(3);
   });
 
