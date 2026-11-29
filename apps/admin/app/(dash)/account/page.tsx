@@ -71,7 +71,7 @@ function ContactCard({ account: a }: { account: Account }) {
   const [dialog, setDialog] = useState<Dialog>(null);
   const close = () => setDialog(null);
   return (
-    <Card title="Sign-in details" description="Codes for signing in and for a forgotten password go to these.">
+    <Card title="Sign-in details" description={a.smsAvailable ? 'Codes for signing in and for a forgotten password go to these.' : 'Codes for signing in and for a forgotten password go to this address.'}>
       <ul className="divide-y divide-gray-100">
         <li className="flex flex-wrap items-center gap-3 py-3 first:pt-0">
           <Mail className="h-4 w-4 shrink-0 text-gray-500" aria-hidden />
@@ -93,6 +93,8 @@ function ContactCard({ account: a }: { account: Account }) {
             </Button>
           </div>
         </li>
+        {/* Without SMS on the server, mobile features are hidden; a number already saved can still be removed. */}
+        {(a.smsAvailable || a.phone) && (
         <li className="flex flex-wrap items-center gap-3 py-3 last:pb-0">
           <Smartphone className="h-4 w-4 shrink-0 text-gray-500" aria-hidden />
           <div className="min-w-0 flex-1">
@@ -104,12 +106,13 @@ function ContactCard({ account: a }: { account: Account }) {
             ) : (
               <p className="text-sm text-gray-600">None. Add one to get codes by text message.</p>
             )}
-            {!a.smsAvailable && <p className="mt-0.5 text-xs text-amber-800">Text messages are not set up on this server, so a mobile number cannot be added or verified now.</p>}
           </div>
           <div className="flex gap-2">
-            <Button size="sm" disabled={!a.smsAvailable} onClick={() => setDialog('change-phone')}>
-              {a.phone ? 'Change' : 'Add mobile'}
-            </Button>
+            {a.smsAvailable && (
+              <Button size="sm" onClick={() => setDialog('change-phone')}>
+                {a.phone ? 'Change' : 'Add mobile'}
+              </Button>
+            )}
             {a.phone && (
               <Button size="sm" variant="ghost" onClick={() => setDialog('remove-phone')}>
                 Remove
@@ -117,10 +120,11 @@ function ContactCard({ account: a }: { account: Account }) {
             )}
           </div>
         </li>
+        )}
       </ul>
       <VerifyEmailDialog open={dialog === 'verify-email'} onClose={close} />
       <ChangeContactDialog kind="email" open={dialog === 'change-email'} onClose={close} />
-      <ChangeContactDialog kind="phone" open={dialog === 'change-phone'} onClose={close} replacing={!!a.phone} />
+      <ChangeContactDialog kind="phone" open={a.smsAvailable && dialog === 'change-phone'} onClose={close} replacing={!!a.phone} />
       <RemovePhoneDialog open={dialog === 'remove-phone'} onClose={close} />
     </Card>
   );
@@ -136,7 +140,7 @@ function VerifyEmailDialog({ open, onClose }: { open: boolean; onClose: () => vo
     onClose();
   };
   return (
-    <Modal open={open} onOpenChange={(o) => !o && finish()} title="Verify your e-mail" description="We send a 6-digit code to your sign-in address.">
+    <Modal open={open} onOpenChange={(o) => !o && finish()} title="Verify your e-mail" description="We send a one-time code to your sign-in address.">
       {challenge ? (
         <OtpStep
           challenge={challenge}
@@ -218,7 +222,7 @@ function ChangeContactDialog({ kind, open, onClose, replacing }: { kind: 'email'
           intro={
             isEmail ? (
               <>
-                We sent a 6-digit code to <strong className="font-semibold text-gray-900">{value.trim()}</strong>. It works for 5 minutes. If that address is already used by another account, no code is sent.
+                We sent a {challenge.codeLength ?? 6}-digit code to <strong className="font-semibold text-gray-900">{value.trim()}</strong>. It works for 5 minutes. If that address is already used by another account, no code is sent.
               </>
             ) : undefined
           }
@@ -354,7 +358,7 @@ function SessionsCard() {
   const revoke = useMutation({ meta: { success: 'Signed out' }, mutationFn: (id: string) => post(`/auth/sessions/${id}/revoke`), onSuccess: refresh });
   const others = useMutation({ meta: { success: 'Signed out everywhere else' }, mutationFn: () => post('/auth/sessions/revoke-others'), onSuccess: refresh });
   const all = useMutation({
-    mutationFn: () => post('/auth/sessions/revoke-all'),
+    mutationFn: () => post('/auth/sessions/revoke-all', { confirm: true }),
     // This browser is signed out too: a full page load, so nothing cached stays on screen.
     onSuccess: () => window.location.replace('/login'),
   });

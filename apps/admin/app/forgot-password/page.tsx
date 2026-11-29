@@ -10,7 +10,7 @@ import { NewPasswordFields, OtpStep } from '@/components/otp';
 type Via = 'email' | 'phone';
 
 /**
- * Forgotten password, by a 6-digit code sent to the sign-in e-mail or the verified mobile. Every answer is the
+ * Forgotten password, by a one-time code sent to the sign-in e-mail or the verified mobile. Every answer is the
  * same whether or not an account exists; the new password is saved together with the code, and the person then
  * signs in again (nobody is signed in from here).
  */
@@ -86,7 +86,7 @@ export default function ForgotPasswordPage() {
     );
 
   return (
-    <AuthShell title="Forgot your password?" description="We will send a 6-digit code to choose a new password.">
+    <AuthShell title="Forgot your password?" description="We will send a one-time code to choose a new password.">
       <form onSubmit={requestCode} className="space-y-4">
         <Tabs
           variant="segmented"

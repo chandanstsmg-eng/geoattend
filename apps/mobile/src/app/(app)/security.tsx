@@ -80,11 +80,12 @@ export default function SecurityScreen() {
       <Card>
         <H2>Sign-in details</H2>
         <Row label="E-mail" value={<View style={{ alignItems: 'flex-end', gap: 4 }}><Body>{account.email}</Body><Badge label={account.emailVerifiedAt ? 'Verified' : 'Not verified'} tone={account.emailVerifiedAt ? 'success' : 'warning'} /></View>} />
-        <Row label="Mobile" value={account.phone ? <View style={{ alignItems: 'flex-end', gap: 4 }}><Body>{account.phone}</Body><Badge label={account.phoneVerifiedAt ? 'Verified' : 'Not verified'} tone={account.phoneVerifiedAt ? 'success' : 'warning'} /></View> : 'None'} />
-        <Muted>Your administrator changes your e-mail address. A verified mobile lets you reset your password by text message.</Muted>
+        {account.smsAvailable || account.phone ? <Row label="Mobile" value={account.phone ? <View style={{ alignItems: 'flex-end', gap: 4 }}><Body>{account.phone}</Body><Badge label={account.phoneVerifiedAt ? 'Verified' : 'Not verified'} tone={account.phoneVerifiedAt ? 'success' : 'warning'} /></View> : 'None'} /> : null}
+        <Muted>{account.smsAvailable ? 'Your administrator changes your e-mail address. A verified mobile lets you reset your password by text message.' : 'Your administrator changes your e-mail address.'}</Muted>
       </Card>
 
-      <MobileCard account={account} onChanged={load} />
+      {/* Without SMS on the server, mobile-number features are hidden. */}
+      {account.smsAvailable ? <MobileCard account={account} onChanged={load} /> : null}
 
       <Card>
         <H2>Signed-in devices</H2>
@@ -151,9 +152,7 @@ function MobileCard({ account, onChanged }: { account: Account; onChanged: () =>
     <Card>
       <H2>{account.phone ? 'Change mobile number' : 'Add a mobile number'}</H2>
       {done ? <Banner tone="success" title="Mobile number saved" message={`Codes now go to ${done}.`} /> : null}
-      {!account.smsAvailable ? (
-        <Banner tone="warning" title="Text messages are not available" message="The server cannot send text messages right now, so a mobile number cannot be added or verified." />
-      ) : challenge ? (
+      {challenge ? (
         <OtpStep
           challenge={challenge}
           onChallenge={setChallenge}
@@ -176,7 +175,7 @@ function MobileCard({ account, onChanged }: { account: Account; onChanged: () =>
         </>
       ) : (
         <>
-          <Body>We send a 6-digit code by text message to the new number.</Body>
+          <Body>We send a one-time code by text message to the new number.</Body>
           <Button title={account.phone ? 'Change mobile number' : 'Add mobile number'} variant="secondary" onPress={() => { setDone(null); setEditing(true); }} />
         </>
       )}

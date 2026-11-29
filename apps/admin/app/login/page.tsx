@@ -64,7 +64,7 @@ function LoginForm() {
           }}
           intro={
             <>
-              Your company asks for a code at every sign-in. We sent a 6-digit code by {challenge.channel === 'SMS' ? 'text message' : 'e-mail'} to{' '}
+              Your company asks for a code at every sign-in. We sent a {challenge.codeLength ?? 6}-digit code by {challenge.channel === 'SMS' ? 'text message' : 'e-mail'} to{' '}
               <strong className="font-semibold text-gray-900">{challenge.destination}</strong>. It works for 5 minutes.
             </>
           }

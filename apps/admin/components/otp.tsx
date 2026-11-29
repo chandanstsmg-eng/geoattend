@@ -4,6 +4,7 @@ import { Check, X } from 'lucide-react';
 import { ApiError, post } from '@/lib/api';
 import {
   cleanOtp,
+  codeLengthOf,
   cooldownUntil,
   formatCountdown,
   needsNewCode,
@@ -12,6 +13,7 @@ import {
   otpProblem,
   passwordRules,
   passwordStrength,
+  resendBlocked,
   resendAt,
   retryAfterSec,
   secondsLeft,
@@ -39,25 +41,25 @@ export function useCountdown(until: number | null): number {
  * One field for the six-digit code. Browsers and phones offer the code from the message
  * (autocomplete="one-time-code"); pasting "123 456" or the whole message works too.
  */
-export function OtpInput({ value, onChange, invalid, autoFocus = true, disabled, label = 'Six-digit code' }: { value: string; onChange: (v: string) => void; invalid?: boolean; autoFocus?: boolean; disabled?: boolean; label?: string }) {
+export function OtpInput({ value, onChange, invalid, autoFocus = true, disabled, length = 6, label }: { value: string; onChange: (v: string) => void; invalid?: boolean; autoFocus?: boolean; disabled?: boolean; length?: number; label?: string }) {
   return (
-    <Field label={label}>
+    <Field label={label ?? `${length}-digit code`}>
       <Input
         name="one-time-code"
         autoComplete="one-time-code"
         inputMode="numeric"
-        pattern="\d{6}"
-        maxLength={12}
+        pattern={`[0-9]{${length}}`}
+        maxLength={length * 2}
         autoFocus={autoFocus}
         disabled={disabled}
         value={value}
         aria-invalid={invalid || undefined}
-        onChange={(e) => onChange(cleanOtp(e.target.value))}
+        onChange={(e) => onChange(cleanOtp(e.target.value, length))}
         onPaste={(e) => {
           e.preventDefault();
-          onChange(cleanOtp(e.clipboardData.getData('text')));
+          onChange(cleanOtp(e.clipboardData.getData('text'), length));
         }}
-        placeholder="••••••"
+        placeholder={'•'.repeat(length)}
         className="h-12 text-center font-mono text-2xl tracking-[0.5em] sm:h-12 sm:text-2xl"
       />
     </Field>
@@ -101,13 +103,15 @@ export function OtpStep({
   const [until, setUntil] = useState(() => resendAt(challenge.resendAfter, Date.now()));
   const left = useCountdown(until);
   const msgId = useId();
+  const len = codeLengthOf(challenge);
   const stale = error instanceof ApiError && needsNewCode(error);
+  const blocked = error instanceof ApiError && resendBlocked(error);
 
   useEffect(() => setUntil(resendAt(challenge.resendAfter, Date.now())), [challenge.challengeToken, challenge.resendAfter]);
 
   async function verify(e: React.FormEvent) {
     e.preventDefault();
-    if (!otpComplete(code)) return setError(new Error('Enter the six digits from the message.'));
+    if (!otpComplete(code, len)) return setError(new Error(`Enter the ${len} digits from the message.`));
     setBusy(true);
     setError(null);
     try {
@@ -145,12 +149,12 @@ export function OtpStep({
       <div className="text-sm text-gray-700" id={msgId}>
         {intro ??
           (generic ? (
-            <>If an account uses <strong className="font-semibold text-gray-900">{challenge.destination}</strong>, we sent a 6-digit code to it by {how}. It works for 5 minutes.</>
+            <>If an account uses <strong className="font-semibold text-gray-900">{challenge.destination}</strong>, we sent a {len}-digit code to it by {how}. It works for 5 minutes.</>
           ) : (
-            <>We sent a 6-digit code by {how} to <strong className="font-semibold text-gray-900">{challenge.destination}</strong>. It works for 5 minutes.</>
+            <>We sent a {len}-digit code by {how} to <strong className="font-semibold text-gray-900">{challenge.destination}</strong>. It works for 5 minutes.</>
           ))}
       </div>
-      <OtpInput value={code} onChange={setCode} invalid={!!message} disabled={stale} />
+      <OtpInput value={code} onChange={setCode} invalid={!!message} disabled={stale} length={len} />
       {extra}
       {message && (
         <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
@@ -167,7 +171,9 @@ export function OtpStep({
       </Button>
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
         <span aria-live="polite">
-          {left > 0 ? (
+          {blocked ? (
+            <span className="text-gray-500">New codes can be sent again in an hour.</span>
+          ) : left > 0 ? (
             <span className="text-gray-500">Resend code in {formatCountdown(left)}</span>
           ) : (
             <button type="button" onClick={resend} disabled={resending} className="font-medium text-primary-600 underline underline-offset-2 disabled:opacity-50">

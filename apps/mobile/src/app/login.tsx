@@ -80,7 +80,7 @@ export default function LoginScreen() {
                 challenge={challenge}
                 onChallenge={setChallenge}
                 submitLabel="Sign in"
-                intro={`Your company asks for a code at every sign-in. We sent a 6-digit code by ${challenge.channel === 'SMS' ? 'text message' : 'e-mail'} to ${challenge.destination}. It works for 5 minutes.`}
+                intro={`Your company asks for a code at every sign-in. We sent a ${challenge.codeLength ?? 6}-digit code by ${challenge.channel === 'SMS' ? 'text message' : 'e-mail'} to ${challenge.destination}. It works for 5 minutes.`}
                 onVerify={(code) => verifyLoginOtp(challenge.challengeToken, code)}
                 onBack={() => setChallenge(null)}
                 backLabel="Start again"

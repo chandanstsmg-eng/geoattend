@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   attemptsLeft,
   cleanOtp,
+  codeLengthOf,
   cooldownUntil,
   formatCountdown,
   looksLikeEmail,
@@ -16,6 +17,7 @@ import {
   passwordProblem,
   passwordRules,
   passwordStrength,
+  resendBlocked,
   resendAt,
   retryAfterSec,
   secondsLeft,
@@ -31,6 +33,18 @@ test('a code is reduced to its six digits, whatever was pasted', () => {
   assert.equal(otpComplete('012345'), true);
   assert.equal(otpComplete('12345'), false);
   assert.equal(otpComplete('12345a'), false);
+});
+
+test('the code length comes from the challenge (OTP_LENGTH on the server)', () => {
+  assert.equal(codeLengthOf({ codeLength: 8 }), 8);
+  assert.equal(codeLengthOf({ codeLength: 4 }), 4);
+  assert.equal(codeLengthOf({}), 6);
+  assert.equal(codeLengthOf({ codeLength: 99 }), 6);
+  assert.equal(codeLengthOf(null), 6);
+  assert.equal(cleanOtp('1234 5678 9', 8), '12345678');
+  assert.equal(otpComplete('12345678', 8), true);
+  assert.equal(otpComplete('123456', 8), false);
+  assert.equal(otpComplete('0123', 4), true);
 });
 
 test('the password rules are the API rule: 10+ characters, a letter and a number', () => {
@@ -111,11 +125,18 @@ test('OTP errors map to plain messages; attempts left are shown', () => {
   assert.equal(retryAfterSec(cool), 40);
   assert.equal(otpProblem({ status: 429, code: 'HTTP_429' }), 'rate_limited');
   assert.equal(otpProblem({ status: 503, code: 'SMS_UNAVAILABLE' }), 'sms_unavailable');
+
+  const failures = { status: 429, code: 'OTP_TOO_MANY_FAILURES' };
+  assert.equal(otpProblem(failures), 'too_many_failures');
+  assert.match(otpMessage(failures), /try again in an hour/);
+  assert.equal(needsNewCode(failures), true);
+  assert.equal(resendBlocked(failures), true);
+  assert.equal(resendBlocked({ code: 'OTP_LOCKED' }), false);
   assert.equal(otpMessage({ status: 400, code: 'WEAK_PASSWORD', message: 'Password must be at least 10 characters.' }), 'Password must be at least 10 characters.');
 });
 
 test('no OTP message says whether an account exists', () => {
-  for (const code of ['OTP_INVALID', 'OTP_EXPIRED', 'OTP_LOCKED', 'OTP_RESEND_COOLDOWN', 'RATE_LIMITED']) {
+  for (const code of ['OTP_INVALID', 'OTP_EXPIRED', 'OTP_LOCKED', 'OTP_TOO_MANY_FAILURES', 'OTP_RESEND_COOLDOWN', 'RATE_LIMITED']) {
     assert.doesNotMatch(otpMessage({ code }), /account|not found|no user|registered/i, code);
   }
 });

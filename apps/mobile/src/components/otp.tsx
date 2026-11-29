@@ -1,9 +1,10 @@
-/** The "enter the 6-digit code" step and the new-password rules, shared by sign-in, password reset and account changes. */
+/** The "enter the code" step and the new-password rules, shared by sign-in, password reset and account changes. */
 import { useEffect, useState, type ReactNode } from 'react';
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { ApiError, api } from '../lib/api/client';
 import {
   cleanOtp,
+  codeLengthOf,
   cooldownUntil,
   formatCountdown,
   needsNewCode,
@@ -11,6 +12,7 @@ import {
   otpMessage,
   otpProblem,
   passwordRules,
+  resendBlocked,
   resendAt,
   retryAfterSec,
   secondsLeft,
@@ -35,21 +37,21 @@ export function useCountdown(until: number | null): number {
 }
 
 /** One field for the code. iOS offers the code from Messages/Mail (oneTimeCode); Android offers it from the SMS (sms-otp). */
-export function OtpField({ value, onChange, disabled, invalid }: { value: string; onChange: (v: string) => void; disabled?: boolean; invalid?: boolean }) {
+export function OtpField({ value, onChange, disabled, invalid, length = 6 }: { value: string; onChange: (v: string) => void; disabled?: boolean; invalid?: boolean; length?: number }) {
   return (
     <View style={{ marginBottom: space.md }}>
-      <Text style={s.label}>Six-digit code</Text>
+      <Text style={s.label}>{`${length}-digit code`}</Text>
       <TextInput
         value={value}
-        onChangeText={(t) => onChange(cleanOtp(t))}
+        onChangeText={(t) => onChange(cleanOtp(t, length))}
         editable={!disabled}
         autoFocus
         keyboardType="number-pad"
         textContentType="oneTimeCode"
         autoComplete={Platform.OS === 'android' ? 'sms-otp' : 'one-time-code'}
-        maxLength={12}
-        accessibilityLabel="Six-digit code"
-        placeholder="••••••"
+        maxLength={length * 2}
+        accessibilityLabel={`${length}-digit code`}
+        placeholder={'•'.repeat(length)}
         placeholderTextColor={colors.textFaint}
         style={[s.code, invalid ? { borderColor: colors.danger } : null, disabled ? { opacity: 0.5 } : null]}
       />
@@ -94,10 +96,12 @@ export function OtpStep({
   const [until, setUntil] = useState(() => resendAt(challenge.resendAfter, Date.now()));
   const left = useCountdown(until);
   useEffect(() => setUntil(resendAt(challenge.resendAfter, Date.now())), [challenge.challengeToken, challenge.resendAfter]);
+  const len = codeLengthOf(challenge);
   const stale = error instanceof ApiError && needsNewCode(error);
+  const blocked = error instanceof ApiError && resendBlocked(error);
 
   const verify = async () => {
-    if (!otpComplete(code)) return setError(new Error('Enter the six digits from the message.'));
+    if (!otpComplete(code, len)) return setError(new Error(`Enter the ${len} digits from the message.`));
     setBusy(true);
     setError(null);
     try {
@@ -135,11 +139,11 @@ export function OtpStep({
       <Body>
         {intro ??
           (generic
-            ? `If an account uses ${challenge.destination}, we sent a 6-digit code to it by ${how}. It works for 5 minutes.`
-            : `We sent a 6-digit code by ${how} to ${challenge.destination}. It works for 5 minutes.`)}
+            ? `If an account uses ${challenge.destination}, we sent a ${len}-digit code to it by ${how}. It works for 5 minutes.`
+            : `We sent a ${len}-digit code by ${how} to ${challenge.destination}. It works for 5 minutes.`)}
       </Body>
       <Gap size={space.sm} />
-      <OtpField value={code} onChange={setCode} disabled={stale} invalid={!!message} />
+      <OtpField value={code} onChange={setCode} disabled={stale} invalid={!!message} length={len} />
       {extra}
       {message ? (
         <Text style={s.error} accessibilityLiveRegion="polite">
@@ -149,7 +153,9 @@ export function OtpStep({
       {resent && !message ? <Banner tone="success" title="A new code is on its way" message="Earlier codes no longer work." /> : null}
       <Button title={submitLabel} onPress={verify} loading={busy} disabled={stale} />
       <Gap size={space.sm} />
-      {left > 0 ? (
+      {blocked ? (
+        <Text style={s.wait}>New codes can be sent again in an hour.</Text>
+      ) : left > 0 ? (
         <Text style={s.wait} accessibilityLiveRegion="polite">
           Resend code in {formatCountdown(left)}
         </Text>

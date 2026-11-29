@@ -41,9 +41,17 @@ Offline sync is unchanged. "Sign out of all devices" first tries to send queued 
 sign-out and the 401 path (`authLost`). If revoke-all fails (for example offline), the phone stays signed in and shows the error. It does not end the session on this phone only.
 Changing the password on the phone in a company that asks for a code: the phone tells the employee to sign in again, then signs out.
 
+## Late contract changes (auth-api f0a0ee8), followed
+- `POST /sessions/revoke-all` sends `{ confirm: true }` (web account page, app "Sign out of all devices").
+- Owners resolve with `POST /deletion-requests/resolve { id, status }`.
+- The code field is sized from the challenge's `codeLength` (4–10 accepted, else 6): length, placeholder, label, "Enter the N digits" and the intro text. Before a code is sent the screens say "a one-time code".
+- `429 OTP_TOO_MANY_FAILURES`: "Too many wrong codes in the last hour … try again in an hour". The field is disabled and "Resend" is replaced by "New codes can be sent again in an hour".
+- `smsAvailable: false`: web and app hide add/change mobile. A number already saved is still shown and can be removed on the web. The public forgot-password screen keeps the mobile option, because it cannot know `smsAvailable`; the API answers the same 202.
+- Re-checked in the browser: acknowledging a deletion request via the new resolve path, and sign out all devices with `confirm`.
+
 ## Tests and checks (29 Nov 2026)
-- `npm test -w @geoattend/admin`: **114/114 pass**. New: `lib/auth-flow.test.ts` (10 tests: code cleaning, password rules and strength, countdown and resend timing with clock skew, Indian/international mobile normalising, masking, OTP error mapping incl. attempts left, no-enumeration wording, session labels and order). `lib/roles.test.ts` covers `/account`.
-- `npm test` in apps/mobile: **83/83 pass**, including the same `src/lib/auth-flow.test.ts`.
+- `npm test -w @geoattend/admin`: **115/115 pass**. New: `lib/auth-flow.test.ts` (11 tests: code length from `codeLength`, OTP_TOO_MANY_FAILURES, code cleaning, password rules and strength, countdown and resend timing with clock skew, Indian/international mobile normalising, masking, OTP error mapping incl. attempts left, no-enumeration wording, session labels and order). `lib/roles.test.ts` covers `/account`.
+- `npm test` in apps/mobile: **84/84 pass**, including the same `src/lib/auth-flow.test.ts`.
 - `npx tsc --noEmit`: admin clean, mobile clean.
 - `npx expo lint`: **not configured** in apps/mobile (no eslint config). Not run, to avoid it installing one.
 - apps/mobile has its own lockfile outside the npm workspaces and was not installed. Its `node_modules` was copied from `D:\ts-stat`, whose lockfile is byte-identical. `npm ci` was not run.
@@ -86,7 +94,6 @@ Screenshots (`docs/billing/screens/`):
 
 ## Handoff
 - **auth-api**:
-  - The web sign-out-all redirects to `/login` itself. Confirm that `/sessions/revoke-all` clears cookies on web as the contract says. It worked in the browser run.
   - The owner deletion list (`/deletion-requests`) included the owner's own request (screenshot 18). The contract says an owner's own request is handled by TimeSync support, so either filter it out or confirm that this is intended.
 - **platform-ui**: a platform screen for owners' deletion requests (contract: "TimeSync support via the platform") is not built here.
 - **mail**: the sign-up wording promises the existing account "a note instead" (`account_security_notice` `SIGNUP_ATTEMPT_EXISTING`). Keep that template.

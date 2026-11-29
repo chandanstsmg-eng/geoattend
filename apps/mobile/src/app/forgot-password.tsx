@@ -1,4 +1,4 @@
-/** Forgotten password, by a 6-digit code sent to the work e-mail or the verified mobile. Ends with "sign in again". */
+/** Forgotten password, by a one-time code sent to the work e-mail or the verified mobile. Ends with "sign in again". */
 import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -105,7 +105,7 @@ export default function ForgotPasswordScreen() {
                     {error}
                   </Text>
                 ) : null}
-                <Body>We send a 6-digit code to choose a new password.</Body>
+                <Body>We send a one-time code to choose a new password.</Body>
                 <Gap size={space.sm} />
                 <Button title="Send code" onPress={requestCode} loading={busy} />
               </>

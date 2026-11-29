@@ -98,7 +98,7 @@ function DeletionRequestsCard() {
   const rows = useQuery({ queryKey: ['deletion-requests'], queryFn: () => get<DeletionRow[]>('/auth/deletion-requests?status=OPEN') });
   const resolve = useMutation({
     meta: { success: 'Request updated', toastError: true },
-    mutationFn: (v: { id: string; status: 'ACKNOWLEDGED' | 'COMPLETED' | 'REJECTED' }) => post(`/auth/deletion-requests/${v.id}/resolve`, { status: v.status }),
+    mutationFn: (v: { id: string; status: 'ACKNOWLEDGED' | 'COMPLETED' | 'REJECTED' }) => post('/auth/deletion-requests/resolve', { id: v.id, status: v.status }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['deletion-requests'] }),
   });
   return (
@@ -211,7 +211,7 @@ export default function SettingsPage() {
         {(d: any) => (
           <div className="max-w-4xl space-y-6" role="tabpanel" aria-label={SECTIONS.find((s) => s.value === section)?.label}>
             <div className={vis('company')}><CompanyCard /></div>
-            <Card title="Sign-in security" description="Ask for a 6-digit code, sent by e-mail (or text message to a verified mobile), after the password." className={vis('company')}>
+            <Card title="Sign-in security" description="Ask for a one-time code, sent by e-mail (or text message to a verified mobile), after the password." className={vis('company')}>
               <SectionForm section="security" value={{ loginOtp: 'OFF', ...(d.settings.security ?? {}) }}>
                 {(v, setV) => (
                   <Field label="Code at sign-in" hint="Owners can always sign in: the code goes to the sign-in e-mail. Each person can add a mobile number under Account & security.">

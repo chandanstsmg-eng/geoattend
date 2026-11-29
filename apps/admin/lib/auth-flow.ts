@@ -4,14 +4,21 @@
  * The API contract is docs/billing/API-CONTRACT-AUTH.md.
  */
 
+/** Default code length; the API sends the real one as `codeLength` (OTP_LENGTH on the server). */
 export const OTP_LENGTH = 6;
 
-/** What the person typed or pasted, reduced to the code: digits only, at most six ("123 456" and "123-456" work). */
-export function cleanOtp(raw: string): string {
-  return raw.replace(/\D/g, '').slice(0, OTP_LENGTH);
+/** The challenge's code length, kept to a sane range (4–10), else the default. */
+export const codeLengthOf = (c: { codeLength?: number | null } | null | undefined) => {
+  const n = c?.codeLength;
+  return typeof n === 'number' && Number.isInteger(n) && n >= 4 && n <= 10 ? n : OTP_LENGTH;
+};
+
+/** What the person typed or pasted, reduced to the code: digits only, at most `length` ("123 456" and "123-456" work). */
+export function cleanOtp(raw: string, length = OTP_LENGTH): string {
+  return raw.replace(/\D/g, '').slice(0, length);
 }
 
-export const otpComplete = (code: string) => /^\d{6}$/.test(code);
+export const otpComplete = (code: string, length = OTP_LENGTH) => code.length === length && /^\d+$/.test(code);
 
 // ── Passwords (the API's rule: lib/password.ts passwordPolicyError) ──
 
@@ -114,7 +121,7 @@ export const looksLikeEmail = (s: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s
 // ── Error wording (API-CONTRACT-AUTH.md, "OTP errors") ──
 
 /** What went wrong with a code, as the screens show it. */
-export type OtpProblem = 'wrong' | 'expired' | 'locked' | 'cooldown' | 'rate_limited' | 'sms_unavailable' | 'other';
+export type OtpProblem = 'wrong' | 'expired' | 'locked' | 'too_many_failures' | 'cooldown' | 'rate_limited' | 'sms_unavailable' | 'other';
 
 export interface ErrLike { status?: number; code?: string; message?: string; details?: unknown }
 
@@ -126,6 +133,8 @@ export function otpProblem(err: ErrLike | null | undefined): OtpProblem {
       return 'expired';
     case 'OTP_LOCKED':
       return 'locked';
+    case 'OTP_TOO_MANY_FAILURES':
+      return 'too_many_failures';
     case 'OTP_RESEND_COOLDOWN':
       return 'cooldown';
     case 'SMS_UNAVAILABLE':
@@ -155,6 +164,8 @@ export function otpMessage(err: ErrLike | null | undefined): string {
       return 'This code has expired. Ask for a new code.';
     case 'locked':
       return 'Too many wrong codes. Ask for a new code to try again.';
+    case 'too_many_failures':
+      return 'Too many wrong codes in the last hour. For your security, try again in an hour.';
     case 'cooldown':
       return 'A code was sent a moment ago. Wait for the timer, then ask again.';
     case 'rate_limited':
@@ -166,10 +177,13 @@ export function otpMessage(err: ErrLike | null | undefined): string {
   }
 }
 
+/** No new code can be asked for either (too many wrong codes for this address in the last hour): hide "Resend". */
+export const resendBlocked = (err: ErrLike | null | undefined) => otpProblem(err) === 'too_many_failures';
+
 /** After this answer the code box is useless until a new code is sent. */
 export function needsNewCode(err: ErrLike | null | undefined): boolean {
   const p = otpProblem(err);
-  return p === 'expired' || p === 'locked' || (p === 'wrong' && attemptsLeft(err) === 0);
+  return p === 'expired' || p === 'locked' || p === 'too_many_failures' || (p === 'wrong' && attemptsLeft(err) === 0);
 }
 
 // ── Sessions ──

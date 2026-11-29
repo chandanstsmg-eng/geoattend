@@ -122,7 +122,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Send what can be sent while this phone is still signed in; the rest stays queued for the next sign-in.
     await withTimeout(flush().then(() => syncOutbox()), 10_000, 'flush timed out').catch(() => undefined);
     // Refused (offline): nothing ends anywhere, and the employee is told instead of being signed out of this phone only.
-    await api('/auth/sessions/revoke-all', { method: 'POST', body: {} });
+    await api('/auth/sessions/revoke-all', { method: 'POST', body: { confirm: true } });
     await stopTracking({ reason: 'You signed out of all devices. Location tracking has stopped.', notify: false, byUser: true });
     await clearCredentials();
     setAccessTokenMemo(null);
