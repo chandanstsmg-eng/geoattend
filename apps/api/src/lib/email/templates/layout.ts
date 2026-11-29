@@ -181,7 +181,7 @@ export const button = (label: string, href: string): Block => ({
 <td bgcolor="${C.orange}" style="border-radius:6px;background:${C.orange};mso-padding-alt:12px 24px;">
 <a href="${esc(href)}" target="_blank" rel="noopener" style="display:inline-block;padding:12px 24px;font:bold 16px/20px ${FONT};color:#FFFFFF;text-decoration:none;border-radius:6px;">${esc(label)}</a>
 </td></tr></table>
-<p class="ts-muted" style="margin:0 0 16px;font:12px/18px ${FONT};color:${C.muted};word-break:break-all;">If the button does not work, copy this link into your browser:<br><a href="${esc(href)}" style="color:${C.navy};">${esc(href)}</a></p>`,
+<p class="ts-muted" style="margin:0 0 16px;font:12px/18px ${FONT};color:${C.muted};">If the button does not work, copy this link into your browser:<br><a href="${esc(href)}" style="color:${C.navy};word-break:break-all;">${esc(href)}</a></p>`,
   text: `${label}: ${href}`,
 });
 
@@ -216,7 +216,7 @@ export const codeBox = (code: string): Block => ({
 
 /** A highlighted warning (overdue, suspended, "never share this code"). */
 export const notice = (t: string): Block => ({
-  html: `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.warnBg}" style="margin:0 0 20px;background:${C.warnBg};border:1px solid ${C.warnLine};border-radius:6px;"><tr>
+  html: `<table role="presentation" class="ts-warnbox" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.warnBg}" style="margin:0 0 20px;background:${C.warnBg};border:1px solid ${C.warnLine};border-radius:6px;"><tr>
 <td class="ts-warn" style="padding:12px 14px;font:14px/21px ${FONT};color:#5A3300;">${esc(t)}</td></tr></table>`,
   text: `! ${t}`,
 });
@@ -268,6 +268,7 @@ export function layout(l: Layout, ctx: RenderContext): { html: string; text: str
     .ts-box { background:#1A2C3B !important; border-color:#2A4053 !important; }
     .ts-text { color:#E6EDF3 !important; }
     .ts-muted { color:#A9B7C4 !important; }
+    .ts-warnbox { background:#3A2A12 !important; border-color:#7A5A2A !important; }
     .ts-warn { color:#FFD9A8 !important; }
     a { color:#8CC8EA !important; }
   }

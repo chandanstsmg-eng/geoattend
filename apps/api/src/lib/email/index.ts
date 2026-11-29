@@ -146,6 +146,7 @@ export async function queueEmail(input: QueueEmailInput, db?: Queryable): Promis
   // Auth mail is recorded on its own (it is sent before the caller commits, so the record must survive a rollback).
   // Other mail joins the caller's transaction when that transaction may write this company's row.
   const scope = currentOrg();
+  if (scope && orgId && scope !== orgId) throw new EmailDataError(`${template}: a company can only queue mail for itself`);
   const inCallerTx = !immediate && db && (scope === null || scope === orgId);
   const insert = async (conn: Queryable | undefined) => {
     const row = await one<{ id: string }>(
