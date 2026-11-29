@@ -43,7 +43,9 @@ See `.env.example` for every variable with comments. Key production values:
 | `DATABASE_URL` | Set it — the built-in database is for development only |
 | `STORAGE_DRIVER=s3`, `S3_BUCKET`, `S3_REGION`, `S3_ENDPOINT` (non-AWS), `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_FORCE_PATH_STYLE` (MinIO: true) | Private bucket |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Admin browser push. Generate: `npx web-push generate-vapid-keys` |
-| `SMTP_URL`, `EMAIL_FROM`, `ALERT_EMAIL_RECIPIENTS` | Optional e-mail alerts |
+| `EMAIL_PROVIDER` (ses, smtp or postmark) with its settings, `EMAIL_FROM` | **Required in production** (the API refuses to start without it): sign-up codes, password resets and billing mail. See .env.example and docs/billing/EMAIL_DELIVERY_REPORT.md |
+| `ALERT_EMAIL_RECIPIENTS` | Optional e-mail alerts |
+| `PAYMENT_GATEWAY` (razorpay), `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | Optional online payments; unset means bank transfers only. Set `PAYMENT_GATEWAY=razorpay` in the dashboard build too (CSP) |
 | `EXPO_PUSH_ENABLED=true`, `EXPO_ACCESS_TOKEN` | Optional pushes to employee devices (needs an EAS project id in the app) |
 | `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | Browser key, referrer-restricted — see GOOGLE-MAPS.md. Needed at **build** time |
 
