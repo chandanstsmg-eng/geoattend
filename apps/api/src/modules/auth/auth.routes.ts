@@ -449,6 +449,14 @@ mount(authRouter, '/api/v1/auth', 'auth', [
     },
   }),
   route({
+    method: 'get',
+    path: '/options',
+    summary: 'What the sign-in and recovery screens may offer before anyone signs in (says nothing about any account)',
+    access: 'public',
+    // Server settings only: whether codes can go by SMS (hide "Mobile number" on forgot password when not) and the code length.
+    handler: async () => ({ smsAvailable: smsAvailable(), codeLength: Math.min(10, Math.max(4, config.otp.length || 6)) }),
+  }),
+  route({
     method: 'post',
     path: '/password-reset/request-otp',
     summary: 'Send a password-reset code by e-mail or to the verified mobile (same answer whether or not the account exists)',

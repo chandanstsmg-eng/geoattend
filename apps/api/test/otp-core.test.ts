@@ -7,6 +7,7 @@
 import crypto from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Express } from 'express';
+import supertest from 'supertest';
 import { config } from '../src/config.js';
 import { one, q } from '../src/db/pool.js';
 import { createApp } from '../src/app.js';
@@ -243,6 +244,22 @@ describe('asking again', () => {
   it('a resend of an unknown or used token is refused', async () => {
     expect((await post(app, '/otp/resend', { challengeToken: crypto.randomBytes(32).toString('base64url') }).expect(400)).body.error.code).toBe('OTP_INVALID');
   });
+});
+
+describe('public options for the sign-in screens', () => {
+  it('GET /auth/options says whether SMS is available and the code length, without signing in', async () => {
+    const before = config.sms.provider;
+    try {
+      config.sms.provider = 'log';
+      expect((await request0().expect(200)).body).toEqual({ smsAvailable: true, codeLength: 6 });
+      config.sms.provider = 'none';
+      config.otp.length = 8;
+      expect((await request0().expect(200)).body).toEqual({ smsAvailable: false, codeLength: 8 });
+    } finally {
+      config.sms.provider = before;
+    }
+  });
+  const request0 = () => supertest(app).get('/api/v1/auth/options').set('X-Forwarded-For', nextIp());
 });
 
 describe('rate limits', () => {

@@ -1,8 +1,8 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { post } from '@/lib/api';
-import { looksLikeEmail, normalizeMobile, passwordProblem, type Challenge } from '@/lib/auth-flow';
+import { get, post } from '@/lib/api';
+import { looksLikeEmail, normalizeMobile, passwordProblem, recoveryChannels, type Challenge } from '@/lib/auth-flow';
 import { Button, Callout, Field, InlineError, Input, Tabs } from '@/components/ui';
 import { AuthShell } from '@/components/auth-shell';
 import { NewPasswordFields, OtpStep } from '@/components/otp';
@@ -24,6 +24,11 @@ export default function ForgotPasswordPage() {
   const [doneRole, setDoneRole] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  // Codes by SMS only when the server can send them (GET /auth/options); until it answers, e-mail only.
+  const [channels, setChannels] = useState<Array<'email' | 'phone'>>(['email']);
+  useEffect(() => {
+    get<{ smsAvailable: boolean }>('/auth/options').then((o) => setChannels(recoveryChannels(o)), () => setChannels(['email']));
+  }, []);
 
   async function requestCode(e: React.FormEvent) {
     e.preventDefault();
@@ -88,6 +93,7 @@ export default function ForgotPasswordPage() {
   return (
     <AuthShell title="Forgot your password?" description="We will send a one-time code to choose a new password.">
       <form onSubmit={requestCode} className="space-y-4">
+        {channels.includes('phone') && (
         <Tabs
           variant="segmented"
           label="Send the code to"
@@ -101,6 +107,7 @@ export default function ForgotPasswordPage() {
             { value: 'phone', label: 'Mobile number' },
           ]}
         />
+        )}
         {via === 'email' ? (
           <Field label="Email">
             <Input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />

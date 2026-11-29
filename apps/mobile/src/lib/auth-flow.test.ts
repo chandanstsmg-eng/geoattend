@@ -156,3 +156,10 @@ test('sessions: names from the phone or the browser, this device first', () => {
   ];
   assert.deepEqual(sortSessions(rows).map((r) => r.id), ['me', 'new', 'old']);
 });
+
+test('forgot password offers the mobile number only when the server can send SMS', async () => {
+  const { recoveryChannels } = await import('./auth-flow.ts');
+  assert.deepEqual(recoveryChannels({ smsAvailable: true }), ['email', 'phone']);
+  assert.deepEqual(recoveryChannels({ smsAvailable: false }), ['email']);
+  assert.deepEqual(recoveryChannels(undefined), ['email']);
+});
