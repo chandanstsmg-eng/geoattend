@@ -77,13 +77,14 @@ export async function signAccessToken(user: { id: string; role: Role }, deviceId
     .sign(secret());
 }
 
-export async function issueRefreshToken(userId: string, client: 'web' | 'mobile', deviceId: string | null, familyId?: string) {
+/** `userAgent`: the browser or app that signed in, shown in the sessions list (truncated to 300 characters). */
+export async function issueRefreshToken(userId: string, client: 'web' | 'mobile', deviceId: string | null, familyId?: string, userAgent?: string | null) {
   const token = crypto.randomBytes(32).toString('base64url');
   const family = familyId ?? crypto.randomUUID();
   const row = await one<{ id: string }>(
-    `INSERT INTO refresh_tokens (user_id, token_hash, family_id, client, device_id, expires_at)
-     VALUES ($1, $2, $3, $4, $5, now() + make_interval(days => $6)) RETURNING id`,
-    [userId, sha256(token), family, client, deviceId, config.refreshTokenTtlDays],
+    `INSERT INTO refresh_tokens (user_id, token_hash, family_id, client, device_id, expires_at, user_agent)
+     VALUES ($1, $2, $3, $4, $5, now() + make_interval(days => $6), $7) RETURNING id`,
+    [userId, sha256(token), family, client, deviceId, config.refreshTokenTtlDays, userAgent ? userAgent.slice(0, 300) : null],
   );
   return { token, id: row!.id, familyId: family };
 }
@@ -152,8 +153,8 @@ export async function rotateRefreshToken(token: string, requestId?: string) {
     if (new Date(row.expires_at) < new Date() || !row.is_active) return { failed: true as const };
     const fresh = crypto.randomBytes(32).toString('base64url');
     const next = await one<{ id: string }>(
-      `INSERT INTO refresh_tokens (user_id, token_hash, family_id, client, device_id, expires_at) VALUES ($1, $2, $3, $4, $5, now() + make_interval(days => $6)) RETURNING id`,
-      [row.user_id, sha256(fresh), row.family_id, row.client, row.device_id, config.refreshTokenTtlDays],
+      `INSERT INTO refresh_tokens (user_id, token_hash, family_id, client, device_id, expires_at, user_agent) VALUES ($1, $2, $3, $4, $5, now() + make_interval(days => $6), $7) RETURNING id`,
+      [row.user_id, sha256(fresh), row.family_id, row.client, row.device_id, config.refreshTokenTtlDays, row.user_agent ?? null],
       db,
     );
     if (!row.revoked_at) {
@@ -186,6 +187,8 @@ export async function revokeRefreshToken(token: string) {
 export async function revokeAllForUser(userId: string) {
   await q('UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL', [userId]);
   await q('UPDATE account_tokens SET revoked_at = now() WHERE user_id = $1 AND used_at IS NULL AND revoked_at IS NULL', [userId]);
+  // Open one-time codes too (a sign-in code whose password step came before the change). Owner login: not company data.
+  await asSystem(() => q('UPDATE otp_challenges SET superseded_at = now() WHERE user_id = $1 AND consumed_at IS NULL AND superseded_at IS NULL', [userId]));
 }
 
 export function setWebCookies(res: Response, accessToken: string, refreshToken: string) {
