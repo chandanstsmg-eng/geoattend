@@ -53,3 +53,24 @@ describe('AUTHZ-02 an owner cannot take over a co-owner', () => {
     expect((await send(coOwner, 'patch', `/api/v1/team/${me}`, { access: 'ACCOUNTANT' }).expect(200)).body.access).toBe('ACCOUNTANT');
   });
 });
+
+describe('AUTH-18 platform console lockout is not a password oracle', () => {
+  const login = (email: string, password: string, ip = '203.0.113.50') => request(app).post('/api/v1/platform/auth/login').set('X-Forwarded-For', ip).send({ email, password });
+
+  it('after the lock, guesses still count; past a small budget even the right password gets the generic answer', async () => {
+    const email = `platform-${crypto.randomBytes(4).toString('hex')}@fix.test`;
+    const a = await one(`INSERT INTO platform_admins (email, password_hash, full_name) VALUES ($1, $2, 'Platform Admin') RETURNING id`, [email, await hashPassword(PASSWORD)]);
+    for (let i = 0; i < 5; i++) await login(email, 'Wrong-password-1').expect(401);
+    // The administrator themselves still learns the account is locked (platform.test.ts).
+    expect((await login(email, PASSWORD).expect(423)).body.error.code).toBe('ACCOUNT_LOCKED');
+    for (let i = 0; i < 10; i++) await login(email, `guess-${i}-password`, `198.51.100.${i + 1}`).expect(401);
+    const right = await login(email, PASSWORD, '198.51.100.77');
+    expect(right.status).toBe(401);
+    const wrong = await login(email, 'another-wrong-1', '198.51.100.78');
+    expect(wrong.body).toEqual(right.body);
+    // The lock is not stretched: once it has passed, the right password works again and the count is cleared.
+    await q(`UPDATE platform_admins SET locked_until = now() - interval '1 second' WHERE id = $1`, [a.id]);
+    await login(email, PASSWORD).expect(200);
+    expect(await one('SELECT failed_login_count, locked_until FROM platform_admins WHERE id = $1', [a.id])).toEqual({ failed_login_count: 0, locked_until: null });
+  });
+});

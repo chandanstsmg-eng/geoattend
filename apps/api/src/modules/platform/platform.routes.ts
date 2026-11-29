@@ -49,6 +49,11 @@ const cookiesFor = (res: Parameters<typeof setPlatformCookies>[0], s: { accessTo
 
 const LOCK_AFTER = 5;
 const LOCK_MINUTES = 15;
+/**
+ * Wrong passwords tried while an account is locked (as company sign-in, auth.routes.ts): past this many the right
+ * password gets the same answer as a wrong one until the lock ends, so the lock's 423 is no password oracle.
+ */
+const LOCKED_GUESSES = 10;
 const limiter = (limit: number) =>
   rateLimit({
     windowMs: 15 * 60_000,
@@ -105,7 +110,14 @@ mount(platformAuthRouter, '/api/v1/platform/auth', 'platform', [
         throw generic;
       }
       const locked = !!a.locked_until && new Date(a.locked_until) > new Date();
-      if (!(await verifyPassword(body.password, a.password_hash))) {
+      // Locked and guessed at past the budget: the password is not even compared (a dummy hash keeps the timing).
+      const guessedOut = locked && a.failed_login_count >= LOCK_AFTER + LOCKED_GUESSES;
+      if (!(await verifyPassword(body.password, guessedOut ? DUMMY_HASH : a.password_hash).catch(() => false)) || guessedOut) {
+        if (locked && !guessedOut) {
+          // Counted (the lock is never stretched), so guessing during a lock runs out; recorded once when it does.
+          const r = await one('UPDATE platform_admins SET failed_login_count = failed_login_count + 1 WHERE id = $1 AND locked_until > now() RETURNING failed_login_count', [a.id]);
+          if (r?.failed_login_count === LOCK_AFTER + LOCKED_GUESSES) await platformAudit({ adminId: null, action: 'platform.auth.locked_guessing', targetType: 'platform_admin', targetId: a.id, req });
+        }
         if (!locked) {
           const r = await one(
             `UPDATE platform_admins SET failed_login_count = CASE WHEN locked_until IS NOT NULL THEN 1 ELSE failed_login_count + 1 END,
