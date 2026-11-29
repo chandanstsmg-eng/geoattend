@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { IMPORT_TEMPLATE, importColumn, parseCsv, parseImportMode, parseImportType, toImportRows } from './employee-import.ts';
+import { csvCell, IMPORT_TEMPLATE, importColumn, parseCsv, parseImportMode, parseImportType, toImportRows } from './employee-import.ts';
 
 test('CSV: quotes, doubled quotes, tabs and CRLF', () => {
   assert.deepEqual(parseCsv('a,"b, c","say ""hi"""\r\nd\te,f\n\n'), [['a', 'b, c', 'say "hi"'], ['d', 'e', 'f']]);
@@ -73,3 +73,11 @@ test('payment modes, and blank pay columns are not sent', () => {
   assert.equal(toImportRows('Name,Email,Code,Payment mode\nA,a@x.com,1,crypto').problems.length, 1);
 });
 
+
+test('the results file never hands a spreadsheet a formula', () => {
+  assert.equal(csvCell('Asha Rao'), 'Asha Rao');
+  assert.equal(csvCell('=HYPERLINK("http://x","y")'), `"'=HYPERLINK(""http://x"",""y"")"`);
+  for (const v of ['+1', '-2+3', '@SUM(A1)', '\t=1', '\r=1']) assert.ok(csvCell(v).startsWith(`"'`), JSON.stringify(v));
+  assert.equal(csvCell('a,b'), '"a,b"');
+  assert.equal(csvCell(null), '');
+});

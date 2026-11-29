@@ -6,7 +6,7 @@ import { get, post } from '@/lib/api';
 import { Badge, Button, Field, InlineError, Modal, Select, Textarea } from '@/components/ui';
 import { useWorkplaces } from '@/components/filters';
 // Reading the rows (columns, aliases, In-house / Contract) lives in lib/employee-import.ts, tested there.
-import { IMPORT_TEMPLATE as TEMPLATE, PAY_COLUMNS, toImportRows } from '@/lib/employee-import';
+import { csvCell as cell, IMPORT_TEMPLATE as TEMPLATE, PAY_COLUMNS, toImportRows } from '@/lib/employee-import';
 
 type Result = { row: number; ok: boolean; id?: string; fullName?: string; email: string; employeeCode?: string; temporaryPassword?: string; error?: string; notices?: Array<{ code: string; message: string }> };
 
@@ -16,11 +16,6 @@ function download(name: string, csv: string) {
   a.click();
   URL.revokeObjectURL(url);
 }
-
-const cell = (v: unknown) => {
-  const s = String(v ?? '');
-  return /[",\n]/.test(s) || /^[=+\-@]/.test(s) ? `"${s.replace(/^([=+\-@])/, "'$1").replaceAll('"', '""')}"` : s;
-};
 
 export function ImportEmployees({ open, onClose }: { open: boolean; onClose: () => void }) {
   const qc = useQueryClient();
