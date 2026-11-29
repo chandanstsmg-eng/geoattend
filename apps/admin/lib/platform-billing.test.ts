@@ -32,6 +32,12 @@ import {
   validatePlan,
   validateRefund,
   validateSeller,
+  sellerPayload,
+  validateInvoicing,
+  frequenciesFor,
+  defaultFrequency,
+  instalmentsFor,
+  templateLabel,
   hasErrors,
   type PlanForm,
   type SellerForm,
@@ -153,16 +159,20 @@ const plan = (o: Partial<PlanForm> = {}): PlanForm => ({
   name: 'Standard annual',
   billingType: 'ANNUAL_MONTHLY_INSTALMENTS',
   termMonths: '12',
+  trialDays: '',
   price: '24000',
   instalments: '12',
   editionCode: 'STANDARD',
+  features: null,
   employeeLimit: '50',
   supervisorLimit: '',
   gstRate: '18',
   sacCode: '',
   graceDays: '7',
   autoRenew: true,
+  renewalAdvanceDays: '7',
   isActive: true,
+  sortOrder: '',
   description: '',
   ...o,
 });
@@ -173,7 +183,11 @@ test('plan form: a complete plan passes; each bad field is named', () => {
   assert.ok(validatePlan(plan({ name: '' })).name);
   assert.ok(validatePlan(plan({ price: '12.345' })).price);
   assert.ok(validatePlan(plan({ price: '0' })).price, 'a paid plan cannot be free');
-  assert.equal(validatePlan(plan({ billingType: 'TRIAL', price: '0', instalments: '0' })).price, undefined);
+  assert.equal(hasErrors(validatePlan(plan({ billingType: 'TRIAL', price: '0', instalments: '0', trialDays: '14' }))), false);
+  assert.ok(validatePlan(plan({ billingType: 'TRIAL', price: '0', instalments: '0', trialDays: '' })).trialDays, 'a trial needs its length');
+  assert.equal(validatePlan(plan({ graceDays: '' })).graceDays, undefined, 'blank grace = platform default');
+  assert.ok(validatePlan(plan({ code: 'STD-1' })).code, 'codes are A-Z0-9_ only');
+  assert.ok(validatePlan(plan({ renewalAdvanceDays: '120' })).renewalAdvanceDays);
   assert.ok(validatePlan(plan({ instalments: '13' })).instalments, 'not more instalments than months');
   assert.ok(validatePlan(plan({ instalments: '0' })).instalments);
   assert.ok(validatePlan(plan({ termMonths: '0' })).termMonths);
@@ -194,13 +208,15 @@ test('discount needs an amount within the value and a reason', () => {
 });
 
 test('manual bank transfer: invoice, amount up to outstanding, UTR, date not in the future', () => {
-  const ok = { invoiceId: 'inv1', amount: '2000', reference: 'UTR123456', paidOn: '2026-11-28', note: '' };
+  const ok = { invoiceId: 'inv1', method: 'bank_transfer' as const, amount: '2000', reference: 'UTR123456', receivedOn: '2026-11-28', proofNote: 'HDFC statement 28 Nov' };
   assert.equal(hasErrors(validateManualPayment(ok, 200_000, '2026-11-29')), false);
   assert.ok(validateManualPayment({ ...ok, invoiceId: '' }, 200_000, '2026-11-29').invoiceId);
   assert.ok(validateManualPayment({ ...ok, amount: '2000.01' }, 200_000, '2026-11-29').amount);
   assert.ok(validateManualPayment({ ...ok, amount: '0' }, 200_000, '2026-11-29').amount);
   assert.ok(validateManualPayment({ ...ok, reference: '' }, 200_000, '2026-11-29').reference);
-  assert.ok(validateManualPayment({ ...ok, paidOn: '2026-11-30' }, 200_000, '2026-11-29').paidOn);
+  assert.ok(validateManualPayment({ ...ok, receivedOn: '2026-11-30' }, 200_000, '2026-11-29').receivedOn);
+  assert.ok(validateManualPayment({ ...ok, proofNote: '' }, 200_000, '2026-11-29').proofNote);
+  assert.match(validateManualPayment({ ...ok, method: 'cheque', reference: '' }, 200_000, '2026-11-29').reference ?? '', /cheque/);
   assert.equal(validateManualPayment({ ...ok, amount: '999999' }, null, '2026-11-29').amount, undefined, 'unknown outstanding: not capped here');
 });
 
@@ -231,7 +247,7 @@ test('GSTIN check character', () => {
   assert.equal(gstinChecksumOk('27AAPFU0939F1Z'), false);
 });
 
-const seller = (o: Partial<SellerForm> = {}): SellerForm => ({ legalName: '', tradeName: '', address: '', stateCode: '', gstin: '', pan: '', email: '', phone: '', paymentInstructions: '', invoicePrefix: '', ...o });
+const seller = (o: Partial<SellerForm> = {}): SellerForm => ({ legalName: '', tradeName: '', address: '', stateCode: '', gstin: '', pan: '', email: '', phone: '', paymentInstructions: '', bankDetails: '', supportEmail: '', supportPhone: '', signatory: '', ...o });
 
 test('seller profile: empty is allowed (no GST on invoices); a GSTIN needs name, address, matching state and PAN', () => {
   assert.equal(hasErrors(validateSeller(seller())), false);
@@ -248,7 +264,42 @@ test('seller profile: empty is allowed (no GST on invoices); a GSTIN needs name,
   assert.ok(validateSeller(seller({ pan: 'ABC' })).pan);
   assert.ok(validateSeller(seller({ stateCode: '45' })).stateCode);
   assert.ok(validateSeller(seller({ email: 'x' })).email);
-  assert.ok(validateSeller(seller({ invoicePrefix: 'TOO-LONG-PREFIX' })).invoicePrefix);
+  assert.ok(validateSeller(seller({ supportEmail: 'nope' })).supportEmail);
+  const p = sellerPayload(seller({ gstin: ' 27aapfu0939f1zv ', stateCode: '7', legalName: '  X  ' }));
+  assert.equal(p.gstin, '27AAPFU0939F1ZV');
+  assert.equal(p.stateCode, '07');
+  assert.equal(p.legalName, 'X');
+  assert.equal(p.address, null, 'blank fields are cleared (null)');
+});
+
+test('billing frequencies that divide the term; the plan implies a default', () => {
+  assert.deepEqual(frequenciesFor(12), ['MONTHLY', 'QUARTERLY', 'HALF_YEARLY', 'ANNUAL', 'CUSTOM']);
+  assert.deepEqual(frequenciesFor(3), ['MONTHLY', 'QUARTERLY', 'CUSTOM']);
+  assert.deepEqual(frequenciesFor(1), ['MONTHLY', 'CUSTOM']);
+  assert.equal(defaultFrequency(12, 12), 'MONTHLY');
+  assert.equal(defaultFrequency(12, 1), 'ANNUAL');
+  assert.equal(defaultFrequency(12, 4), 'QUARTERLY');
+  assert.equal(defaultFrequency(12, 5), 'CUSTOM');
+  assert.equal(defaultFrequency(1, 0), 'NONE');
+  assert.equal(instalmentsFor(12, 'MONTHLY'), 12);
+  assert.equal(instalmentsFor(12, 'HALF_YEARLY'), 2);
+  assert.equal(instalmentsFor(12, 'NONE'), 0);
+  assert.equal(instalmentsFor(12, 'CUSTOM'), null);
+});
+
+test('invoice prefixes: letters and digits, whole number within GST’s 16 characters', () => {
+  const ok = { invoicePrefix: 'TS', creditNotePrefix: 'CN', receiptPrefix: 'RC', issueAdvanceDays: '7' };
+  assert.equal(hasErrors(validateInvoicing(ok, '2026-11-29')), false);
+  assert.ok(validateInvoicing({ ...ok, invoicePrefix: '' }, '2026-11-29').invoicePrefix);
+  assert.ok(validateInvoicing({ ...ok, invoicePrefix: 'T/S' }, '2026-11-29').invoicePrefix);
+  assert.equal(validateInvoicing({ ...ok, invoicePrefix: 'TSI' }, '2026-11-29').invoicePrefix, undefined, 'TSI/2026-27/9999 is 16');
+  assert.match(validateInvoicing({ ...ok, invoicePrefix: 'TSIN' }, '2026-11-29').invoicePrefix ?? '', /16/);
+  assert.ok(validateInvoicing({ ...ok, issueAdvanceDays: '61' }, '2026-11-29').issueAdvanceDays);
+});
+
+test('template names read as words', () => {
+  assert.equal(templateLabel('payment_reminder'), 'Payment reminder');
+  assert.equal(templateLabel('otp'), 'Otp');
 });
 
 test('invoice number preview follows the Indian financial year', () => {

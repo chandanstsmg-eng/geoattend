@@ -5,9 +5,10 @@
  */
 import { useState, type InputHTMLAttributes, type ReactNode } from 'react';
 import { Download, Loader2 } from 'lucide-react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, errorMessage } from '@/lib/api';
-import { platformDownload } from '@/lib/platform-billing-api';
+import { pget } from '@/lib/platform-api';
+import { BILLING_PATHS, platformDownload, type Plan } from '@/lib/platform-billing-api';
 import { fmtINR, rupeesToPaise, statusLabel } from '@/lib/platform-billing';
 import { toast } from '@/components/toast';
 import { Badge, Button, Callout, cx, Input } from '@/components/ui';
@@ -77,17 +78,19 @@ export function NotAvailable({ what }: { what: string }) {
   return <Callout tone="neutral">{what} will appear here once this server runs the billing API (phase 17). Nothing to do on this page yet.</Callout>;
 }
 
+export const usePlans = (enabled = true) =>
+  useQuery({ queryKey: ['platform', 'billing', 'plans'], queryFn: () => pget<Plan[]>(BILLING_PATHS.plans), enabled, retry: (n, e) => !notAvailable(e) && n < 2 });
+
 /** Invalidate everything billing-related for a company (and the lists and overview). */
 export function useBillingRefresh(orgId?: string) {
   const qc = useQueryClient();
   return () => {
-    if (orgId) {
-      qc.invalidateQueries({ queryKey: ['platform', 'billing', 'company', orgId] });
-      qc.invalidateQueries({ queryKey: ['platform', 'company', orgId] });
-    }
-    qc.invalidateQueries({ queryKey: ['platform', 'billing', 'overview'] });
-    qc.invalidateQueries({ queryKey: ['platform', 'billing', 'invoices'] });
+    // Everything under ['platform', 'billing'] (company billing, payments, invoices, dashboard), and the company
+    // itself: a plan or a suspension changes its edition, limits and standing.
+    qc.invalidateQueries({ queryKey: ['platform', 'billing'] });
+    if (orgId) qc.invalidateQueries({ queryKey: ['platform', 'company', orgId] });
     qc.invalidateQueries({ queryKey: ['platform', 'companies'] });
+    qc.invalidateQueries({ queryKey: ['platform', 'overview'] });
   };
 }
 

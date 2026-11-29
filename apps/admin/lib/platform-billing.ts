@@ -162,6 +162,40 @@ export const EMAIL_STATUS: Record<string, Label> = {
   SKIPPED: { label: 'Skipped', tone: 'gray' },
 };
 
+export const REFUND_STATUS: Record<string, Label> = {
+  PENDING: { label: 'Refund pending', tone: 'amber' },
+  PROCESSED: { label: 'Refunded', tone: 'purple' },
+  FAILED: { label: 'Refund failed', tone: 'red' },
+};
+
+export const LEDGER_KIND: Record<string, Label> = {
+  PAYMENT: { label: 'Payment', tone: 'green' },
+  CREDIT: { label: 'Credit note', tone: 'purple' },
+  CREDIT_APPLIED: { label: 'Credit used', tone: 'blue' },
+  REFUND: { label: 'Refund', tone: 'purple' },
+  REFUND_CREDIT: { label: 'Refund of credit', tone: 'purple' },
+  PAYMENT_FAILED: { label: 'Failed payment', tone: 'red' },
+  ADJUSTMENT: { label: 'Adjustment', tone: 'gray' },
+};
+
+export const RECON_KIND: Record<string, Label> = {
+  MISSING_LOCALLY: { label: 'Not in TimeSync', tone: 'red', hint: 'The gateway has a payment we have no record of. Sync it to apply it to its invoice.' },
+  NOT_APPLIED: { label: 'Not applied', tone: 'red', hint: 'We know the payment but it was not applied to an invoice. Sync it.' },
+  STATUS_DIFFERS: { label: 'Status differs', tone: 'amber' },
+  AMOUNT_DIFFERS: { label: 'Amount differs', tone: 'red' },
+  MISSING_AT_GATEWAY: { label: 'Not at the gateway', tone: 'amber' },
+};
+
+export const SUPPRESSION_REASON: Record<string, Label> = {
+  HARD_BOUNCE: { label: 'Hard bounce', tone: 'red' },
+  SPAM_COMPLAINT: { label: 'Spam complaint', tone: 'red' },
+  PROVIDER_INACTIVE: { label: 'Deactivated by provider', tone: 'orange' },
+  MANUAL: { label: 'Added by hand', tone: 'gray' },
+};
+
+/** Readable template name: "payment_reminder" → "Payment reminder". */
+export const templateLabel = (t: string) => t.charAt(0).toUpperCase() + t.slice(1).replace(/_/g, ' ');
+
 const prettify = (code: string) => code.charAt(0) + code.slice(1).toLowerCase().replace(/_/g, ' ');
 
 /** The label for a status code from one of the tables above; an unknown code reads as itself ("Some status"). */
@@ -248,22 +282,27 @@ export interface PlanForm {
   name: string;
   billingType: BillingType;
   termMonths: string;
-  price: string; // rupees as typed
+  trialDays: string; // TRIAL plans only
+  price: string; // rupees as typed, excluding GST
   instalments: string;
   editionCode: string;
+  /** null: the edition's modules; otherwise this plan's own. */
+  features: Record<'announcements' | 'tasks' | 'overtime' | 'payroll', boolean> | null;
   employeeLimit: string; // blank = no limit
   supervisorLimit: string;
   gstRate: string; // percent as typed
   sacCode: string;
-  graceDays: string;
+  graceDays: string; // blank = the platform default
   autoRenew: boolean;
+  renewalAdvanceDays: string;
   isActive: boolean;
+  sortOrder: string;
   description: string;
 }
 
 export function validatePlan(f: PlanForm): Errors<keyof PlanForm> {
   const e: Errors<keyof PlanForm> = {};
-  if (!/^[A-Z0-9][A-Z0-9_-]{1,39}$/.test(f.code.trim())) e.code = 'Use 2–40 capital letters, digits, - or _ (for example STANDARD_ANNUAL).';
+  if (!/^[A-Z0-9][A-Z0-9_]{1,39}$/.test(f.code.trim())) e.code = 'Use 2–40 capital letters, digits or _ (for example STANDARD_ANNUAL).';
   if (f.name.trim().length < 2) e.name = 'Give the plan a name.';
   if (!BILLING_TYPES.includes(f.billingType)) e.billingType = 'Choose a billing type.';
   if (!intIn(f.termMonths, 1, 120)) e.termMonths = 'Between 1 and 120 months.';
@@ -279,9 +318,36 @@ export function validatePlan(f: PlanForm): Errors<keyof PlanForm> {
   if (f.supervisorLimit.trim() && !intIn(f.supervisorLimit, 0, 1_000_000)) e.supervisorLimit = 'A whole number, or blank for no limit.';
   if (percentToBp(f.gstRate) === null) e.gstRate = 'A percentage from 0 to 100 (for example 18).';
   if (f.sacCode.trim() && !/^\d{4,8}$/.test(f.sacCode.trim())) e.sacCode = '4 to 8 digits, or blank until it is confirmed.';
-  if (!intIn(f.graceDays, 0, 90)) e.graceDays = 'Between 0 and 90 days.';
+  if (f.graceDays.trim() && !intIn(f.graceDays, 0, 90)) e.graceDays = 'Between 0 and 90 days, or blank for the platform default.';
+  if (f.billingType === 'TRIAL' && !intIn(f.trialDays, 1, 365)) e.trialDays = 'Between 1 and 365 days.';
+  if (!intIn(f.renewalAdvanceDays || '0', 0, 90)) e.renewalAdvanceDays = 'Between 0 and 90 days.';
+  if (f.sortOrder.trim() && !intIn(f.sortOrder, 0, 9999)) e.sortOrder = 'A whole number.';
   return e;
 }
+
+export const FREQUENCIES = ['MONTHLY', 'QUARTERLY', 'HALF_YEARLY', 'ANNUAL', 'CUSTOM', 'NONE'] as const;
+export type Frequency = (typeof FREQUENCIES)[number];
+export const FREQUENCY_LABEL: Record<Frequency, string> = { MONTHLY: 'Monthly', QUARTERLY: 'Quarterly', HALF_YEARLY: 'Half-yearly', ANNUAL: 'Annual', CUSTOM: 'Custom schedule', NONE: 'No payments' };
+const FREQUENCY_MONTHS: Partial<Record<Frequency, number>> = { MONTHLY: 1, QUARTERLY: 3, HALF_YEARLY: 6, ANNUAL: 12 };
+
+/** The frequencies that divide a term into whole periods (the API refuses others with BAD_FREQUENCY). */
+export function frequenciesFor(termMonths: number): Frequency[] {
+  return FREQUENCIES.filter((f) => {
+    const m = FREQUENCY_MONTHS[f];
+    return m === undefined ? f !== 'NONE' : termMonths >= m && termMonths % m === 0;
+  });
+}
+
+/** The frequency a plan's own instalments imply (12 over 12 months → MONTHLY; 1 → ANNUAL for a year). */
+export function defaultFrequency(termMonths: number, instalments: number): Frequency {
+  if (instalments <= 0) return 'NONE';
+  const per = termMonths / instalments;
+  const hit = (Object.entries(FREQUENCY_MONTHS) as Array<[Frequency, number]>).find(([, m]) => m === per);
+  return hit ? hit[0] : 'CUSTOM';
+}
+
+/** Number of instalments a frequency gives over a term. */
+export const instalmentsFor = (termMonths: number, f: Frequency) => (FREQUENCY_MONTHS[f] ? termMonths / FREQUENCY_MONTHS[f]! : f === 'NONE' ? 0 : null);
 
 /** Per-instalment amount of a plan, shown under the price ("12 × ₹2,000"). Remainder paise go on the last one. */
 export function instalmentSplit(pricePaise: number, instalments: number): number[] {
@@ -316,12 +382,16 @@ export function validateDiscount(f: DiscountForm, commitmentPaise: number): Erro
   return e;
 }
 
+export const MANUAL_METHODS = ['bank_transfer', 'cheque', 'upi_direct', 'cash'] as const;
+export const MANUAL_METHOD_LABEL: Record<(typeof MANUAL_METHODS)[number], string> = { bank_transfer: 'Bank transfer (NEFT/RTGS/IMPS)', cheque: 'Cheque', upi_direct: 'UPI to our account', cash: 'Cash' };
+
 export interface ManualPaymentForm {
   invoiceId: string;
+  method: (typeof MANUAL_METHODS)[number];
   amount: string;
   reference: string;
-  paidOn: string;
-  note: string;
+  receivedOn: string;
+  proofNote: string;
 }
 export function validateManualPayment(f: ManualPaymentForm, outstandingPaise: number | null, today: string): Errors<keyof ManualPaymentForm> {
   const e: Errors<keyof ManualPaymentForm> = {};
@@ -329,9 +399,10 @@ export function validateManualPayment(f: ManualPaymentForm, outstandingPaise: nu
   const p = rupeesToPaise(f.amount);
   if (p === null || p === 0) e.amount = 'The amount received, in rupees.';
   else if (outstandingPaise !== null && p > outstandingPaise) e.amount = `More than the invoice's outstanding ${fmtINR(outstandingPaise)}.`;
-  if (f.reference.trim().length < 3) e.reference = 'The bank reference (UTR) of the transfer.';
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(f.paidOn)) e.paidOn = 'The date the money arrived.';
-  else if (f.paidOn > today) e.paidOn = 'Cannot be in the future.';
+  if (f.reference.trim().length < 3) e.reference = f.method === 'cheque' ? 'The cheque number.' : 'The bank reference (UTR) of the transfer.';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(f.receivedOn)) e.receivedOn = 'The date the money arrived.';
+  else if (f.receivedOn > today) e.receivedOn = 'Cannot be in the future.';
+  if (f.proofNote.trim().length < 3) e.proofNote = 'Where you checked it (for example "HDFC statement 28 Nov, line 14").';
   return e;
 }
 
@@ -392,17 +463,17 @@ export function gstinChecksumOk(gstin: string): boolean {
   return chars[(36 - (sum % 36)) % 36] === g[14];
 }
 
-export interface SellerForm {
-  legalName: string;
-  tradeName: string;
-  address: string;
-  stateCode: string;
-  gstin: string;
-  pan: string;
-  email: string;
-  phone: string;
-  paymentInstructions: string;
-  invoicePrefix: string;
+export const SELLER_FIELDS = ['legalName', 'tradeName', 'address', 'stateCode', 'gstin', 'pan', 'email', 'phone', 'paymentInstructions', 'bankDetails', 'supportEmail', 'supportPhone', 'signatory'] as const;
+export type SellerForm = Record<(typeof SELLER_FIELDS)[number], string>;
+
+/** The form as the API wants it: every field, trimmed, blanks as null (cleared); GSTIN and PAN upper-case. */
+export function sellerPayload(f: SellerForm): Record<(typeof SELLER_FIELDS)[number], string | null> {
+  const out = {} as Record<(typeof SELLER_FIELDS)[number], string | null>;
+  for (const k of SELLER_FIELDS) {
+    const v = f[k].trim();
+    out[k] = v ? (k === 'gstin' || k === 'pan' ? v.toUpperCase() : k === 'stateCode' ? v.padStart(2, '0') : v) : null;
+  }
+  return out;
 }
 
 export function validateSeller(f: SellerForm): Errors<keyof SellerForm> {
@@ -421,8 +492,28 @@ export function validateSeller(f: SellerForm): Errors<keyof SellerForm> {
   }
   if (state && !(/^\d{1,2}$/.test(state) && Number(state) >= 1 && Number(state) <= 38) && state !== '97') e.stateCode = 'The 2-digit GST state code (for example 29 for Karnataka).';
   if (pan && !PAN_RE.test(pan)) e.pan = 'A PAN has 10 characters, like ABCDE1234F.';
-  if (f.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim())) e.email = 'An e-mail address.';
-  if (f.invoicePrefix.trim() && !/^[A-Z0-9][A-Z0-9/-]{0,11}$/i.test(f.invoicePrefix.trim())) e.invoicePrefix = 'Up to 12 letters, digits, / or - (GST allows 16 characters for the whole number).';
+  const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  if (f.email.trim() && !email.test(f.email.trim())) e.email = 'An e-mail address.';
+  if (f.supportEmail.trim() && !email.test(f.supportEmail.trim())) e.supportEmail = 'An e-mail address.';
+  return e;
+}
+
+export interface InvoicingForm {
+  invoicePrefix: string;
+  creditNotePrefix: string;
+  receiptPrefix: string;
+  issueAdvanceDays: string;
+}
+
+/** GST invoice numbers may have at most 16 characters: the longest this year's numbers can get with 4-digit counters. */
+export function validateInvoicing(f: InvoicingForm, today: string): Errors<keyof InvoicingForm> {
+  const e: Errors<keyof InvoicingForm> = {};
+  for (const k of ['invoicePrefix', 'creditNotePrefix', 'receiptPrefix'] as const) {
+    const p = f[k].trim();
+    if (!/^[A-Z0-9]{1,6}$/i.test(p)) e[k] = 'Letters and digits only, for example TS.';
+    else if (invoiceNumberPreview(p, today, 9999).length > 16) e[k] = `Too long: ${invoiceNumberPreview(p, today, 9999)} has more than 16 characters.`;
+  }
+  if (!intIn(f.issueAdvanceDays, 0, 60)) e.issueAdvanceDays = 'Between 0 and 60 days.';
   return e;
 }
 
