@@ -405,6 +405,9 @@ export async function refundPayment(paymentId: string, input: { amountPaise?: nu
 
 // ── Manual payments (bank transfer and the like) ──
 
+/** A bank reference as compared for duplicates: no white space, upper case ("utr 1234" = "UTR1234"). */
+export const normalizeReference = (r: string) => r.replace(/\s/g, '').toUpperCase();
+
 export async function recordManualPayment(
   input: { invoiceId: string; amountPaise: number; reference: string; receivedOn: string; proofNote: string; method: 'bank_transfer' | 'cheque' | 'cash' | 'upi_direct' },
   adminId: string,
@@ -416,8 +419,20 @@ export async function recordManualPayment(
     assertPayable(inv);
     if (input.amountPaise > outstandingOf(inv)) throw conflict('AMOUNT_EXCEEDS_OUTSTANDING', 'The amount is more than the invoice has outstanding.', { outstandingPaise: outstandingOf(inv) });
     const reference = input.reference.trim();
-    if (await one(`SELECT 1 FROM manual_payments WHERE org_id = $1 AND upper(reference) = upper($2)`, [inv.org_id, reference], c)) {
-      throw conflict('DUPLICATE_REFERENCE', 'A payment with this reference has been recorded for this company already.');
+    // One bank reference (UTR, cheque number) is one payment on the whole platform: compared without spaces and case.
+    // The advisory lock serialises two admins recording the same reference for different companies at once.
+    const normalized = normalizeReference(reference);
+    await one(`SELECT pg_advisory_xact_lock(hashtextextended($1, 52))`, [`manual-ref:${normalized}`], c);
+    const dup = await one(
+      `SELECT m.org_id FROM manual_payments m WHERE upper(regexp_replace(m.reference, '[[:space:]]', '', 'g')) = $1 LIMIT 1`,
+      [normalized],
+      c,
+    );
+    if (dup) {
+      throw conflict(
+        'DUPLICATE_REFERENCE',
+        dup.org_id === inv.org_id ? 'A payment with this reference has been recorded for this company already.' : 'A payment with this reference has already been recorded for another company.',
+      );
     }
     const p = await one(
       `INSERT INTO payments (org_id, invoice_id, gateway, gateway_payment_id, status, amount_paise, currency, method, verified_at, verified_via, gateway_created_at)

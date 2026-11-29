@@ -341,6 +341,11 @@ describe('platform: manual payments, refunds, reconciliation', () => {
     expect(r.body).toMatchObject({ gateway: 'MANUAL', status: 'CAPTURED', amountPaise: 50000, orgId: B.org, manual: { reference: 'UTR-2026-0001', receivedOn: '2026-11-28' } });
     expect(verifiedFor(inv.id)).toEqual([expect.objectContaining({ provider: 'MANUAL', amountPaise: 50000, reference: 'UTR-2026-0001', orgId: B.org })]);
     expect((await send(platform, 'post', '/api/v1/platform/payments/manual', { ...body, reference: 'utr-2026-0001' }).expect(409)).body.error.code).toBe('DUPLICATE_REFERENCE');
+    // One reference is one payment on the whole platform: another company, spaces and case do not make it new.
+    const other = await invoice(A.org, 30000);
+    const dup = await send(platform, 'post', '/api/v1/platform/payments/manual', { ...body, invoiceId: other.id, amountPaise: 1000, reference: ' utr-2026 -0001 ' }).expect(409);
+    expect(dup.body.error).toMatchObject({ code: 'DUPLICATE_REFERENCE', message: expect.stringContaining('another company') });
+    expect(await one(`SELECT count(*)::int AS n FROM manual_payments WHERE invoice_id = $1`, [other.id])).toEqual({ n: 0 });
     expect((await send(platform, 'post', '/api/v1/platform/payments/manual', { ...body, reference: 'UTR-2', amountPaise: 80000 }).expect(409)).body.error.code).toBe('AMOUNT_EXCEEDS_OUTSTANDING');
     expect(await one(`SELECT count(*)::int AS n FROM platform_audit_logs WHERE action = 'payment.manual_recorded' AND target_id = $1`, [r.body.id])).toEqual({ n: 1 });
     expect(await one(`SELECT count(*)::int AS n FROM audit_logs WHERE action = 'payment.manual_recorded' AND resource_id = $1 AND org_id = $2`, [r.body.id, B.org])).toEqual({ n: 1 });
