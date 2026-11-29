@@ -307,6 +307,8 @@ export async function presentSubscription(db: Queryable, s: any, today: string) 
     discountPaise: Number(s.discount_paise),
     discountReason: s.discount_reason,
     suspendedReason: s.suspended_reason,
+    /** A lapsed subscription renewed by the platform: view only until the first renewal invoice is paid (not overdue). */
+    awaitingRenewalPayment: s.status === 'SUSPENDED' && s.suspended_reason === RENEWAL_PAYMENT_PENDING,
     cancelledAt: s.cancelled_at,
     cancelReason: s.cancel_reason,
     previousSubscriptionId: s.previous_subscription_id,

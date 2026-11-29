@@ -114,6 +114,20 @@ test('banner: grace, overdue and read-only, each with a clear message', () => {
   assert.equal(bannerFor({ status: 'ACTIVE', readOnly: true }, '2026-11-29', { isOwner: true })?.level, 'readonly');
 });
 
+test('banner: a renewal awaiting payment says so, never "Payment overdue"', () => {
+  const r = bannerFor({ status: 'SUSPENDED', readOnly: true, renewalAwaitingPayment: true, duePaise: 2_400_000 }, '2026-11-29', { isOwner: true });
+  assert.equal(r?.level, 'readonly');
+  assert.equal(r!.title, 'Renewal awaiting payment — the dashboard is view only');
+  assert.match(r!.text, /renewed\. Pay the first renewal invoice \(₹24,000\) to make changes again/);
+  assert.doesNotMatch(`${r!.title} ${r!.text}`, /overdue/i);
+  assert.equal(r!.action, 'pay');
+  // View only with nothing overdue (e.g. other roles, who only know the standing): no claim of an overdue payment.
+  const v = bannerFor({ status: 'SUSPENDED', readOnly: true }, '2026-11-29', { isOwner: false });
+  assert.equal(v!.title, 'The dashboard is view only');
+  assert.doesNotMatch(`${v!.title} ${v!.text}`, /overdue/i);
+  assert.match(v!.text, /Ask the company owner/);
+});
+
 const run = (events: CheckoutEvent[], from: CheckoutState = { s: 'idle' }) => events.reduce(checkoutReducer, from);
 
 test('checkout: success path reaches paid only after the API verifies', () => {

@@ -82,7 +82,11 @@ describe('a lapsed subscription', () => {
     expect(refused.status).toBe(403);
     expect(refused.body.error.message).toContain('until the TimeSync invoice under Billing is paid');
     // The owner can still pay: billing routes stay open.
-    await c.owner.agent.get('/api/v1/billing/summary').expect(200);
+    const summary = (await c.owner.agent.get('/api/v1/billing/summary').expect(200)).body;
+    // The banner says a renewal awaits payment, not that a payment is overdue.
+    expect(summary.subscription.awaitingRenewalPayment).toBe(true);
+    expect(summary.banner).toMatchObject({ kind: 'RENEWAL_PENDING', message: expect.stringContaining('renewal invoice') });
+    expect(summary.banner.message).not.toMatch(/overdue/i);
     expect((await suspendedMails(c.org)).some((m: any) => m.dedupe_key.includes(':RENEWAL_PENDING:'))).toBe(true);
     // The job does not lift it while unpaid.
     await runBillingJob();

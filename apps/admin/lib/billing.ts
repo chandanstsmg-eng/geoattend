@@ -159,6 +159,10 @@ export interface BannerInput {
   readOnlyFrom?: string | null; // the day the company becomes read-only if still unpaid (end of grace)
   nextDueOn?: string | null;
   nextDuePaise?: number;
+  /** A renewal that waits for its first invoice to be paid (the API's awaitingRenewalPayment): view only, but not overdue. */
+  renewalAwaitingPayment?: boolean;
+  /** What is to be paid now (all open invoices), when known. */
+  duePaise?: number;
 }
 export interface Banner {
   level: BannerLevel;
@@ -178,6 +182,23 @@ export function bannerFor(b: BannerInput, today: string, opts: { isOwner: boolea
   const action = opts.isOwner ? 'pay' : 'ask-owner';
   const ask = opts.isOwner ? '' : ' Ask the company owner to pay it.';
   const amount = b.overduePaise ? formatPaise(b.overduePaise) : 'A payment';
+  if (b.renewalAwaitingPayment) {
+    return {
+      level: 'readonly',
+      title: 'Renewal awaiting payment — the dashboard is view only',
+      text: `Your TimeSync subscription is renewed. ${b.duePaise ? `Pay the first renewal invoice (${formatPaise(b.duePaise)})` : 'Pay the first renewal invoice'} to make changes again. Your data is safe and you can still view and export it; employees keep recording attendance.${ask}`,
+      action,
+    };
+  }
+  const overdueNow = !!b.oldestOverdueOn || (b.overduePaise ?? 0) > 0;
+  if ((b.readOnly || b.status === 'SUSPENDED') && !overdueNow) {
+    return {
+      level: 'readonly',
+      title: 'The dashboard is view only',
+      text: `Changes are paused until the TimeSync invoice under Billing is paid or TimeSync restores access. Your data is safe and you can still view and export it; employees keep recording attendance.${ask}`,
+      action,
+    };
+  }
   if (b.readOnly || b.status === 'SUSPENDED') {
     return {
       level: 'readonly',
