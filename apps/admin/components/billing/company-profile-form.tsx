@@ -42,10 +42,11 @@ function ProfileForm({ initial, updatedAt }: { initial: BillingProfileForm; upda
   const [f, setF] = useState(initial);
   const [touched, setTouched] = useState(false);
   const [serverErrors, setServerErrors] = useState<ProfileErrors>({});
-  const errors = touched ? { ...validateProfile(f), ...serverErrors } : serverErrors;
+  // The API's answer for a field (INVALID_GSTIN, UNKNOWN_STATE) shows until that field is edited.
+  const errors: ProfileErrors = { ...(touched ? validateProfile(f) : {}), ...serverErrors };
   const set = <K extends keyof BillingProfileForm>(k: K) => (v: string) => {
     setF((x) => ({ ...x, [k]: v }));
-    setServerErrors((e) => ({ ...e, [k]: undefined }));
+    setServerErrors(({ [k]: _cleared, ...rest }) => rest);
   };
   const dirty = JSON.stringify(f) !== JSON.stringify(initial);
   const save = useMutation({
