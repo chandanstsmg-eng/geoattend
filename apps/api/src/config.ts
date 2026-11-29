@@ -223,7 +223,29 @@ export function productionConfigErrors(env: Record<string, string | undefined>) 
   if (bool2(env.DEMO_MODE, false)) e.push('DEMO_MODE must not be enabled when NODE_ENV=production.');
   if (get('OPS_TOKEN') && (get('OPS_TOKEN').length < 32 || PLACEHOLDER.test(get('OPS_TOKEN')))) e.push('OPS_TOKEN must be at least 32 random characters.');
   if (get('ALERT_WEBHOOK_URL') && !isPublicHttps(get('ALERT_WEBHOOK_URL'))) e.push('ALERT_WEBHOOK_URL must be a public https:// address.');
-  if (get('STORAGE_DRIVER') !== 's3') e.push('STORAGE_DRIVER must be s3 in production.');
+  // The scheduled-jobs endpoint (GET /health/sweep). Optional on a server that keeps the API (or `npm run worker`)
+  // running; required on Vercel, whose daily cron is the only caller when nobody uses the app.
+  const cron = get('CRON_SECRET');
+  if (cron) {
+    if (cron.length < 32 || PLACEHOLDER.test(cron)) e.push('CRON_SECRET must be at least 32 random characters.');
+    else if (!/^[A-Za-z0-9_-]+$/.test(cron)) e.push('CRON_SECRET must use letters, digits, "-" and "_" only (it is sent in an HTTP header).');
+    else if ([get('JWT_SECRET'), get('STORAGE_SIGNING_KEY'), get('OPS_TOKEN')].includes(cron)) e.push('CRON_SECRET must be different from every other secret.');
+  } else if (get('VERCEL')) e.push('CRON_SECRET is required on Vercel: its cron sends it to /health/sweep (openssl rand -hex 32).');
+  // The company setting lives on the connection, so transaction pooling (Neon's "-pooler" address, PgBouncer in
+  // transaction mode) could hand one company's setting to another request. docs/COMPANY-ISOLATION.md.
+  for (const k of ['DATABASE_URL', 'APP_DATABASE_URL']) {
+    try {
+      if (get(k) && new URL(get(k)).hostname.includes('-pooler.')) e.push(`${k} must be a direct connection (a Neon host without "-pooler"): transaction pooling mixes up the company setting.`);
+    } catch {
+      e.push(`${k} is not a valid connection URL.`);
+    }
+  }
+  const driver = get('STORAGE_DRIVER');
+  // s3: a private bucket. db: the stored_objects table (migration 040), for hosts without a lasting disk (Vercel).
+  // Both serve photos only through short-lived signed links issued by company-scoped routes. local: development only.
+  if (driver === 'db') {
+    if (get('MAX_PHOTO_BYTES') && !(Number(get('MAX_PHOTO_BYTES')) > 0 && Number(get('MAX_PHOTO_BYTES')) <= 10 * 1024 * 1024)) e.push('MAX_PHOTO_BYTES must be between 1 and 10485760 with STORAGE_DRIVER=db.');
+  } else if (driver !== 's3') e.push('STORAGE_DRIVER must be s3 or db in production.');
   else {
     if (!get('S3_BUCKET')) e.push('S3_BUCKET is required.');
     if (get('S3_ACCESS_KEY_ID') && PLACEHOLDER.test(get('S3_SECRET_ACCESS_KEY'))) e.push('S3_SECRET_ACCESS_KEY is still a placeholder value.');
