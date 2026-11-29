@@ -34,7 +34,7 @@ import pg from 'pg';
 import { DeleteObjectCommand, GetObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { config } from '../src/config.js';
 import { ensureDatabase } from '../src/db/postgres.js';
-import { clientEnvironment, databaseName, ensureTenantRole, prepareRestoreTarget, withDatabase } from '../src/db/restore-target.js';
+import { clientEnvironment, databaseName, dropScratchDatabase, ensureTenantRole, prepareRestoreTarget, withDatabase } from '../src/db/restore-target.js';
 import { sha256, writeManifest, type BackupManifest } from '../src/lib/backups.js';
 import { ensurePrivateDir, openBackup, resolveBackupKey, snapshotDump } from '../src/lib/backup-io.js';
 import { extensionSkipArgs } from '../src/lib/restore-extensions.js';
@@ -111,10 +111,12 @@ async function restoreCheck(verifyUrl: string, expected: TableFingerprints, dump
     return compareFingerprints(expected, restored);
   } finally {
     // Only the scratch database made above is ever dropped, and only by its own generated name.
+    // A failure to drop it must not hide the check's own result (drill, 29 Nov 2026): it is reported on its own.
     if (/^geoattend_restore_check_\d+$/.test(scratch)) {
-      const admin = new pg.Client({ connectionString: verifyUrl });
-      await admin.connect();
-      await admin.query(`DROP DATABASE IF EXISTS "${scratch}" WITH (FORCE)`).finally(() => admin.end());
+      await dropScratchDatabase(verifyUrl, scratch).catch((e: Error) => {
+        manifest.warnings = [...(manifest.warnings ?? []), redact(e.message).slice(0, 300)];
+        console.warn(`  WARNING: ${e.message}`);
+      });
     }
   }
 }
