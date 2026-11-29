@@ -3,6 +3,7 @@
  * API, so a big report never competes with requests. Optional: by default the API runs them itself.
  * Several workers are safe, because each job holds a lease in the database.
  */
+import './lib/threadpool.js'; // first: sizes libuv's thread pool before anything uses it
 import { assertRuntimeConfig, config } from './config.js';
 import { logger } from './lib/logger.js';
 import { ensureDatabase } from './db/postgres.js';

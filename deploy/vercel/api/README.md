@@ -144,6 +144,23 @@ Recommended:
 | `PHOTO_AUTO_DELETE_ENABLED` | leave `false` until the retention rules are approved |
 | `LOG_LEVEL` | `info` |
 
+#### Load limits per instance (`apps/api/src/lib/busy.ts`, `lib/threadpool.ts`)
+
+Vercel runs the API as many instances of one function: it starts more when requests arrive faster than the running
+ones answer, and one instance may serve several requests at once (in-function concurrency). Every limit below is
+**per instance**, so the platform total is the limit × the number of instances Vercel has running; the in-memory rate
+limits are per instance in the same way. More instances do not make the database faster: the dashboard and the
+reports are limited by Neon's compute (P1), so on a busy day raise the Neon compute size, not only the function count.
+
+| Name | Default | What it does |
+|---|---|---|
+| `UV_THREADPOOL_SIZE` | CPU count + 2 (at least 4), set by `lib/threadpool.ts` as the function's first import | libuv's thread pool: password hashing (scrypt), file I/O, DNS look-ups of new database connections. Read once when the pool is first used; the project variable, if set, wins. Leave unset unless a measurement says otherwise: on Vercel's small CPU allocation more threads do not hash faster |
+| `PASSWORD_HASH_CONCURRENCY` | thread pool − 2 | sign-ins hashing at once; the two other threads stay free for files and new database connections (a full pool once delayed a database connection past its 5 s limit: 503 DATABASE_UNAVAILABLE) |
+| `PASSWORD_QUEUE`, `PASSWORD_WAIT_MS` | 100, 18000 | sign-ins waiting for a hash (18 s: under the phone app's 20 s request timeout, so a phone gets a clear answer); beyond either, `503 SIGN_IN_BUSY` with `Retry-After: 5` |
+| `EXPORT_CONCURRENCY`, `EXPORT_QUEUE`, `EXPORT_WAIT_MS` | 2, 8, 90000 | heavy report files (Excel, PDF, long CSVs, all-employee statements) built at once and waiting; beyond either, `503 EXPORTS_BUSY` with `Retry-After: 30`. JSON report screens are not limited |
+
+None of these needs to be set for launch.
+
 ### Dashboard project (timesync-admin.vercel.app, `apps/admin`)
 
 | Name | Value |

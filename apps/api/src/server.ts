@@ -1,3 +1,4 @@
+import './lib/threadpool.js'; // first: sizes libuv's thread pool before anything uses it
 import net from 'node:net';
 import { assertRuntimeConfig, config, sampleData } from './config.js';
 import { startSampleHeartbeat } from './modules/jobs/sample-heartbeat.js';
