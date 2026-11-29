@@ -158,10 +158,12 @@ function newPool(connectionString: string, max: number) {
     max,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 5_000,
-    query_timeout: 30_000,
+    // A backstop for a dead server or network. Before it, the server's own statement_timeout cancels the query (a
+    // client-side timeout alone left the statement running on the server after the request had given up).
+    query_timeout: config.dbStatementTimeoutMs + 5_000,
     keepAlive: true,
     // Timestamps and interval arithmetic must not depend on how the server happens to be configured.
-    options: '-c TimeZone=UTC',
+    options: `-c TimeZone=UTC -c statement_timeout=${config.dbStatementTimeoutMs} -c idle_in_transaction_session_timeout=${config.dbIdleInTransactionMs}`,
   });
   p.on('error', () => {
     /* idle client errors are surfaced on next query */
