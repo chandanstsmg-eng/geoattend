@@ -137,6 +137,35 @@ export const config = {
     provider: str('FACE_MATCH_PROVIDER', 'local') as 'local' | 'off',
     threshold: int('FACE_MATCH_THRESHOLD', 60),
   },
+  /** One-time codes (lib/otp.ts, docs/billing/DESIGN.md › OTP). */
+  otp: {
+    /** Key material for code and destination hashes. Unset: derived from JWT_SECRET (DESIGN.md allows either). */
+    secret: str('OTP_SECRET'),
+    ttlSec: int('OTP_TTL_SEC', 300),
+    resendCooldownSec: int('OTP_RESEND_COOLDOWN_SEC', 60),
+    maxAttempts: int('OTP_MAX_ATTEMPTS', 5),
+    /** Codes issued per hour (database counts, all purposes) before 429 RATE_LIMITED. */
+    perDestinationHour: int('OTP_MAX_PER_DESTINATION_HOUR', 5),
+    perAccountHour: int('OTP_MAX_PER_ACCOUNT_HOUR', 10),
+    perDeviceHour: int('OTP_MAX_PER_DEVICE_HOUR', 10),
+    perIpHour: int('OTP_MAX_PER_IP_HOUR', 30),
+    /** Country code for national numbers without one (10 digits, or 0 + 10 digits). */
+    defaultCountryCode: str('OTP_DEFAULT_COUNTRY_CODE', '91'),
+    /** Company sign-up needs the owner's e-mail code. Off only in tests by default; refused off in production. */
+    signupEmailOtp: bool('SIGNUP_EMAIL_OTP', nodeEnv !== 'test'),
+  },
+  /** Text messages (lib/sms): none (no SMS), log (development/test only), msg91 or twilio. */
+  sms: {
+    provider: (str('SMS_PROVIDER') || (nodeEnv === 'production' ? 'none' : 'log')) as 'none' | 'log' | 'msg91' | 'twilio',
+    msg91AuthKey: str('MSG91_AUTH_KEY'),
+    msg91OtpTemplateId: str('MSG91_OTP_TEMPLATE_ID'),
+    /** The variable name the DLT-approved MSG91 template uses for the code (##otp## by default). */
+    msg91OtpVar: str('MSG91_OTP_VAR', 'otp'),
+    twilioAccountSid: str('TWILIO_ACCOUNT_SID'),
+    twilioAuthToken: str('TWILIO_AUTH_TOKEN'),
+    twilioFrom: str('TWILIO_FROM'),
+    timeoutMs: int('SMS_TIMEOUT_MS', 10_000),
+  },
   /** Link put in summaries so the owner can open the dashboard. */
   dashboardUrl: str('DASHBOARD_URL', 'http://localhost:3400'),
 
@@ -251,6 +280,7 @@ export function productionConfigErrors(env: Record<string, string | undefined>) 
       e.push(`${k} is not a valid connection URL.`);
     }
   }
+  e.push(...otpSmsConfigErrors(env));
   const driver = get('STORAGE_DRIVER');
   // s3: a private bucket. db: the stored_objects table (migration 040), for hosts without a lasting disk (Vercel).
   // Both serve photos only through short-lived signed links issued by company-scoped routes. local: development only.
@@ -265,6 +295,35 @@ export function productionConfigErrors(env: Record<string, string | undefined>) 
   }
   return e;
 }
+/** One-time codes and SMS in production (phase 16). Separate so the rules can be tested on their own. */
+export function otpSmsConfigErrors(env: Record<string, string | undefined>) {
+  const e: string[] = [];
+  const get = (k: string) => (env[k] ?? '').trim();
+  const otpSecret = get('OTP_SECRET');
+  if (otpSecret) {
+    if (otpSecret.length < 32 || PLACEHOLDER.test(otpSecret)) e.push('OTP_SECRET must be at least 32 random characters (or leave it unset to derive one from JWT_SECRET).');
+    else if ([get('JWT_SECRET'), get('STORAGE_SIGNING_KEY'), get('CRON_SECRET'), get('OPS_TOKEN')].includes(otpSecret)) e.push('OTP_SECRET must be different from every other secret.');
+  }
+  const ttl = get('OTP_TTL_SEC') ? Number(get('OTP_TTL_SEC')) : 300;
+  if (!Number.isInteger(ttl) || ttl < 60 || ttl > 900) e.push('OTP_TTL_SEC must be between 60 and 900 seconds (default 300).');
+  const attempts = get('OTP_MAX_ATTEMPTS') ? Number(get('OTP_MAX_ATTEMPTS')) : 5;
+  if (!Number.isInteger(attempts) || attempts < 1 || attempts > 10) e.push('OTP_MAX_ATTEMPTS must be between 1 and 10 (default 5).');
+  const cooldown = get('OTP_RESEND_COOLDOWN_SEC') ? Number(get('OTP_RESEND_COOLDOWN_SEC')) : 60;
+  if (!Number.isInteger(cooldown) || cooldown < 30 || cooldown > 600) e.push('OTP_RESEND_COOLDOWN_SEC must be between 30 and 600 seconds (default 60).');
+  if (get('SIGNUP_EMAIL_OTP') && !bool2(env.SIGNUP_EMAIL_OTP, true)) e.push('SIGNUP_EMAIL_OTP must not be turned off in production: a company owner must prove their e-mail address.');
+  const sms = get('SMS_PROVIDER') || 'none';
+  if (sms === 'log') e.push('SMS_PROVIDER=log is for development and tests only: it sends nothing. Use msg91 or twilio, or leave it unset (no SMS).');
+  else if (sms === 'msg91') {
+    if (!get('MSG91_AUTH_KEY') || PLACEHOLDER.test(get('MSG91_AUTH_KEY'))) e.push('MSG91_AUTH_KEY is required with SMS_PROVIDER=msg91.');
+    if (!get('MSG91_OTP_TEMPLATE_ID')) e.push('MSG91_OTP_TEMPLATE_ID (the DLT-approved OTP template) is required with SMS_PROVIDER=msg91.');
+  } else if (sms === 'twilio') {
+    if (!/^AC[0-9a-fA-F]{32}$/.test(get('TWILIO_ACCOUNT_SID'))) e.push('TWILIO_ACCOUNT_SID must be an account SID (AC followed by 32 hex characters) with SMS_PROVIDER=twilio.');
+    if (!get('TWILIO_AUTH_TOKEN') || PLACEHOLDER.test(get('TWILIO_AUTH_TOKEN'))) e.push('TWILIO_AUTH_TOKEN is required with SMS_PROVIDER=twilio.');
+    if (!/^(\+[1-9]\d{7,14}|MG[0-9a-fA-F]{32})$/.test(get('TWILIO_FROM'))) e.push('TWILIO_FROM must be an E.164 number (+1…) or a messaging service SID (MG…) with SMS_PROVIDER=twilio.');
+  } else if (sms !== 'none') e.push('SMS_PROVIDER must be none, msg91 or twilio in production.');
+  return e;
+}
+
 function bool2(v: string | undefined, fallback: boolean) {
   if (v === undefined || v === '') return fallback;
   return ['1', 'true', 'yes', 'on'].includes(v.toLowerCase());
