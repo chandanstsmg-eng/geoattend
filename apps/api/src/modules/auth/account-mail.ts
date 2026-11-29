@@ -1,0 +1,50 @@
+/**
+ * Account e-mails that carry no secret: the password-changed confirmation and security notices. Sent through the
+ * shared queue (lib/email, mail agent) with category 'auth'. Failures are logged without the address and never fail
+ * the request that caused them (the change itself already happened).
+ */
+import { config } from '../../config.js';
+import { queueEmail } from '../../lib/email/index.js';
+import { logger } from '../../lib/logger.js';
+
+export type NoticeKind =
+  | 'EMAIL_CHANGED'
+  | 'PHONE_CHANGED'
+  | 'PHONE_REMOVED'
+  | 'SIGNUP_ATTEMPT_EXISTING'
+  | 'EMAIL_CHANGE_ATTEMPT_EXISTING'
+  | 'DELETION_REQUESTED';
+
+/** What was "sent" while tests run (no secrets in these messages). */
+export const accountMailTestOutbox: Array<{ template: string; to: string; data: Record<string, unknown> }> = [];
+
+async function send(template: 'password_changed' | 'account_security_notice', to: string, data: Record<string, unknown>, orgId?: string | null) {
+  if (config.isTest) accountMailTestOutbox.push({ template, to, data });
+  try {
+    await queueEmail({ template, to, data, orgId: orgId ?? null, category: 'auth' });
+  } catch (err) {
+    logger.error({ err: (err as Error).message, template }, 'account e-mail could not be queued');
+  }
+}
+
+export function sendPasswordChanged(u: { email: string; full_name?: string | null; org_id?: string | null }, how: 'RESET_LINK' | 'RESET_CODE' | 'CHANGED') {
+  const when = new Date().toUTCString();
+  const text = `Hello ${u.full_name ?? ''},\n\nThe password of your TimeSync account was ${how === 'CHANGED' ? 'changed' : 'reset'} on ${when}. Every device signed in to it has been signed out.\n\nIf this was not you, reset your password now with "Forgot password" and tell your company's administrator.\n`;
+  return send('password_changed', u.email, { subject: 'Your TimeSync password was changed', text, fullName: u.full_name ?? null, when, how }, u.org_id);
+}
+
+const NOTICE_TEXT: Record<NoticeKind, (d: Record<string, any>) => { subject: string; body: string }> = {
+  EMAIL_CHANGED: (d) => ({ subject: 'The e-mail address of your TimeSync account was changed', body: `The sign-in e-mail of your TimeSync account was changed to ${d.newEmail}. This address no longer signs in.` }),
+  PHONE_CHANGED: (d) => ({ subject: 'The mobile number of your TimeSync account was changed', body: `The verified mobile number of your TimeSync account is now the one ending in ${d.phoneLast4}.` }),
+  PHONE_REMOVED: () => ({ subject: 'The mobile number was removed from your TimeSync account', body: 'Your TimeSync account no longer has a verified mobile number; password reset by text message is off.' }),
+  SIGNUP_ATTEMPT_EXISTING: () => ({ subject: 'Someone tried to register a company with your e-mail', body: 'Someone tried to register a new company on TimeSync with this e-mail address, which already has an account. No code was sent. To sign in, use your existing account (or "Forgot password").' }),
+  EMAIL_CHANGE_ATTEMPT_EXISTING: () => ({ subject: 'Someone tried to move a TimeSync account to your e-mail', body: 'A TimeSync user asked to change their sign-in e-mail to this address, which already has an account. Nothing was changed.' }),
+  DELETION_REQUESTED: (d) => ({ subject: 'Account deletion request on TimeSync', body: `${d.requesterName} (${d.requesterEmail}) asked for their TimeSync account to be deleted. Review it in the dashboard (Settings › Account requests). Attendance and payroll records are kept as the law requires.` }),
+};
+
+export function sendSecurityNotice(to: string, kind: NoticeKind, data: Record<string, unknown> = {}, orgId?: string | null) {
+  const { subject, body } = NOTICE_TEXT[kind](data);
+  const hello = data.fullName ? `Hello ${data.fullName},\n\n` : 'Hello,\n\n';
+  const text = `${hello}${body}\n\nIf you did not expect this, contact your company's administrator.\n`;
+  return send('account_security_notice', to, { subject, text, kind, ...data }, orgId);
+}

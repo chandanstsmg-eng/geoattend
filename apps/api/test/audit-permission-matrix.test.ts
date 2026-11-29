@@ -46,6 +46,25 @@ const MATRIX = `
   GET    /api/v1/auth/sessions                                      EOSMA
   POST   /api/v1/auth/sessions/:id/revoke                           EOSMA
   POST   /api/v1/auth/sessions/revoke-others                        EOSMA
+  POST   /api/v1/auth/sessions/revoke-all                           EOSMA
+  POST   /api/v1/auth/login/verify-otp                              PUBLIC
+  POST   /api/v1/auth/otp/resend                                    PUBLIC
+  POST   /api/v1/auth/signup/request-otp                            PUBLIC
+  POST   /api/v1/auth/password-reset/request-otp                    PUBLIC
+  POST   /api/v1/auth/password-reset/confirm-otp                    PUBLIC
+  GET    /api/v1/auth/account                                       EOSMA
+  POST   /api/v1/auth/account/email/request-verify                  EOSMA
+  POST   /api/v1/auth/account/email/verify                          EOSMA
+  POST   /api/v1/auth/account/email/request-change                  EOSMA
+  POST   /api/v1/auth/account/email/confirm-change                  EOSMA
+  POST   /api/v1/auth/account/phone/request-change                  EOSMA
+  POST   /api/v1/auth/account/phone/confirm-change                  EOSMA
+  POST   /api/v1/auth/account/phone/remove                          EOSMA
+  POST   /api/v1/auth/account/deletion-request                      EOSMA
+  GET    /api/v1/auth/account/deletion-request                      EOSMA
+  POST   /api/v1/auth/account/deletion-request/cancel               EOSMA
+  GET    /api/v1/auth/deletion-requests                             O
+  POST   /api/v1/auth/deletion-requests/resolve                     O
   GET    /api/v1/leave/mine                                         E
   POST   /api/v1/leave/mine                                         E
   POST   /api/v1/leave/mine/:id/cancel                              E

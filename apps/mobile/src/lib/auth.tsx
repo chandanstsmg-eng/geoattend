@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, onAuthLost, setAccessTokenMemo } from './api/client';
 import type { ApiUser, LoginResponse } from './api/types';
+import type { Challenge } from './auth-flow';
 import { deviceInfo, registerDevice } from './device';
 import { queryClient } from './queryClient';
 import { clearCredentials, getCachedUser, getTokens, setCachedUser, setTokens } from './secure';
@@ -14,8 +15,13 @@ interface AuthContextValue {
   user: ApiUser | null;
   /** Set when the session ended unexpectedly (refresh failed) — shown on the login screen. */
   notice: string | null;
-  signIn: (email: string, password: string) => Promise<void>;
+  /** Signs in, or returns the code challenge when the company asks for a code after the password. */
+  signIn: (email: string, password: string) => Promise<{ otp: Challenge } | void>;
+  /** The second step: the code from the message (POST /auth/login/verify-otp). */
+  verifyLoginOtp: (challengeToken: string, code: string) => Promise<void>;
   signOut: () => Promise<void>;
+  /** Ends every sign-in of this account (all phones and browsers), then this phone's. Saved items stay on the phone. */
+  signOutEverywhere: () => Promise<void>;
   refreshUser: () => Promise<void>;
 }
 
@@ -67,10 +73,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  const signIn = useCallback(async (email: string, password: string) => {
-    // The server allows one approved phone per employee; it uses the id, platform and model to ask the admin.
-    const { deviceId, platform, model } = await deviceInfo();
-    const res = await api<LoginResponse>('/auth/login', { method: 'POST', auth: false, body: { email: email.trim(), password, client: 'mobile', deviceId, platform, model } });
+  const completeSignIn = useCallback(async (res: LoginResponse) => {
     await setTokens({ accessToken: res.accessToken, refreshToken: res.refreshToken });
     setAccessTokenMemo(res.accessToken);
     await setCachedUser(res.user);
@@ -82,6 +85,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Anything saved before the sign-in was lost goes now.
     void flush().then(() => syncOutbox()).catch(() => undefined);
   }, []);
+
+  const signIn = useCallback(async (email: string, password: string) => {
+    // The server allows one approved phone per employee; it uses the id, platform and model to ask the admin.
+    const { deviceId, platform, model } = await deviceInfo();
+    const res = await api<LoginResponse | { otpRequired: true; challenge: Challenge }>('/auth/login', { method: 'POST', auth: false, body: { email: email.trim(), password, client: 'mobile', deviceId, platform, model } });
+    if ('otpRequired' in res && res.otpRequired) return { otp: res.challenge };
+    await completeSignIn(res as LoginResponse);
+  }, [completeSignIn]);
+
+  const verifyLoginOtp = useCallback(async (challengeToken: string, code: string) => {
+    // The device id, platform and model given with the password are used; they are not sent again.
+    const res = await api<LoginResponse>('/auth/login/verify-otp', { method: 'POST', auth: false, body: { challengeToken, code } });
+    await completeSignIn(res);
+  }, [completeSignIn]);
 
   const signOut = useCallback(async () => {
     // Send what can be sent. The rest stays on the phone and goes when this employee signs in again.
@@ -101,7 +118,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setStatus('signedOut');
   }, []);
 
-  const value = useMemo(() => ({ status, user, notice, signIn, signOut, refreshUser }), [status, user, notice, signIn, signOut, refreshUser]);
+  const signOutEverywhere = useCallback(async () => {
+    // Send what can be sent while this phone is still signed in; the rest stays queued for the next sign-in.
+    await withTimeout(flush().then(() => syncOutbox()), 10_000, 'flush timed out').catch(() => undefined);
+    // Refused (offline): nothing ends anywhere, and the employee is told instead of being signed out of this phone only.
+    await api('/auth/sessions/revoke-all', { method: 'POST', body: { confirm: true } });
+    await stopTracking({ reason: 'You signed out of all devices. Location tracking has stopped.', notify: false, byUser: true });
+    await clearCredentials();
+    setAccessTokenMemo(null);
+    queryClient.clear();
+    void reloadOutbox().catch(() => undefined);
+    setUser(null);
+    setNotice('You signed out of all devices. Sign in again to continue.');
+    setStatus('signedOut');
+  }, []);
+
+  const value = useMemo(() => ({ status, user, notice, signIn, verifyLoginOtp, signOut, signOutEverywhere, refreshUser }), [status, user, notice, signIn, verifyLoginOtp, signOut, signOutEverywhere, refreshUser]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

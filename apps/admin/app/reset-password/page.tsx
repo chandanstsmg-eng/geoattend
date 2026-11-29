@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { post } from '@/lib/api';
 import { Button, Callout, Field, InlineError, Input, Spinner } from '@/components/ui';
 import { AuthShell, clearHash, tokenFromHash } from '@/components/auth-shell';
+import { NewPasswordFields } from '@/components/otp';
+import { passwordProblem } from '@/lib/auth-flow';
 
 export default function ResetPasswordPage() {
   const [token, setToken] = useState<string | null>(null);
@@ -19,7 +21,8 @@ export default function ResetPasswordPage() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (pw !== again) return setError(new Error('The two passwords are not the same.'));
+    const problem = passwordProblem(pw, again);
+    if (problem) return setError(new Error(problem));
     setBusy(true);
     setError(null);
     try {
@@ -48,19 +51,14 @@ export default function ResetPasswordPage() {
             <p className="text-sm text-gray-700">Sign in to the TimeSync mobile app with your e-mail address and the new password.</p>
           ) : (
             <Link href="/login" className="block w-full rounded-md bg-accent-600 px-3.5 py-2 text-center text-sm font-semibold text-white hover:bg-accent-700">
-              Sign in
+              Back to sign in
             </Link>
           )}
         </div>
       );
     return (
       <form onSubmit={submit} className="space-y-4">
-        <Field label="New password" hint="At least 10 characters, with letters and numbers.">
-          <Input type="password" autoComplete="new-password" required minLength={10} value={pw} onChange={(e) => setPw(e.target.value)} />
-        </Field>
-        <Field label="New password again">
-          <Input type="password" autoComplete="new-password" required minLength={10} value={again} onChange={(e) => setAgain(e.target.value)} />
-        </Field>
+        <NewPasswordFields value={pw} again={again} onChange={setPw} onAgain={setAgain} />
         <InlineError error={error} />
         <Button type="submit" variant="primary" className="w-full" loading={busy}>
           Save new password

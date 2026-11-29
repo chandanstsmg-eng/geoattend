@@ -4,6 +4,25 @@ Migrations are the numbered files in `apps/api/src/db/migrations`. Each runs onc
 
 Before applying one to a database that matters, follow "Before any risky migration" in [RUNBOOK.md](RUNBOOK.md).
 
+## 050_otp_and_account_security
+
+One-time codes and account security (phase 16; [billing/DESIGN.md](billing/DESIGN.md) › OTP,
+[billing/API-CONTRACT-AUTH.md](billing/API-CONTRACT-AUTH.md)). 044–049 are reserved for the prod-audit session.
+
+- `otp_challenges`: purpose, channel, HMAC hashes of the code and destination (never the code), the destination
+  encrypted for "resend", expiry, attempts/max, resend time, consumed/superseded, decoy flag, ip, device id. Security
+  data with no company: only the owner login reaches it; the restricted login has no rights (listed as non-company data
+  in `test/isolation.test.ts`, like `platform_login_challenges`).
+- `users.email_verified_at`; `users.phone` + `users.phone_verified_at` — the **verified** sign-in/recovery mobile
+  (E.164, unique, set together). Profile contact phones are untouched and not copied (they were never verified).
+  Backfill: `email_verified_at` for people who already used a one-time link sent to their address.
+- `account_contact_changes` (pending e-mail/mobile change until its code is entered; company through the user, RLS like
+  `account_tokens`) and `account_deletion_requests` (`org_id`, RLS; one open request per person; never executed by the API).
+- `refresh_tokens.user_agent` (shown in the sessions list).
+- The company setting `security.loginOtp` (OFF | ADMINS | ALL) is an ordinary `application_settings` section; no row = OFF.
+- Rollback: [migrations/050_rollback.sql](migrations/050_rollback.sql) (loses open codes, verified mobiles and the
+  deletion-request history). Covered by `apps/api/test/migration-rollback-chain.test.ts`.
+
 ## 043_admin_sites_in_company
 
 A trigger on `administrator_profiles`: every entry of `site_ids` must be a workplace of the administrator's own company,

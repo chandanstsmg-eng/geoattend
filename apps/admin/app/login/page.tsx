@@ -6,6 +6,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Clock, MapPinned, ShieldCheck } from 'lucide-react';
 import { post } from '@/lib/api';
 import { safeNext } from '@/lib/safe-next';
+import type { Challenge } from '@/lib/auth-flow';
+import { OtpStep } from '@/components/otp';
 import { Button, Field, InlineError, Input } from '@/components/ui';
 import { Lockup } from '@/components/brand';
 
@@ -20,22 +22,57 @@ function LoginForm() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  // The company asks for a code after the password (security.loginOtp): no session exists until it is verified.
+  const [challenge, setChallenge] = useState<Challenge | null>(null);
+
+  const done = () => {
+    // Nothing cached for an earlier sign-in in this tab (another person, another company) may show.
+    qc.clear();
+    router.replace(safeNext(params.get('next'), '/'));
+  };
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      await post('/auth/login', { email, password, client: 'web' });
-      // Nothing cached for an earlier sign-in in this tab (another person, another company) may show.
-      qc.clear();
-      router.replace(safeNext(params.get('next'), '/'));
+      const r = await post<{ otpRequired?: boolean; challenge?: Challenge }>('/auth/login', { email, password, client: 'web' });
+      if (r.otpRequired && r.challenge) {
+        setChallenge(r.challenge);
+        setPassword('');
+        return;
+      }
+      done();
     } catch (err) {
       setError(err);
     } finally {
       setBusy(false);
     }
   }
+
+  if (challenge)
+    return (
+      <div>
+        <h2 className="mb-2 text-base font-semibold text-navy-800">Enter your sign-in code</h2>
+        <OtpStep
+          challenge={challenge}
+          onChallenge={setChallenge}
+          submitLabel="Sign in"
+          onVerify={async (code) => {
+            await post('/auth/login/verify-otp', { challengeToken: challenge.challengeToken, code });
+            done();
+          }}
+          intro={
+            <>
+              Your company asks for a code at every sign-in. We sent a {challenge.codeLength ?? 6}-digit code by {challenge.channel === 'SMS' ? 'text message' : 'e-mail'} to{' '}
+              <strong className="font-semibold text-gray-900">{challenge.destination}</strong>. It works for 5 minutes.
+            </>
+          }
+          onBack={() => setChallenge(null)}
+          backLabel="Start again"
+        />
+      </div>
+    );
 
   return (
     <form onSubmit={submit} className="space-y-4">

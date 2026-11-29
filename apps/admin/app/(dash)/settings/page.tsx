@@ -89,6 +89,43 @@ function DigestPreview() {
   );
 }
 
+interface DeletionRow { id: string; status: string; reason: string | null; requestedAt: string; resolutionNote: string | null; user: { id: string; email: string; fullName: string; role: string } }
+
+/** People who asked for their account to be deleted (Account & security). The API deletes nothing: the owner closes the
+ *  sign-in, removes what may be removed, and records the outcome here. */
+function DeletionRequestsCard() {
+  const qc = useQueryClient();
+  const rows = useQuery({ queryKey: ['deletion-requests'], queryFn: () => get<DeletionRow[]>('/auth/deletion-requests?status=OPEN') });
+  const resolve = useMutation({
+    meta: { success: 'Request updated', toastError: true },
+    mutationFn: (v: { id: string; status: 'ACKNOWLEDGED' | 'COMPLETED' | 'REJECTED' }) => post('/auth/deletion-requests/resolve', { id: v.id, status: v.status }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['deletion-requests'] }),
+  });
+  return (
+    <Card title="Account deletion requests" description="Attendance and payroll records are kept as the law requires; deactivate the person and remove the personal details that may go, then mark the request completed.">
+      <QueryState query={rows} isEmpty={(d) => d.length === 0} empty={<p className="text-sm text-gray-500">No open requests.</p>}>
+        {(list) => (
+          <ul className="divide-y divide-gray-100">
+            {list.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-center gap-3 py-2.5">
+                <div className="min-w-0 flex-1 text-sm">
+                  <p className="font-medium text-gray-900">{r.user.fullName} <span className="font-normal text-gray-500">{r.user.email}</span> {r.status === 'ACKNOWLEDGED' && <Badge tone="blue">Being handled</Badge>}</p>
+                  <p className="text-xs text-gray-500">Asked {new Date(r.requestedAt).toLocaleDateString('en-IN')}{r.reason ? ` · “${r.reason}”` : ''}</p>
+                </div>
+                <div className="flex gap-2">
+                  {r.status === 'REQUESTED' && <Button size="sm" onClick={() => resolve.mutate({ id: r.id, status: 'ACKNOWLEDGED' })}>Acknowledge</Button>}
+                  <Button size="sm" onClick={() => resolve.mutate({ id: r.id, status: 'REJECTED' })}>Decline</Button>
+                  <Button size="sm" variant="primary" onClick={() => resolve.mutate({ id: r.id, status: 'COMPLETED' })}>Mark completed</Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </QueryState>
+    </Card>
+  );
+}
+
 function CompanyCard() {
   const qc = useQueryClient();
   const org = useQuery({ queryKey: ['organization'], queryFn: () => get('/organization') });
@@ -174,6 +211,19 @@ export default function SettingsPage() {
         {(d: any) => (
           <div className="max-w-4xl space-y-6" role="tabpanel" aria-label={SECTIONS.find((s) => s.value === section)?.label}>
             <div className={vis('company')}><CompanyCard /></div>
+            <Card title="Sign-in security" description="Ask for a one-time code, sent by e-mail (or text message to a verified mobile), after the password." className={vis('company')}>
+              <SectionForm section="security" value={{ loginOtp: 'OFF', ...(d.settings.security ?? {}) }}>
+                {(v, setV) => (
+                  <Field label="Code at sign-in" hint="Owners can always sign in: the code goes to the sign-in e-mail. Each person can add a mobile number under Account & security.">
+                    <Select value={v.loginOtp} onChange={(e) => setV({ ...v, loginOtp: e.target.value })}>
+                      <option value="OFF">Not asked (password only)</option>
+                      <option value="ADMINS">Owners, managers, supervisors and accountants</option>
+                      <option value="ALL">Everyone, including employees in the mobile app</option>
+                    </Select>
+                  </Field>
+                )}
+              </SectionForm>
+            </Card>
             <Card title="Integrations" description="Configured on the server by whoever deploys TimeSync" className={vis('company')}>
               <ul className="flex flex-wrap gap-2 text-sm" aria-label="Integration status">
                 <Integration state={mapsConfigured ? 'on' : 'off'} label="Google Maps" />
@@ -385,6 +435,7 @@ export default function SettingsPage() {
                 </SectionForm>
               </Card>
 
+              <div className={vis('privacy')}><DeletionRequestsCard /></div>
               <Card title="Data retention" className={vis('privacy')}>
                 <SectionForm section="retention" value={d.settings.retention}>
                   {(v, setV) => (
