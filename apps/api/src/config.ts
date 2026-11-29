@@ -355,12 +355,16 @@ export function paymentConfigErrors(env: Record<string, string | undefined>, pro
   else if (hook === secret) e.push('RAZORPAY_WEBHOOK_SECRET must be different from RAZORPAY_KEY_SECRET.');
   return e;
 }
-/** E-mail rules for production (lib/email). Nothing is required while EMAIL_PROVIDER is unset (mail is then held, not sent). */
+/**
+ * E-mail rules for production (lib/email). A provider that really sends is required: sign-up and password reset send
+ * a code or link by e-mail, and billing sends invoices and reminders, so without one nobody could sign up. Unset
+ * EMAIL_PROVIDER with SMTP_URL set still means smtp (older deployments).
+ */
 function emailConfigErrors(get: (k: string) => string) {
   const e: string[] = [];
   const explicit = get('EMAIL_PROVIDER').toLowerCase();
   const address = /^(?:[^<>]*<)?[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+>?$/;
-  if (explicit && !['smtp', 'ses', 'postmark', 'outbox'].includes(explicit)) e.push('EMAIL_PROVIDER must be ses, smtp or postmark.');
+  if (!explicit && !get('SMTP_URL')) e.push('EMAIL_PROVIDER is required in production (ses, smtp or postmark): sign-up codes, password resets and billing mail are sent by e-mail.');  if (explicit && !['smtp', 'ses', 'postmark', 'outbox'].includes(explicit)) e.push('EMAIL_PROVIDER must be ses, smtp or postmark.');
   if (explicit === 'outbox') e.push('EMAIL_PROVIDER=outbox never sends mail and is for development and tests only: use ses, smtp or postmark.');
   if (explicit === 'ses') {
     if (!get('AWS_ACCESS_KEY_ID') || !get('AWS_SECRET_ACCESS_KEY')) e.push('AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY are required with EMAIL_PROVIDER=ses (an IAM user allowed ses:SendEmail and ses:SendRawEmail only).');

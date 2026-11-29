@@ -17,6 +17,7 @@ const run = promisify(execFile);
 /** A complete Vercel production environment (throw-away values, never used anywhere). */
 const vercel: Record<string, string> = {
   NODE_ENV: 'production',
+  EMAIL_PROVIDER: 'smtp', SMTP_URL: 'smtps://mailer:Sm7pPassValue@smtp.timesync.in:465', EMAIL_FROM: 'TimeSync <no-reply@timesync.in>', // production needs a provider that sends (sign-up codes)
   VERCEL: '1',
   JWT_SECRET: 'Qm7vX2pL9tR4wZ8kN3bF6hJ1sD5gA0cYeU',
   STORAGE_SIGNING_KEY: 'Hn4Tq8Wz2Lp6Xv0Rb3Mk7Js1Fd9Gc5YaEu',

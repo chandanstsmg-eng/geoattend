@@ -11,6 +11,7 @@ import { API_ROOT } from '../src/config.js';
 const run = promisify(execFile);
 const good: Record<string, string> = {
   NODE_ENV: 'production',
+  EMAIL_PROVIDER: 'smtp', SMTP_URL: 'smtps://mailer:Sm7pPassValue@smtp.timesync.in:465', EMAIL_FROM: 'TimeSync <no-reply@timesync.in>', // production needs a provider that sends (sign-up codes)
   JWT_SECRET: 'k3Vq9xPz1LmT7wRb2YcN8dFh4JsG6aUe0QoZ',
   STORAGE_SIGNING_KEY: 'Yt5Rn2Kd8WqB3vLx7PzH1cMf9SgJ4aEu6ToI',
   FIELD_ENCRYPTION_KEY: 'I4k/RIBn7YjzoAXt2LHhyoIKLCQPz1kjPW0rUz+0AUU=', // required since migration 036 (bank account numbers)
@@ -47,8 +48,49 @@ describe('pre-deployment configuration check', () => {
     const r = await check(good);
     expect(r.code).toBe(0);
     expect(r.out).toContain('OK');
-    expect(r.out).toMatch(/NOT configured\s+SMTP/);
+    expect(r.out).toMatch(/configured\s+E-mail \(EMAIL_PROVIDER=smtp, SMTP_URL\)/);
+    expect(r.out).not.toMatch(/NOT configured\s+E-mail \(/);
+    expect(r.out).toMatch(/NOT configured\s+Online payments \(PAYMENT_GATEWAY=unset\)/);
+    expect(r.out).toMatch(/NOT configured\s+SMS codes \(SMS_PROVIDER=unset\)/);
     expect(r.out).toContain('payroll off');
+  }, 60_000);
+
+  it('understands EMAIL_PROVIDER, PAYMENT_GATEWAY / RAZORPAY_* and SMS_PROVIDER, never printing their secrets', async () => {
+    const r = await check({
+      ...good,
+      EMAIL_PROVIDER: 'postmark',
+      EMAIL_FROM: 'TimeSync <no-reply@geoattend.in>',
+      POSTMARK_SERVER_TOKEN: 'pm-token-that-must-not-leak',
+      EMAIL_WEBHOOK_USER: 'hook',
+      EMAIL_WEBHOOK_PASSWORD: 'hook-password-that-must-not-leak',
+      PAYMENT_GATEWAY: 'razorpay',
+      RAZORPAY_KEY_ID: 'rzp_live_ABCDEFGHIJ1234',
+      RAZORPAY_KEY_SECRET: 'rzp-secret-that-must-not-leak',
+      RAZORPAY_WEBHOOK_SECRET: 'rzp-webhook-secret-that-must-not-leak',
+      SMS_PROVIDER: 'msg91',
+    });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toMatch(/configured\s+E-mail \(EMAIL_PROVIDER=postmark, POSTMARK_SERVER_TOKEN\)/);
+    expect(r.out).toMatch(/configured\s+E-mail bounce webhook/);
+    expect(r.out).toMatch(/configured\s+Online payments \(PAYMENT_GATEWAY=razorpay/);
+    expect(r.out).toMatch(/configured\s+SMS codes \(SMS_PROVIDER=msg91\)/);
+    expect(r.out).not.toMatch(/NOT configured\s+(E-mail|Online payments|SMS)/);
+    for (const secret of ['pm-token-that', 'hook-password-that', 'rzp-secret-that', 'rzp-webhook-secret-that']) expect(r.out).not.toContain(secret);
+  }, 60_000);
+
+  it('refuses a production server without an e-mail provider (nobody could sign up)', async () => {
+    const { EMAIL_PROVIDER: _p, SMTP_URL: _s, ...noMail } = good;
+    const r = await check(noMail);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('EMAIL_PROVIDER is required in production');
+    expect(r.out).toMatch(/NOT configured\s+E-mail \(EMAIL_PROVIDER=none\)/);
+  }, 60_000);
+
+  it('refuses the development-only e-mail outbox and mock gateway in production', async () => {
+    const r = await check({ ...good, EMAIL_PROVIDER: 'outbox', PAYMENT_GATEWAY: 'mock' });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('EMAIL_PROVIDER=outbox');
+    expect(r.out).toContain('PAYMENT_GATEWAY=mock');
   }, 60_000);
 
   it('accepts payroll switched on in production and says so', async () => {

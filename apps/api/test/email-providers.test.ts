@@ -133,7 +133,13 @@ describe('production configuration', () => {
   const errs = (env: Record<string, string>) => productionConfigErrors(env).filter((e) => /EMAIL|SMTP|POSTMARK|SES_|AWS_|WEBHOOK/.test(e));
   const ses = { EMAIL_PROVIDER: 'ses', EMAIL_FROM: 'TimeSync <no-reply@mail.timesync.in>', EMAIL_FROM_BILLING: 'TimeSync Billing <billing@mail.timesync.in>', AWS_ACCESS_KEY_ID: 'AKIA0000000000000000', AWS_SECRET_ACCESS_KEY: 'k'.repeat(40), SES_CONFIGURATION_SET: 'timesync-transactional', EMAIL_WEBHOOK_SNS_TOPIC_ARN: 'arn:aws:sns:ap-south-1:123456789012:timesync-ses-events' };
 
-  it('nothing is required while EMAIL_PROVIDER is unset', () => expect(errs({})).toEqual([]));
+  it('production refuses to start without a provider that sends (sign-up codes, resets and billing mail need one)', () => {
+    expect(errs({}).join()).toMatch(/EMAIL_PROVIDER is required in production/);
+    expect(errs({ EMAIL_PROVIDER: 'none' }).join()).toMatch(/must be ses, smtp or postmark/);
+    expect(errs({ EMAIL_PROVIDER: 'outbox' }).join()).toMatch(/outbox never sends/);
+    // Older deployments: SMTP_URL alone still selects smtp.
+    expect(errs({ SMTP_URL: 'smtps://u:p@smtp.timesync.in:465' })).toEqual([]);
+  });
   it('a complete SES setup passes', () => expect(errs(ses)).toEqual([]));
   it('SES needs keys, the configuration set and the SNS topic; never the test API address', () => {
     expect(errs({ ...ses, AWS_SECRET_ACCESS_KEY: '' }).join()).toMatch(/AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY/);
