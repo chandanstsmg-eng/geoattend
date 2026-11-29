@@ -13,6 +13,9 @@ import { getTenantPool, one, q, tx, withOrg } from '../src/db/pool.js';
 import { createApp } from '../src/app.js';
 import { signAccessToken } from '../src/lib/auth.js';
 import { registry } from '../src/lib/http.js';
+import { billingDocs } from './billing-fixture.js';
+
+let aBilling: { invoice: string; receipt: string };
 import { createTestDatabase, PASSWORD } from './helpers.js';
 import { auditCompany, bearer, carries, filled, send, wideQuery, type Agent, type AuditCompany } from './audit-tenant-fixture.js';
 
@@ -26,6 +29,7 @@ beforeAll(async () => {
   app = createApp();
   A = await auditCompany(app, 'Alpha');
   B = await auditCompany(app, 'Bravo');
+  aBilling = await billingDocs(A.orgId, A.tag);
 }, 240_000);
 afterAll(async () => {
   await db.drop();
@@ -56,6 +60,7 @@ const aIds = () => {
   for (const [k, v] of Object.entries(A.siteY)) add(k, v);
   add('workplace', A.X.wpId); add('shift', A.X.shiftId);
   for (const a of [A.owner, A.manager, A.accountant, A.sup1, A.sup2]) add('admin', a.id);
+  add('invoice', aBilling.invoice); add('receipt', aBilling.receipt);
   return ids;
 };
 

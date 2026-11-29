@@ -171,9 +171,10 @@ describe('accountants', () => {
       if (allowed && res.status === 403) wrong.push(`${r.def.method.toUpperCase()} ${r.fullPath} → 403 ${res.body?.error?.code} (allowed for accountants)`);
     }
     expect(wrong).toEqual([]);
-    // The list is short and deliberate: pay matters (payroll, advances and loans), employees read-only, their own account.
+    // The list is short and deliberate: pay matters (payroll, advances and loans), employees read-only, their own account,
+    // and the company's TimeSync billing read-only (invoices, receipts, schedule).
     const allowedPaths = routes.filter((r) => r.def.access === 'admin' && allowedRoles(r.def).includes('ACCOUNTANT')).map((r) => r.fullPath);
-    expect(allowedPaths.every((p) => /^\/api\/v1\/(payroll|loans|employees|notifications|reports\/monthly|team\/me)/.test(p))).toBe(true);
+    expect(allowedPaths.every((p) => /^\/api\/v1\/(payroll|loans|employees|notifications|reports\/monthly|team\/me|billing\/)/.test(p))).toBe(true);
   });
 
   it('read employees company-wide but change nothing about them', async () => {

@@ -30,7 +30,9 @@ const NOT_TENANT_DATA = ['schema_migrations', 'job_state', 'job_failures', 'job_
   // Photo bytes for STORAGE_DRIVER=db (migration 040): reached only by the owner login through signed tokens; the company login has no access.
   'stored_objects',
   // Addresses that bounced or complained (migration 053): platform data, checked by the e-mail sender on the owner login.
-  'email_suppressions'];
+  'email_suppressions',
+  // Billing plans and the gap-free invoice number counters (migration 051) are the platform's, not any company's.
+  'billing_plans', 'invoice_sequences'];
 
 async function company(name: string, orgId?: string) {
   const org = orgId ?? (await one(`INSERT INTO organizations (name) VALUES ($1) RETURNING id`, [name])).id;

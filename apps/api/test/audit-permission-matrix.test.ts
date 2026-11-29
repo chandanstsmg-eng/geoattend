@@ -308,6 +308,44 @@ const MATRIX = `
   GET    /api/v1/platform/settings                                  PLATFORM
   PUT    /api/v1/platform/settings                                  PLATFORM
   GET    /api/v1/platform/audit                                     PLATFORM
+  GET    /api/v1/billing/summary                                    OA
+  GET    /api/v1/billing/schedule                                   OA
+  GET    /api/v1/billing/invoices                                   OA
+  GET    /api/v1/billing/invoices/:id                               OA
+  GET    /api/v1/billing/invoices/:id/pdf                           OA
+  GET    /api/v1/billing/receipts                                   OA
+  GET    /api/v1/billing/receipts/:id/pdf                           OA
+  GET    /api/v1/billing/payments                                   OA
+  GET    /api/v1/billing/profile                                    OA
+  PUT    /api/v1/billing/profile                                    O
+  GET    /api/v1/billing/payment-instructions                       OA
+  GET    /api/v1/platform/billing/dashboard                         PLATFORM
+  GET    /api/v1/platform/billing/plans                             PLATFORM
+  POST   /api/v1/platform/billing/plans                             PLATFORM
+  GET    /api/v1/platform/billing/plans/:id                         PLATFORM
+  PATCH  /api/v1/platform/billing/plans/:id                         PLATFORM
+  GET    /api/v1/platform/billing/companies                         PLATFORM
+  GET    /api/v1/platform/billing/companies/:id                     PLATFORM
+  POST   /api/v1/platform/billing/companies/:id/subscriptions       PLATFORM
+  POST   /api/v1/platform/billing/companies/:id/subscription/extend PLATFORM
+  POST   /api/v1/platform/billing/companies/:id/subscription/renew  PLATFORM
+  POST   /api/v1/platform/billing/companies/:id/subscription/suspend PLATFORM
+  POST   /api/v1/platform/billing/companies/:id/subscription/reactivate PLATFORM
+  POST   /api/v1/platform/billing/companies/:id/subscription/cancel PLATFORM
+  PUT    /api/v1/platform/billing/companies/:id/billing-profile     PLATFORM
+  PATCH  /api/v1/platform/billing/companies/:id/instalments/:instalmentId PLATFORM
+  POST   /api/v1/platform/billing/companies/:id/instalments/:instalmentId/waive PLATFORM
+  POST   /api/v1/platform/billing/companies/:id/instalments/:instalmentId/invoice PLATFORM
+  POST   /api/v1/platform/billing/companies/:id/invoices/:invoiceId/void PLATFORM
+  POST   /api/v1/platform/billing/companies/:id/sync                PLATFORM
+  GET    /api/v1/platform/billing/invoices                          PLATFORM
+  GET    /api/v1/platform/billing/invoices/:id/pdf                  PLATFORM
+  GET    /api/v1/platform/billing/receipts/:id/pdf                  PLATFORM
+  GET    /api/v1/platform/billing/settings                          PLATFORM
+  PUT    /api/v1/platform/billing/settings/seller                   PLATFORM
+  PUT    /api/v1/platform/billing/settings/reminders                PLATFORM
+  PUT    /api/v1/platform/billing/settings/invoicing                PLATFORM
+  POST   /api/v1/platform/billing/run                               PLATFORM
 `;
 
 type Who = 'none' | 'E' | 'S' | 'M' | 'A' | 'O' | 'P';
@@ -401,6 +439,8 @@ async function recordsOf(emp: { id: string }, label: string): Promise<Record<Sco
     [base.orgId, emp.id, `${label} loan`],
   );
   return {
+    // Billing documents belong to the company, not to a person: nobody's in particular (supervisors are refused them anyway).
+    invoice: crypto.randomUUID(), receipt: crypto.randomUUID(),
     employee: emp.id, workplace: base.workplaceId, shift: base.shiftId, session: s.id, attendance: att.id, review: review.id, leave: leave.id, device: device.id,
     holiday: crypto.randomUUID(), notification: notification.id, payslip: payslip.id, adjustment: adjustment.id, admin: base.adminId, task: task.id, sos: sos.id,
     broadcast: broadcast.id, overtime: overtime.id, loan: loan.id,
@@ -473,7 +513,7 @@ describe('the permission matrix', () => {
       // Every company route an administrator may use is open to the owner.
       if ([...roles].some((r) => r !== 'E') && !roles.has('O')) bad.push(`${k}: owners can do everything in their company`);
       // Accountant: pay matters only (payroll, pay identity, loans), employees read-only, monthly totals, own account and inbox.
-      if (roles.has('A') && !/^\/api\/v1\/(payroll|loans|employees\/(:id\/pay-identity|pay-identity|agencies|:id$|$)|reports\/monthly|notifications|auth\/|me\/privacy-notice|team\/me\/away)/.test(path)) bad.push(`${k}: accountants are pay-only`);
+      if (roles.has('A') && !/^\/api\/v1\/(payroll|loans|employees\/(:id\/pay-identity|pay-identity|agencies|:id$|$)|reports\/monthly|billing\/|notifications|auth\/|me\/privacy-notice|team\/me\/away)/.test(path)) bad.push(`${k}: accountants are pay-only`);
       if (roles.has('A') && path.startsWith('/api/v1/employees') && !k.startsWith('GET') && !path.includes('pay-identity')) bad.push(`${k}: accountants read employees, they do not change them`);
       // Supervisors and managers: never pay, never company setup, never the team of administrators.
       for (const r of ['S', 'M']) {
