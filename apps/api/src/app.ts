@@ -46,6 +46,7 @@ import { analyticsRouter } from './modules/reports/analytics.routes.js';
 import { meStatementRouter, statementRouter } from './modules/reports/statement.js';
 import { hasOpsToken, opsRouter } from './modules/ops/ops.routes.js';
 import { platformAuthRouter, platformRouter } from './modules/platform/platform.routes.js';
+import { emailEventsRouter, emailPlatformRouter } from './modules/email-events/email-events.routes.js';
 
 export function createApp() {
   const app = express();
@@ -193,7 +194,9 @@ export function createApp() {
   // The console's refresh has the same dedicated limits as company sign-ins (lib/rate-limits.ts).
   app.post('/api/v1/platform/auth/refresh', ...refreshLimiters(PLATFORM_REFRESH_COOKIE));
   app.use('/api/v1/platform/auth', platformAuthRouter);
+  app.use('/api/v1/platform/email', emailPlatformRouter);
   app.use('/api/v1/platform', platformRouter);
+  app.use('/api/v1/email-events', emailEventsRouter);
   if (config.demoMode) app.use('/api/v1/demo', demoRouter);
 
   // The API map is for development; production does not publish it.
