@@ -39,7 +39,16 @@ export interface Me {
 export type SubscriptionState = 'ACTIVE' | 'TRIAL' | 'EXPIRING' | 'GRACE' | 'EXPIRED';
 export interface Plan {
   edition: { code: string; name: string };
-  subscription: { status: 'TRIAL' | 'ACTIVE' | 'CANCELLED'; startsOn: string | null; endsOn: string | null; state: SubscriptionState; daysLeft: number | null; readOnly: boolean };
+  subscription: {
+    status: 'TRIAL' | 'ACTIVE' | 'CANCELLED';
+    startsOn: string | null;
+    endsOn: string | null;
+    state: SubscriptionState;
+    daysLeft: number | null;
+    readOnly: boolean;
+    /** Payment standing (billing-core, API-CONTRACT-CORE.md); absent on servers without billing. */
+    billing?: { paymentPending: boolean; amountDuePaise: number; nextDueOn: string | null; pastDueSince: string | null; readOnly: boolean };
+  };
   limits?: { employees: number | null; supervisors: number | null };
   usage?: { employees: number; supervisors: number; owners: number };
 }

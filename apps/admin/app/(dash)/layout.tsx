@@ -7,6 +7,7 @@ import {
   Bell,
   Building2,
   Calculator,
+  CreditCard,
   CalendarClock,
   CalendarDays,
   CalendarRange,
@@ -105,6 +106,7 @@ const NAV: NavGroup[] = [
     title: 'Administration',
     items: [
       { href: '/settings', label: 'Settings', icon: Settings },
+      { href: '/billing', label: 'Billing', icon: CreditCard },
       { href: '/audit', label: 'Audit log', icon: ShieldCheck },
       { href: '/privacy', label: 'Privacy policy', icon: Lock },
     ],
@@ -493,6 +495,7 @@ function Shell({ children, me }: { children: ReactNode; me: Me }) {
       </header>
       {ops && <SosBanner />}
       <SubscriptionBanner plan={me.plan} isOwner={isOwner} />
+      <PaymentPendingBanner me={me} role={role} />
       {me.sampleData && <SampleBanner />}
       <main id="main" tabIndex={-1} inert={open || undefined} className="mx-auto max-w-[1600px] outline-none px-4 pb-[max(2rem,env(safe-area-inset-bottom))] pt-5 sm:px-6 lg:px-8 lg:pt-6">{path === '/' && homeFor(role) !== '/' ? <Spinner label="Opening your dashboard…" /> : closed ? <NotForRole role={role} /> : children}</main>
       <AwayDialog open={awayOpen} onOpenChange={setAwayOpen} />
@@ -556,6 +559,7 @@ import { ChangePassword } from '@/components/change-password';
 import { SessionsDialog } from '@/components/sessions-dialog';
 import { usePayrollApprovals } from '@/components/payroll-approvals';
 import { SubscriptionBanner } from '@/components/subscription-banner';
+import { PaymentPendingBanner } from '@/components/billing/company-banner';
 
 export default function DashLayout({ children }: { children: ReactNode }) {
   const me = useQuery({ queryKey: ['me'], queryFn: () => get<Me>('/auth/me'), retry: false, staleTime: 5 * 60_000 });
