@@ -25,8 +25,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   return {
     ...config,
     name: variant === 'production' ? 'TimeSync' : variant === 'preview' ? 'TimeSync (Preview)' : 'TimeSync (Dev)',
-    slug: 'geoattend',
-    scheme: 'geoattend',
+    slug: 'timesync',
+    scheme: 'timesync',
     version: '1.0.0',
     orientation: 'portrait',
     icon: './assets/icon.png',
@@ -34,7 +34,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     platforms: ['android', 'ios'],
     ios: {
       supportsTablet: false,
-      bundleIdentifier: isProduction ? 'com.geoattend.employee' : `com.geoattend.employee.${variant}`,
+      bundleIdentifier: isProduction ? 'com.dhishaai.timesync' : `com.dhishaai.timesync.${variant}`,
       infoPlist: {
         UIBackgroundModes: ['location'],
         NSLocationWhenInUseUsageDescription:
@@ -46,7 +46,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       },
     },
     android: {
-      package: isProduction ? 'com.geoattend.employee' : `com.geoattend.employee.${variant}`,
+      package: isProduction ? 'com.dhishaai.timesync' : `com.dhishaai.timesync.${variant}`,
       // Saved locations and photos must not leave the phone through Android's cloud backup.
       allowBackup: false,
       adaptiveIcon: {

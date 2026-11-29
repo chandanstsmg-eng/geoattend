@@ -9,7 +9,9 @@ import { logger } from './lib/logger.js';
 import { HttpError, isDatabaseUnavailable } from './lib/errors.js';
 import { buildOpenApi } from './lib/openapi.js';
 import { getPool } from './db/pool.js';
+import crypto from 'node:crypto';
 import { jobHealth } from './modules/jobs/runner.js';
+import { sweepOnce } from './modules/jobs/sweeper.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { meRouter } from './modules/employees/me.routes.js';
 import { employeesRouter } from './modules/employees/employees.routes.js';
@@ -119,6 +121,22 @@ export function createApp() {
     try {
       if (!hasOpsToken(req)) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'No such endpoint' } });
       res.json(await jobHealth());
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // For hosts that cannot keep a worker running (Vercel): a scheduler calls this to run the jobs that are due.
+  // Absent unless CRON_SECRET is set, and to anyone without it. Jobs hold leases, so overlapping calls are harmless.
+  app.get('/health/sweep', async (req, res, next) => {
+    try {
+      const want = config.jobs.cronSecret;
+      const got = String(req.headers.authorization ?? '').replace(/^Bearer /, '');
+      const ok = !!want && got.length === want.length && crypto.timingSafeEqual(Buffer.from(got), Buffer.from(want));
+      if (!ok) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'No such endpoint' } });
+      const t0 = Date.now();
+      await sweepOnce();
+      res.json({ ok: true, ms: Date.now() - t0 });
     } catch (err) {
       next(err);
     }

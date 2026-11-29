@@ -83,7 +83,7 @@ export const config = {
   photoAutoDeleteEnabled: bool('PHOTO_AUTO_DELETE_ENABLED', false),
 
   storage: {
-    driver: str('STORAGE_DRIVER', 'local') as 'local' | 's3',
+    driver: str('STORAGE_DRIVER', 'local') as 'local' | 's3' | 'db',
     signingKey: str('STORAGE_SIGNING_KEY'),
     localDir: path.resolve(REPO_ROOT, str('STORAGE_LOCAL_DIR', 'data/photos')),
     s3Bucket: str('S3_BUCKET'),
@@ -138,6 +138,8 @@ export const config = {
   jobs: {
     /** false: this process serves requests only, and `npm run worker` runs the jobs. */
     enabled: bool('JOBS_ENABLED', true),
+    /** Shared secret for GET /health/sweep (Vercel Cron sends it as a Bearer token). Unset: that endpoint does not exist. */
+    cronSecret: str('CRON_SECRET'),
     leaseSeconds: int('JOB_LEASE_SECONDS', 300),
     /** A job still running after this is recorded as failed, so one stuck call cannot stop every job behind it. */
     timeoutMs: int('JOB_TIMEOUT_MS', 600_000),
