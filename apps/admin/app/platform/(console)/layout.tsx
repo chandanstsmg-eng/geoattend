@@ -8,6 +8,7 @@ import { ApiError, pget, ppost, type PlatformAdmin } from '@/lib/platform-api';
 import { Button, Card, cx, ErrorState, Field, InlineError, Input, Spinner } from '@/components/ui';
 import { Lockup } from '@/components/brand';
 import { TwoFactorEnrol } from '@/components/platform-two-factor';
+import { PlatformRangeProvider } from '@/components/platform-shell/range-context';
 
 const NAV = [
   { href: '/platform', label: 'Overview' },
@@ -111,7 +112,9 @@ export default function PlatformLayout({ children }: { children: ReactNode }) {
           </div>
         </div>
       </header>
-      <main className="mx-auto max-w-[1400px] px-4 py-6 sm:px-6 lg:px-8">{children}</main>
+      <main className="mx-auto max-w-[1400px] px-4 py-6 sm:px-6 lg:px-8">
+        <PlatformRangeProvider>{children}</PlatformRangeProvider>
+      </main>
     </div>
   );
 }

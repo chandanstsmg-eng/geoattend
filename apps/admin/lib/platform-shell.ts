@@ -1,0 +1,174 @@
+/**
+ * Pure helpers for the platform console shell (components/platform-shell): the global date range, the greeting,
+ * relative times and notification grouping. No browser or React code, so they are tested directly.
+ */
+
+export const RANGES = ['7d', '30d', '90d', '6m', '12m', 'custom'] as const;
+export type PlatformRangeKey = (typeof RANGES)[number];
+export const PRESET_RANGES = RANGES.filter((r): r is Exclude<PlatformRangeKey, 'custom'> => r !== 'custom');
+export const RANGE_LABEL: Record<PlatformRangeKey, string> = {
+  '7d': '7 days',
+  '30d': '30 days',
+  '90d': '90 days',
+  '6m': '6 months',
+  '12m': '12 months',
+  custom: 'Custom',
+};
+export const DEFAULT_RANGE: PlatformRangeKey = '30d';
+/** The API refuses a custom range longer than this. */
+export const MAX_RANGE_DAYS = 3 * 366;
+
+export interface PlatformRangeValue {
+  range: PlatformRangeKey;
+  /** YYYY-MM-DD, only with range 'custom'. */
+  from?: string;
+  to?: string;
+}
+
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+const DAY_MS = 86_400_000;
+
+/** A real calendar day written YYYY-MM-DD (2026-02-30 is not). */
+export function isIsoDay(v: unknown): v is string {
+  if (typeof v !== 'string' || !ISO_DAY.test(v)) return false;
+  const t = Date.parse(`${v}T00:00:00Z`);
+  return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === v;
+}
+
+/** Why a custom range is refused, or null when it is fine. */
+export function customRangeError(from: string | undefined, to: string | undefined): string | null {
+  if (!from || !to) return 'Choose both a start and an end date.';
+  if (!isIsoDay(from) || !isIsoDay(to)) return 'Use real dates.';
+  if (from > to) return 'The start date is after the end date.';
+  const days = (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS + 1;
+  if (days > MAX_RANGE_DAYS) return 'A range can be at most 3 years.';
+  return null;
+}
+
+/** Reads a range from anything shaped like { range, from, to } (URL parameters, stored JSON). Invalid → null. */
+export function normaliseRange(input: { range?: unknown; from?: unknown; to?: unknown } | null | undefined): PlatformRangeValue | null {
+  if (!input || typeof input !== 'object') return null;
+  const r = input.range;
+  if (r === 'custom' || (r === undefined && input.from !== undefined && input.to !== undefined)) {
+    const from = typeof input.from === 'string' ? input.from : undefined;
+    const to = typeof input.to === 'string' ? input.to : undefined;
+    return customRangeError(from, to) ? null : { range: 'custom', from, to };
+  }
+  return typeof r === 'string' && (PRESET_RANGES as readonly string[]).includes(r) ? { range: r as PlatformRangeKey } : null;
+}
+
+/** A range from a URL query string (?range=90d or ?range=custom&from=…&to=…, or just from+to). */
+export function rangeFromSearch(search: string): PlatformRangeValue | null {
+  const p = new URLSearchParams(search);
+  if (!p.has('range') && !(p.has('from') && p.has('to'))) return null;
+  return normaliseRange({ range: p.get('range') ?? undefined, from: p.get('from') ?? undefined, to: p.get('to') ?? undefined });
+}
+
+/** The query string the insights API takes: "range=30d" or "from=2026-01-01&to=2026-03-31". */
+export function rangeQuery(v: PlatformRangeValue): string {
+  if (v.range === 'custom' && v.from && v.to) return `from=${v.from}&to=${v.to}`;
+  return `range=${v.range === 'custom' ? DEFAULT_RANGE : v.range}`;
+}
+
+/** Writes the range into an existing query string, keeping the other parameters. */
+export function searchWithRange(search: string, v: PlatformRangeValue): string {
+  const p = new URLSearchParams(search);
+  p.delete('range');
+  p.delete('from');
+  p.delete('to');
+  p.set('range', v.range);
+  if (v.range === 'custom' && v.from && v.to) {
+    p.set('from', v.from);
+    p.set('to', v.to);
+  }
+  const s = p.toString();
+  return s ? `?${s}` : '';
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const shortDay = (iso: string) => {
+  const [y, m, d] = iso.split('-').map(Number);
+  return `${d} ${MONTHS[(m ?? 1) - 1]} ${y}`;
+};
+/** "Last 30 days", or "1 Jan 2026 – 31 Mar 2026". */
+export function rangeLabel(v: PlatformRangeValue): string {
+  if (v.range === 'custom' && v.from && v.to) return `${shortDay(v.from)} – ${shortDay(v.to)}`;
+  return `Last ${RANGE_LABEL[v.range === 'custom' ? DEFAULT_RANGE : v.range]}`;
+}
+
+// ── Time in India ──
+const IST_OFFSET_MS = 330 * 60_000;
+/** The hour (0–23) in India at this instant. */
+export const istHour = (at: Date) => new Date(at.getTime() + IST_OFFSET_MS).getUTCHours();
+/** Today's date in India, YYYY-MM-DD. */
+export const istToday = (at: Date) => new Date(at.getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
+
+/** By the hour in India: morning 05–11, afternoon 12–16, evening 17–21, otherwise "Working late". */
+export function greeting(at: Date): string {
+  const h = istHour(at);
+  if (h >= 5 && h < 12) return 'Good morning';
+  if (h >= 12 && h < 17) return 'Good afternoon';
+  if (h >= 17 && h < 22) return 'Good evening';
+  return 'Working late';
+}
+
+/** First name for the greeting ("Asha" from "Asha Rao"); empty when there is none. */
+export const firstName = (fullName: string | null | undefined) => (fullName ?? '').trim().split(/\s+/)[0] ?? '';
+
+/** Up to two initials for an avatar. */
+export function initials(fullName: string | null | undefined, email?: string): string {
+  const parts = (fullName ?? '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) return (parts[0]![0]! + parts[parts.length - 1]![0]!).toUpperCase();
+  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
+  return (email ?? '?').slice(0, 1).toUpperCase();
+}
+
+/** "just now", "4 min ago", "3 h ago", "2 days ago"; older than a week → null (show the date instead). */
+export function relativeTime(iso: string | null | undefined, now: Date): string | null {
+  if (!iso) return null;
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return null;
+  const s = Math.round((now.getTime() - t) / 1000);
+  if (s < 45) return 'just now';
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h} h ago`;
+  const d = Math.round(h / 24);
+  if (d <= 7) return `${d} day${d === 1 ? '' : 's'} ago`;
+  return null;
+}
+
+// ── Health ──
+export type HealthLevel = 'ok' | 'degraded' | 'down' | 'unknown';
+export interface HealthLike {
+  api?: unknown;
+  database?: { ok?: boolean | null } | null;
+  jobs?: Array<{ lastStatus?: string | null; overdue?: boolean | null }> | null;
+  email?: { configured?: boolean | null; failures24h?: number | null } | null;
+  backup?: { ageHours?: number | null } | null;
+}
+
+/**
+ * One level for the header dot. Green only when the API answered and the database check itself said ok and no
+ * job is failing or overdue; a failed database check is down; a failing job, mail failures or no mail provider
+ * is degraded; anything not verified is unknown.
+ */
+export function healthLevel(h: HealthLike | null | undefined): HealthLevel {
+  if (!h) return 'unknown';
+  const apiOk = h.api === 'ok' || h.api === true;
+  if (!apiOk) return 'unknown';
+  if (h.database?.ok === false) return 'down';
+  if (h.database?.ok !== true) return 'unknown';
+  const jobs = Array.isArray(h.jobs) ? h.jobs : [];
+  const failing = jobs.some((j) => j.overdue === true || (j.lastStatus != null && !/^(ok|succeeded|success|done|completed)$/i.test(j.lastStatus)));
+  if (failing) return 'degraded';
+  if ((h.email?.failures24h ?? 0) > 0 || h.email?.configured === false) return 'degraded';
+  return 'ok';
+}
+export const HEALTH_LABEL: Record<HealthLevel, string> = {
+  ok: 'All systems verified',
+  degraded: 'Needs attention',
+  down: 'Outage detected',
+  unknown: 'Status not verified',
+};
