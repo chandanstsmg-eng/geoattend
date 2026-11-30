@@ -1,6 +1,7 @@
 /** SOS: sends my location to my managers as an urgent alert. */
 import { useState } from 'react';
-import { Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Linking, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../../components/text';
 import { useQuery } from '@tanstack/react-query';
 import * as Location from 'expo-location';
 import { Body, Card, Field, H2, Muted, Screen } from '../../components/ui';

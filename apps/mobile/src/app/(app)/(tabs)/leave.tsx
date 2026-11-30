@@ -1,6 +1,7 @@
 /** Leave: apply in a few taps (type → first day → number of days → reason) and see answers. */
 import { useMemo, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../../../components/text';
 import { useQuery } from '@tanstack/react-query';
 import { Badge, Button, Card, ErrorState, Field, H2, Loading, Muted, Screen } from '../../../components/ui';
 import { api, errorMessage } from '../../../lib/api/client';

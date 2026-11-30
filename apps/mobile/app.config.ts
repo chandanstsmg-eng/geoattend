@@ -82,6 +82,20 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         { image: './assets/splash-icon.png', imageWidth: 160, resizeMode: 'contain', backgroundColor: '#083E5A' },
       ],
       'expo-status-bar',
+      // The brand typeface (the wordmark's own font, SIL OFL 1.1), embedded at build time so text never flashes in a
+      // fallback font. On Android the family name is the file name: PlusJakartaSans_700Bold and so on (lib/theme.ts).
+      [
+        'expo-font',
+        {
+          fonts: [
+            './assets/fonts/PlusJakartaSans_400Regular.ttf',
+            './assets/fonts/PlusJakartaSans_500Medium.ttf',
+            './assets/fonts/PlusJakartaSans_600SemiBold.ttf',
+            './assets/fonts/PlusJakartaSans_700Bold.ttf',
+            './assets/fonts/PlusJakartaSans_800ExtraBold.ttf',
+          ],
+        },
+      ],
       [
         'expo-location',
         {

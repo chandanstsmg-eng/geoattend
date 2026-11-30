@@ -1,6 +1,7 @@
 /** Phone health check: one screen that tells the employee exactly what to fix before a shift. */
 import { useCallback, useEffect, useState } from 'react';
-import { AppState, Linking, StyleSheet, Text, View } from 'react-native';
+import { AppState, Linking, StyleSheet, View } from 'react-native';
+import { Text } from '../../components/text';
 import { Badge, Body, Button, Card, H2, Loading, Muted, Screen } from '../../components/ui';
 import { brandSteps, runPhoneChecks, type HealthCheck } from '../../lib/phone-health';
 import { colors, font, space } from '../../lib/theme';

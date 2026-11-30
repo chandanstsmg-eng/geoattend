@@ -1,6 +1,7 @@
 /** My tasks: what to do, what is waiting for the manager, what was approved. */
 import { router } from 'expo-router';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../../components/text';
 import { useQuery } from '@tanstack/react-query';
 import { Badge, Card, ErrorState, H2, Loading, Muted, Screen } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api/client';

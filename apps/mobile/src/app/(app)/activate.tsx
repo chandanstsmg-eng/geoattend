@@ -5,7 +5,8 @@
  * POST permissions report → start OS location updates.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Linking, Platform, StyleSheet, Text, View } from 'react-native';
+import { AppState, Linking, Platform, StyleSheet, View } from 'react-native';
+import { Text } from '../../components/text';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as Location from 'expo-location';
 import { qk, queryClient } from '../../lib/queryClient';

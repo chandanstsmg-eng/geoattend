@@ -1,7 +1,8 @@
 /** One published payslip, as a PDF to open, keep or share, and a share button for a text summary (WhatsApp, e-mail…). */
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Share, StyleSheet, Text, View } from 'react-native';
+import { Alert, Share, StyleSheet, View } from 'react-native';
+import { Text } from '../../components/text';
 import { useQuery } from '@tanstack/react-query';
 import { Badge, Button, Card, ErrorState, H2, Loading, Muted, Row, Screen } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api/client';

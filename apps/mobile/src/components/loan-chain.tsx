@@ -1,5 +1,6 @@
 /** The approval chain of an advance or loan: a compact row of levels (list) or the full steps (detail). */
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from './text';
 import { chainSteps, type ChainStep, type LoanStep, type MyLoan } from '../lib/loans';
 import { colors, font, space } from '../lib/theme';
 

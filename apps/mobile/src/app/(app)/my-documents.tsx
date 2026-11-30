@@ -4,7 +4,8 @@
  * Only processed months (payslips published) are in any document.
  */
 import { useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../../components/text';
 import { useQuery } from '@tanstack/react-query';
 import { Badge, Button, Card, ErrorState, H2, Loading, Muted, Screen } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api/client';

@@ -1,6 +1,7 @@
 /** Announcements from the company; opening the screen marks them read (the manager sees who read). */
 import { useEffect } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from '../../components/text';
 import { useQuery } from '@tanstack/react-query';
 import { Badge, Card, ErrorState, Loading, Muted, Screen } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api/client';

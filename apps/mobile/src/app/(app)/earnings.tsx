@@ -1,6 +1,7 @@
 /** My earnings: this month so far (an estimate) and published payslips (the month approved and processed). */
 import { router } from 'expo-router';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../../components/text';
 import { useQuery } from '@tanstack/react-query';
 import { Badge, Button, Card, ErrorState, H2, Loading, Muted, Row, Screen } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api/client';

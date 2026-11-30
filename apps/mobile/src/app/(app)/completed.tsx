@@ -1,7 +1,8 @@
 /** Screen 16: shift completion — confirms that location tracking has stopped. */
 import { useEffect, useState } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from '../../components/text';
 import { Banner, Body, Button, Card, Row, Screen } from '../../components/ui';
 import { fmtTime } from '../../lib/format';
 import { isUpdatesRunning } from '../../lib/tracking/runtime';

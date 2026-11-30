@@ -1,7 +1,8 @@
 /** One advance or loan: terms, the approval chain, and after approval the monthly schedule. */
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Alert, StyleSheet, Text, View } from 'react-native';
+import { Alert, StyleSheet, View } from 'react-native';
+import { Text } from '../../components/text';
 import { useQuery } from '@tanstack/react-query';
 import { Badge, Banner, Button, Card, ErrorState, H2, Loading, Muted, Row, Screen } from '../../components/ui';
 import { ChainList } from '../../components/loan-chain';

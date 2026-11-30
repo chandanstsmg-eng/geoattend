@@ -1,6 +1,7 @@
 /** Forgotten password, by a one-time code sent to the work e-mail or the verified mobile. Ends with "sign in again". */
 import { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../components/text';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { ApiError, api } from '../lib/api/client';

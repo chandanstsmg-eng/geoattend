@@ -1,6 +1,7 @@
 /** Screen 12: attendance success — only reached after POST /attendance returned 200/201. */
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from '../../components/text';
 import { Banner, Body, Button, Card, Muted, Row, Screen } from '../../components/ui';
 import { attendanceStatus } from '../../lib/attendance-status';
 import { fmtDate, fmtTimeSec } from '../../lib/format';

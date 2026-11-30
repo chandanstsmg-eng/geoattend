@@ -1,5 +1,6 @@
 /** What is saved on this phone and where it stands: waiting, sent, or not accepted. */
-import { Alert, StyleSheet, Text, View } from 'react-native';
+import { Alert, StyleSheet, View } from 'react-native';
+import { Text } from './text';
 import { router } from 'expo-router';
 import type { OutboxEvent } from '../lib/sync/engine';
 import { dismissSaved, retrySaved } from '../lib/sync/outbox';

@@ -1,6 +1,7 @@
 /** Advances & loans: my requests with their status and how far along the approval chain they are. */
 import { router } from 'expo-router';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../../components/text';
 import { useQuery } from '@tanstack/react-query';
 import { Badge, Button, Card, ErrorState, H2, Loading, Muted, Screen } from '../../components/ui';
 import { ChainDots } from '../../components/loan-chain';

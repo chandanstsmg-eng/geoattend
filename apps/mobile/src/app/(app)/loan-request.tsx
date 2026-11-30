@@ -1,7 +1,8 @@
 /** Request a salary advance or a loan: type, amount, months to repay, reason, with an estimate at 0%. */
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../../components/text';
 import { Button, Card, Field, H2, Muted, Screen } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api/client';
 import { estimateText, MAX_INSTALMENTS, parseAmount, requestErrors, TYPE_LABEL, type LoanType, type MyLoanDetail } from '../../lib/loans';
