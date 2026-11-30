@@ -1,5 +1,7 @@
 # Platform Admin redesign — report
 
+API READY 2026-11-30 10:14 IST: `/api/v1/platform/insights/{revenue,growth,subscriptions,payments,activity,health}` answer on http://localhost:4741 with sample data (docs/platform-dash/sample-data/seed.mjs, disposable D:\pd stack only). Platform admin `platform@timesync.test` (created with `npm run platform:admin -- create`); password only in D:\pd\data\platform-admin.txt (gitignored). Shapes as shipped: BRIEF.md. Sample history is one day long (invoices/payments are stamped with the current time), so earlier chart buckets are null/0. Tests: platform-insights 11, permission matrix 15, isolation 33.
+
 API2 READY 10:14: search, notifications, preferences, exports
 
 ## Notifications and search (shell2)
@@ -70,3 +72,38 @@ Notes for `api`: `/insights/payments` returned a 500 once around 10:10 and was f
 - (a) `healthLevel()` in `lib/platform-shell.ts` only accepts `api === 'ok' | true`. The API sends `{ ok: true, uptimeSeconds }`, so the header always says "Status not verified".
 - (b) Opening `/platform?range=custom&from=…&to=…` directly loaded the 30D range in my test; the URL range was not applied. Choosing the range in the picker works.
 - (c) React logs "Cannot update a component while rendering a different component" from the shell's `LastRefresh` on every page.
+
+## Shell (agent `shell`)
+
+**Built.**
+- **Design tokens** (`app/globals.css`). These are the `ps-*` utilities: ink #0B1929/#10243A, blue #2563EB, cyan #22B8CF, canvas #F5F7FA, hairlines #E4E9F0, and muted #637389, which replaces #718096 because that one is only 4.0:1 on white. There are also layered shadows, an `ease-ps` easing, and the motion classes `ps-rise`, `ps-drop`, `ps-drawer`, `ps-pulse` and `ps-badge`. The layout sets `<html data-surface="platform">`, and the existing theme variables (navy, primary, accent, gray, teal, canvas, card shadow) are redefined only under that attribute. As a result the other platform pages, including their portalled dialogs and menus, take on the new palette without markup changes, and the company dashboard is unchanged. The other pages also get a light visual pass through scoped CSS: page titles, panel hairlines and radius. No page files were edited.
+- **Frame** (`components/platform-shell/shell.tsx`). A dark ink sidebar beside a light content sheet with rounded corners, a skip link, and a short page entrance on every navigation.
+- **Sidebar** (`sidebar.tsx`, `nav.ts`).
+  - Logo with a PLATFORM tag. The link is named by its visible text, as the a11y test requires.
+  - All 9 routes, grouped as Operate, Configure and You, with lucide icons.
+  - One active marker that slides between items (measured), with a cyan edge.
+  - Collapse to 72 px, remembered in localStorage. Tooltips show on hover or focus while collapsed.
+  - Admin avatar, name, e-mail and sign out at the bottom.
+  - Below 1024 px the sidebar becomes a Radix drawer, which traps focus.
+- **Header** (`header.tsx`).
+  - Greeting by the hour in India plus the admin's first name, and the full IST date.
+  - Health dot and popover (`health.tsx`). It reads `GET /insights/health` (api.ok, the overall `status`, database, jobs, e-mail incl. `sendsMail`, backup) every 60 s. It is green only when the API's own verdict is ok. Unverified is grey, warn is amber, fail is red. On the dev stack it correctly shows amber "Needs attention", because the outbox is not sending and there is no proven backup.
+  - "Updated x min ago" is the newest `dataUpdatedAt` of the platform queries on screen; clicking it refetches them all.
+  - The range selector shows only on the overview: inline from 1536 px, in a second header row below that. Presets are 7D/30D/90D/6M/12M plus a custom from/to popover, validated to real dates, start ≤ end and at most 3 years.
+  - Search/palette trigger and bell (both now refined by shell2), the "New company" button, and a profile menu (account, audit log, sign out).
+- **Range contract** (`range-context.tsx`). `usePlatformRange()` returns `{ range, from, to, setRange, query, label }`. The first state reads the URL first, then localStorage, then the 30d default. On `/platform` the choice is mirrored into the URL with replaceState.
+- Pure helpers are in `lib/platform-shell.ts`, with tests in `lib/platform-shell.test.ts`: range parsing and URL round-trip, IST greeting, relative time, the health level, notification and search normalisers, and console-only links.
+- The must-change-password and required two-step flows in the layout are unchanged.
+
+**Data.** Nothing in the shell is invented. The health dot, notification count, search results and refresh time all come from the API. Missing values show as "not verified" or "not reported", never as ok.
+
+**Checks (30 Nov).**
+- `tsc` is clean for apps/admin, and `npm test -w @geoattend/admin` passes (193 tests).
+- Edge headless across all 10 platform routes at 1440, 1024, 768 and 390 px: no horizontal overflow, no console errors and no 4xx/5xx.
+- Also exercised: Ctrl+K palette, notifications, health popover, collapsed sidebar with a tooltip, profile menu and the 390 px drawer.
+- `/platform?range=custom&from=2026-01-01&to=2026-03-31` loads that range, and revenue is requested with `from=…&to=…`.
+- Screenshots are in `screens/shell-*.png`.
+
+**Credentials.** The first sign-in used up the temporary password. The current one is in `D:\pd\data\platform-admin.txt`.
+
+**Left.** The Next dev-tools "N" badge overlaps the sidebar's sign-out button in dev only; production builds do not show it.
