@@ -27,6 +27,7 @@ import { colors, elevation, family, GUTTER, motion, radius, space, toneColors, T
 import { haptic } from '../lib/feedback';
 import { FadeIn, PressableScale, Skeleton, ease } from './motion';
 import { Symbol } from './brand';
+import { useStatusBar } from './chrome';
 
 export type Icon = ComponentType<LucideProps>;
 
@@ -40,6 +41,7 @@ export function Screen({
   edges = ['bottom'],
   bg = colors.bg,
   contentStyle,
+  statusBar = 'dark',
 }: {
   children: ReactNode;
   refreshing?: boolean;
@@ -48,7 +50,10 @@ export function Screen({
   edges?: ('top' | 'bottom' | 'left' | 'right')[];
   bg?: string;
   contentStyle?: StyleProp<ViewStyle>;
+  /** Status-bar icons while this page is focused: dark on the light canvas (default), light under a dark header. */
+  statusBar?: 'dark' | 'light';
 }) {
+  useStatusBar(statusBar);
   return (
     <SafeAreaView style={[styles.screen, { backgroundColor: bg }]} edges={edges}>
       {scroll ? (

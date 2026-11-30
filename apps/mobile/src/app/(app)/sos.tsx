@@ -48,7 +48,7 @@ export default function SosScreen() {
 
   const sos = mine.data;
   return (
-    <Screen>
+    <Screen statusBar="light">
       {sos ? (
         <Card tone={sos.status === 'ACKNOWLEDGED' ? 'success' : 'danger'}>
           <H2 color={sos.status === 'ACKNOWLEDGED' ? colors.success : colors.danger}>{sos.status === 'ACKNOWLEDGED' ? 'Help is on the way' : 'SOS sent'}</H2>

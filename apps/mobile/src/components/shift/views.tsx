@@ -29,14 +29,15 @@ function Hero({ status, tone, title, children }: { status: SessionStatus; tone?:
   return (
     <FadeIn>
       <View style={[st.hero, elevation.rest]} accessibilityRole="summary">
-        <View style={[st.heroGlow, { backgroundColor: t.bg }]} />
+        <View style={[st.heroAccent, { backgroundColor: t.dot }]} />
         <View style={{ flexDirection: 'row', gap: space.md, alignItems: 'center' }}>
           <View style={[st.heroIcon, { backgroundColor: t.bg }]}>
             <I size={24} color={t.fg} strokeWidth={2.2} />
           </View>
           <View style={{ flex: 1, gap: 4 }}>
             <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'center' }}>
-              <Badge label={g.badge} tone={tn} />
+              {/* The pill names the state only when the title says something else. */}
+              {g.badge !== (title ?? g.title) ? <Badge label={g.badge} tone={tn} /> : <Text style={st.stateWord}>{status.session.shiftName} shift</Text>}
               <DemoBadge show={status.session.isSimulated} />
             </View>
           </View>
@@ -135,6 +136,29 @@ export function AttendanceReadyView({ status }: { status: SessionStatus }) {
   );
 }
 
+/** The shift as a line from start to end: filled up to now, with the check-in marked on it. */
+function ShiftLine({ status, now }: { status: SessionStatus; now: number }) {
+  const s = status.session;
+  const start = Date.parse(s.scheduledStartAt);
+  const end = Date.parse(s.scheduledEndAt);
+  const span = Math.max(1, end - start);
+  const pos = (t: number) => `${Math.round(Math.max(0, Math.min(1, (t - start) / span)) * 1000) / 10}%` as const;
+  const checkIn = status.attendance ? Date.parse(status.attendance.recordedAt) : null;
+  return (
+    <View style={st.line} accessible accessibilityLabel={`Shift from ${fmtTime(s.scheduledStartAt)} to ${fmtTime(s.scheduledEndAt)}${checkIn ? `, checked in at ${fmtTime(status.attendance!.recordedAt)}` : ''}`}>
+      <View style={st.lineTrack}>
+        <View style={[st.lineFill, { width: pos(now) }]} />
+        {checkIn ? <View style={[st.lineMark, { left: pos(checkIn) }]} /> : null}
+      </View>
+      <View style={st.lineLabels}>
+        <Text style={st.lineLabel}>{fmtTime(s.scheduledStartAt)}</Text>
+        <Text style={[st.lineLabel, { color: colors.navy, fontFamily: undefined, fontWeight: '700' }]}>Now {fmtTime(new Date(now).toISOString())}</Text>
+        <Text style={st.lineLabel}>{fmtTime(s.scheduledEndAt)}</Text>
+      </View>
+    </View>
+  );
+}
+
 /** Screen 13: live tracking after attendance (PRESENT). */
 export function LiveTrackingView({ status }: { status: SessionStatus }) {
   const snap = useTrackingSnapshot();
@@ -143,6 +167,7 @@ export function LiveTrackingView({ status }: { status: SessionStatus }) {
     <>
       <Hero status={status} />
       <Card>
+        <ShiftLine status={status} now={now} />
         {status.attendance ? <Row label="Checked in" value={fmtTime(status.attendance.recordedAt)} strong /> : null}
         {status.attendance && !attendanceStatus(status.attendance.verificationStatus).counted ? <Row label="Status" value={`${attendanceStatus(status.attendance.verificationStatus).label} · not counted yet`} /> : null}
         {status.attendance?.isLate ? <Row label="Late by" value={`${status.attendance.lateByMinutes} min`} /> : null}
@@ -253,7 +278,15 @@ export function PermissionRequiredView({ status, local }: { status: SessionStatu
   return (
     <>
       <Hero status={status} tone="danger" title={servicesOff ? 'Location services are off' : imprecise ? 'Precise location is off' : undefined} />
-      <Body>{servicesOff ? 'Turn on GPS from quick settings.' : imprecise ? 'Settings → Apps → TimeSync → Location → turn on “Use precise location”.' : 'Settings → Apps → TimeSync → Location → “Allow all the time”.'}</Body>
+      <Steps
+        items={
+          servicesOff
+            ? ['Pull down quick settings', 'Turn on Location (GPS)']
+            : imprecise
+              ? ['Open Settings → Apps → TimeSync', 'Location → turn on “Use precise location”']
+              : ['Open Settings → Apps → TimeSync', 'Location → choose “Allow all the time”']
+        }
+      />
       {servicesOff && Platform.OS === 'android' ? <Button title="Turn on location" onPress={() => void Location.enableNetworkProviderAsync().catch(() => Linking.openSettings())} /> : null}
       <Button title="Open settings" onPress={() => void Linking.openSettings()} />
       <Button title="Resume tracking" variant="secondary" onPress={() => router.push({ pathname: '/permissions', params: { shiftId: status.session.shiftId, resume: '1' } })} />
@@ -284,7 +317,14 @@ export function GenericStateView({ status }: { status: SessionStatus }) {
 
 const st = StyleSheet.create({
   hero: { backgroundColor: colors.white, borderRadius: radius.lg, padding: space.xl, gap: space.md, overflow: 'hidden' },
-  heroGlow: { position: 'absolute', top: -120, right: -120, width: 240, height: 240, borderRadius: 120, opacity: 0.7 },
+  heroAccent: { position: 'absolute', left: 0, top: 0, bottom: 0, width: 4 },
+  stateWord: { ...type.smallStrong, color: colors.textMuted },
+  line: { gap: space.sm, paddingBottom: space.md, marginBottom: space.xs, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  lineTrack: { height: 10, borderRadius: 5, backgroundColor: colors.navyMist, overflow: 'visible', justifyContent: 'center' },
+  lineFill: { position: 'absolute', left: 0, top: 0, bottom: 0, borderRadius: 5, backgroundColor: colors.signal },
+  lineMark: { position: 'absolute', width: 16, height: 16, marginLeft: -8, borderRadius: 8, backgroundColor: colors.white, borderWidth: 3, borderColor: colors.success },
+  lineLabels: { flexDirection: 'row', justifyContent: 'space-between' },
+  lineLabel: { ...type.caption, color: colors.textMuted, fontVariant: ['tabular-nums'] },
   heroIcon: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
   heroTitle: { ...type.title1 },
   heroMsg: { ...type.body, color: colors.text },

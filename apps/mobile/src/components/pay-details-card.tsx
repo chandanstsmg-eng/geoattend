@@ -4,9 +4,13 @@
  * such endpoint yet (404), refuses it or cannot be reached; changes are made by the employer.
  */
 import { useEffect, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { Lock } from 'lucide-react-native';
 import { api } from '../lib/api/client';
 import { payDetailRows, type MyPayIdentity } from '../lib/pay-identity';
-import { Card, H2, Muted, Row } from './ui';
+import { colors, elevation, radius, space, type } from '../lib/theme';
+import { Text } from './text';
+import { Row, SectionHeader } from './ui';
 
 export function PayDetailsCard() {
   const [data, setData] = useState<MyPayIdentity | null>(null);
@@ -23,12 +27,23 @@ export function PayDetailsCard() {
   }, []);
   if (hidden || !data) return null;
   return (
-    <Card>
-      <H2>Pay details</H2>
-      {payDetailRows(data).map((r) => (
-        <Row key={r.label} label={r.label} value={r.value} />
-      ))}
-      <Muted>Only the last 4 characters are shown. Ask your employer to correct anything here.</Muted>
-    </Card>
+    <>
+      <SectionHeader title="Pay details" />
+      <View style={[st.box, elevation.rest]}>
+        {payDetailRows(data).map((r) => (
+          <Row key={r.label} label={r.label} value={r.value} />
+        ))}
+        <View style={st.note}>
+          <Lock size={14} color={colors.textMuted} strokeWidth={2.2} />
+          <Text style={st.noteText}>Only the last 4 characters are shown. Ask your employer to correct anything here.</Text>
+        </View>
+      </View>
+    </>
   );
 }
+
+const st = StyleSheet.create({
+  box: { backgroundColor: colors.white, borderRadius: radius.lg, paddingHorizontal: space.lg + 2, paddingVertical: space.md },
+  note: { flexDirection: 'row', gap: space.sm, alignItems: 'flex-start', marginTop: space.sm, paddingTop: space.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  noteText: { ...type.small, color: colors.textMuted, flex: 1 },
+});
