@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Languages, Menu, X } from 'lucide-react';
 import { DashboardLink } from './dashboard-link';
 import { Logo } from './logo';
+import { DhishaaiLogo } from './dhishaai-logo';
 
 type Props = {
   links: readonly (readonly [string, string])[];
@@ -56,9 +57,14 @@ export function Nav({ links, home, other, otherLang, t }: Props) {
   return (
     <header className={`sticky top-0 z-40 pt-[env(safe-area-inset-top)] transition-[background-color,box-shadow,backdrop-filter] duration-500 ${scrolled ? 'nav-glass' : 'bg-transparent'}`}>
       <div className={`mx-auto flex max-w-7xl items-center gap-6 px-4 transition-[height] duration-500 sm:px-6 lg:px-8 ${scrolled ? 'h-16' : 'h-[72px]'}`}>
-        <Link href={home} aria-label={t.home} className="shrink-0">
-          <Logo className="h-9 w-auto" />
-        </Link>
+        <div className="flex shrink-0 items-center gap-3">
+          <Link href={home} aria-label={t.home} className="shrink-0">
+            <Logo className="h-9 w-auto" />
+          </Link>
+          {/* TimeSync is a Dhishaai product. Hidden only between lg and xl, where the full menu needs the room. */}
+          <span aria-hidden className="h-6 w-px bg-navy-900/15 sm:h-8 lg:hidden xl:block" />
+          <DhishaaiLogo className="h-6 w-auto sm:h-8 lg:hidden xl:block" />
+        </div>
         <nav ref={navRef} className="relative hidden items-center gap-1 text-[14.5px] text-navy-900/75 lg:flex" aria-label={t.sections}>
           {links.map(([href, label]) => (
             <a key={href} href={href} aria-current={current === href.slice(1) ? 'true' : undefined} className={`relative whitespace-nowrap rounded-md px-3 py-2 transition-colors hover:text-navy-900 ${current === href.slice(1) ? 'text-navy-900' : ''}`}>

@@ -5,6 +5,7 @@ import { hasContact, site } from '@/lib/site';
 import { DashboardLink } from './dashboard-link';
 import { HeroVisual } from './hero-visual';
 import { Logo } from './logo';
+import { DhishaaiLogo } from './dhishaai-logo';
 import { Nav } from './nav';
 import { MotionRoot } from './motion';
 
@@ -231,9 +232,11 @@ export function Site({ lang }: { lang: Lang }) {
               <Logo light className="h-9 w-auto" />
             </Link>
             <p className="mt-4 max-w-sm leading-relaxed">{t.footer.tagline}</p>
-            <p className="mt-4">
-              {t.footer.by} <span className="font-semibold text-white">Dhisha AI</span> · {t.footer.madeIn}
-            </p>
+            <div className="mt-6">
+              <p className="text-xs font-medium uppercase tracking-wider text-navy-100/60">{t.footer.by}</p>
+              <DhishaaiLogo onDark className="mt-2.5 h-16" />
+              <p className="mt-3">{t.footer.madeIn}</p>
+            </div>
           </div>
           <div>
             <h2 className="font-display font-semibold text-white">{t.footer.product}</h2>

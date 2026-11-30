@@ -7,6 +7,7 @@ import { secondFactorInput } from '@/lib/platform-status';
 import { safeNext } from '@/lib/safe-next';
 import { Button, Callout, Field, InlineError, Input } from '@/components/ui';
 import { AuthShell } from '@/components/auth-shell';
+import { ProductOfDhishaai } from '@/components/dhishaai';
 import { CodeInput } from '@/components/platform-two-factor';
 
 function Form() {
@@ -136,6 +137,7 @@ export default function PlatformLoginPage() {
       <Suspense>
         <Form />
       </Suspense>
+      <ProductOfDhishaai className="mt-6 border-t border-gray-100 pt-5" />
     </AuthShell>
   );
 }
