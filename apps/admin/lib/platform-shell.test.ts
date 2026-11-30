@@ -113,7 +113,7 @@ test('notifications: shape, order, unread and severity', () => {
 
 test('search: groups flattened, records without a console link dropped', () => {
   const hits = normaliseSearch({
-    companies: [{ id: 'c1', name: 'Acme Ltd', edition: 'Pro', status: 'Active', href: '/platform/companies/c1' }],
+    companies: [{ id: 'c1', name: 'Acme Ltd', edition: { code: 'PRO', name: 'Pro' }, status: 'ACTIVE', href: '/platform/companies/c1' }],
     admins: [{ id: 'u1', fullName: 'Ravi', email: 'ravi@acme.in', companyName: 'Acme Ltd', href: '/platform/companies/c1' }],
     invoices: [{ id: 'i1', number: 'TS/26-27/0007', companyName: 'Acme Ltd', href: 'javascript:alert(1)' }],
     subscriptions: 'nope',

@@ -30,8 +30,23 @@ function LastRefresh({ now }: { now: Date }) {
       }
       setAt(max);
     };
+    // The cache notifies while another component renders (a query being created): read after that render.
+    let live = true;
+    let queued = false;
+    const later = () => {
+      if (queued) return;
+      queued = true;
+      queueMicrotask(() => {
+        queued = false;
+        if (live) read();
+      });
+    };
     read();
-    return cache.subscribe(read);
+    const off = cache.subscribe(later);
+    return () => {
+      live = false;
+      off();
+    };
   }, [qc]);
   const iso = at ? new Date(at).toISOString() : null;
   const rel = iso ? relativeTime(iso, now) : null;
@@ -77,7 +92,7 @@ export function PlatformHeader({
             {now ? greeting(now) : 'Welcome'}
             {name && <span className="font-normal text-ps-muted">, {name}</span>}
           </p>
-          <div className="mt-0.5 flex min-w-0 items-center gap-x-3 text-xs text-ps-muted">
+          <div className="mt-0.5 flex min-w-0 items-center gap-x-3 whitespace-nowrap text-xs text-ps-muted">
             <span className="hidden truncate md:inline">{now ? DATE_FMT.format(now) : ' '}</span>
             <span aria-hidden className="hidden h-3 w-px bg-ps-line-strong md:inline-block" />
             {now && <HealthIndicator now={now} />}
@@ -86,7 +101,7 @@ export function PlatformHeader({
           </div>
         </div>
 
-        {showRange && <RangePicker className="hidden xl:flex" />}
+        {showRange && <RangePicker className="hidden 2xl:flex" />}
 
         <CommandPalette />
 
@@ -121,8 +136,8 @@ export function PlatformHeader({
         />
       </div>
       {showRange && (
-        <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3 overflow-x-auto px-4 pb-2.5 sm:px-6 lg:px-8 xl:hidden">
-          <span className="hidden text-xs text-ps-muted sm:inline">{now && <LastRefresh now={now} />}</span>
+        <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3 overflow-x-auto px-4 pb-2.5 sm:px-6 lg:px-8 2xl:hidden">
+          <span className="hidden text-xs text-ps-muted sm:inline xl:invisible">{now && <LastRefresh now={now} />}</span>
           <RangePicker className="ml-auto" />
         </div>
       )}

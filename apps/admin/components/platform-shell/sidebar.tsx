@@ -76,11 +76,13 @@ export function SidebarBody({
     <div className="flex h-full flex-col">
       {/* Brand */}
       <div className={cx('flex h-16 shrink-0 items-center', collapsed ? 'justify-center px-2' : 'gap-2.5 px-5')}>
+        {/* Named by its visible text ("TimeSync Platform"), plus where it goes. */}
         <Link href="/platform" onClick={onNavigate} className="flex min-w-0 items-center gap-2.5 rounded-md">
           {collapsed ? <Mark light className="h-8 w-8" /> : <Lockup inverse className="block h-8 w-32 shrink-0" />}
-          <span className="sr-only">TimeSync Platform: overview</span>
+          <span className="sr-only">TimeSync </span>
+          {collapsed ? <span className="sr-only">Platform</span> : <PlatformTag />}
+          <span className="sr-only">: overview</span>
         </Link>
-        {!collapsed && <PlatformTag />}
       </div>
 
       <nav ref={navRef} aria-label="Platform" className="ps-scroll-dark relative flex-1 overflow-y-auto overflow-x-hidden px-3 pb-4 pt-2">

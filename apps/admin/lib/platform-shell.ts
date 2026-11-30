@@ -254,6 +254,12 @@ export interface SearchHit {
 }
 export const SEARCH_MIN_CHARS = 2;
 
+const STATUS_TEXT: Record<string, string> = { ACTIVE: 'Active', TRIAL: 'Trial', EXPIRING: 'Ending soon', GRACE: 'Grace period', EXPIRED: 'Expired', SUSPENDED: 'Suspended', CANCELLED: 'Cancelled' };
+const statusText = (v: unknown) => {
+  const s = str(v);
+  return s ? STATUS_TEXT[s] ?? s.charAt(0) + s.slice(1).toLowerCase().replace(/_/g, ' ') : null;
+};
+
 /** Flattens the search answer into rows the palette can show; rows without a console link are left out. */
 export function normaliseSearch(body: unknown): SearchHit[] {
   const b = (body ?? {}) as Record<string, unknown>;
@@ -272,8 +278,8 @@ export function normaliseSearch(body: unknown): SearchHit[] {
         title !== str(o.email) ? str(o.email) : null,
         title !== company ? company : null,
         str(o.subtitle),
-        str(o.edition) ?? str(o.editionName),
-        str(o.status),
+        str(o.edition) ?? str((o.edition as Record<string, unknown> | null)?.name) ?? str(o.editionName),
+        statusText(o.status),
       ].filter((x): x is string => !!x);
       out.push({ group, id: `${group}:${str(o.id) ?? i}`, title, subtitle: bits.length ? [...new Set(bits)].join(' · ') : null, href });
     });
