@@ -1,6 +1,6 @@
 /** Screen 19: account settings — profile, change password, report a technical issue, sign out. */
 import { useEffect, useState } from 'react';
-import { Alert, StyleSheet, Switch, View } from 'react-native';
+import { StyleSheet, Switch, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Bell, Banknote, FileText, KeyRound, Landmark, LifeBuoy, LogOut, ShieldCheck, Smartphone } from 'lucide-react-native';
 import { Text } from '../../../components/text';
@@ -14,6 +14,7 @@ import { haptic } from '../../../lib/feedback';
 import { useAssignment, useStatus, useTrackingSnapshot } from '../../../lib/hooks';
 import { colors, elevation, family, radius, space, type } from '../../../lib/theme';
 import { PayDetailsCard } from '../../../components/pay-details-card';
+import { Dialog } from '../../../lib/dialog';
 
 const initials = (name: string) =>
   name
@@ -60,7 +61,7 @@ export default function AccountScreen() {
       await api('/me/preferences', { method: 'PUT', body: { shiftReminders: on } });
     } catch (e) {
       setReminders(before);
-      Alert.alert('Not saved', errorMessage(e));
+      Dialog.alert('Not saved', errorMessage(e));
     }
   };
 
@@ -81,7 +82,7 @@ export default function AccountScreen() {
       // A company that asks for a code at sign-in: this phone signs in again from the sign-in screen.
       const again = email ? await signIn(email, next).catch(() => undefined) : undefined;
       if (again?.otp) {
-        Alert.alert('Password changed', 'Sign in again with your new password and the code we send you.');
+        Dialog.alert('Password changed', 'Sign in again with your new password and the code we send you.');
         await signOut();
         return;
       }
@@ -102,7 +103,7 @@ export default function AccountScreen() {
   const saved = snap.queueLength + snap.events.filter((e) => e.status === 'PENDING').length;
 
   const confirmSignOut = () =>
-    Alert.alert(
+    Dialog.alert(
       'Sign out?',
       `${
         openSession
@@ -213,7 +214,7 @@ export default function AccountScreen() {
         onSubmit={async (reason) => {
           await api('/me/issues', { method: 'POST', body: { kind: 'TECHNICAL_ISSUE', sessionId: openSession?.session.id ?? null, reason } });
           setReportOpen(false);
-          Alert.alert('Report sent', 'Your administrator has been notified.');
+          Dialog.alert('Report sent', 'Your administrator has been notified.');
         }}
       />
     </Screen>

@@ -1,7 +1,7 @@
 /** One advance or loan: terms, the approval chain, and after approval the monthly schedule. */
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Alert, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { Text } from '../../components/text';
 import { useQuery } from '@tanstack/react-query';
 import { Badge, Banner, Button, Card, ErrorState, H2, Loading, Muted, Row, Screen } from '../../components/ui';
@@ -12,6 +12,7 @@ import { fmtDate } from '../../lib/format';
 import { inr, monthName } from '../../lib/money';
 import { qk, queryClient } from '../../lib/queryClient';
 import { colors, font, space } from '../../lib/theme';
+import { Dialog } from '../../lib/dialog';
 
 export default function LoanScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -23,7 +24,7 @@ export default function LoanScreen() {
   const s = STATUS[l.status];
 
   const withdraw = () =>
-    Alert.alert('Withdraw this request?', `${TYPE_LABEL[l.type]} of ${inr(l.amount)}`, [
+    Dialog.alert('Withdraw this request?', `${TYPE_LABEL[l.type]} of ${inr(l.amount)}`, [
       { text: 'Keep', style: 'cancel' },
       {
         text: 'Withdraw',
@@ -35,7 +36,7 @@ export default function LoanScreen() {
             queryClient.setQueryData([...qk.loans, id], d);
             void queryClient.invalidateQueries({ queryKey: qk.loans });
           } catch (e) {
-            Alert.alert('Could not withdraw', errorMessage(e));
+            Dialog.alert('Could not withdraw', errorMessage(e));
           } finally {
             setBusy(false);
           }

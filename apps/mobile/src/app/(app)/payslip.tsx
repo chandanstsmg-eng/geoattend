@@ -1,7 +1,7 @@
 /** One published payslip, as a PDF to open, keep or share, and a share button for a text summary (WhatsApp, e-mail…). */
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Share, StyleSheet, View } from 'react-native';
+import { Share, StyleSheet, View } from 'react-native';
 import { Text } from '../../components/text';
 import { useQuery } from '@tanstack/react-query';
 import { Badge, Button, Card, ErrorState, H2, Loading, Muted, Row, Screen } from '../../components/ui';
@@ -11,6 +11,7 @@ import { inr, monthName } from '../../lib/money';
 import { basisLines, payLines, statutoryTotal } from '../../lib/pay-lines';
 import { colors, space } from '../../lib/theme';
 import { openPdf } from '../../lib/open-pdf';
+import { Dialog } from '../../lib/dialog';
 
 export default function PayslipScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -41,7 +42,7 @@ export default function PayslipScreen() {
     try {
       await openPdf(`/me/payslips/${id}?format=pdf`, `payslip_${(p.data.employee.employeeCode || 'me').replace(/[^A-Za-z0-9_-]/g, '_')}_${p.month}.pdf`, `Payslip ${monthName(p.month)}`);
     } catch (err) {
-      Alert.alert('Could not download the PDF', errorMessage(err));
+      Dialog.alert('Could not download the PDF', errorMessage(err));
     } finally {
       setSaving(false);
     }

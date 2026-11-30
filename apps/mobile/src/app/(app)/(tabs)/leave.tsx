@@ -1,6 +1,6 @@
 /** Leave: apply in a few taps (type → first day → number of days → reason) and see answers. */
 import { useMemo, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '../../../components/text';
 import { useQuery } from '@tanstack/react-query';
 import { Badge, Button, Card, ErrorState, Field, H2, Loading, Muted, Screen } from '../../../components/ui';
@@ -10,6 +10,7 @@ import { fmtDate } from '../../../lib/format';
 import { useAssignment } from '../../../lib/hooks';
 import { qk, queryClient } from '../../../lib/queryClient';
 import { colors, font, radius, space, type Tone } from '../../../lib/theme';
+import { Dialog } from '../../../lib/dialog';
 
 const TYPES: Array<{ value: LeaveType; label: string }> = [
   { value: 'CASUAL', label: 'Casual' },
@@ -68,7 +69,7 @@ export default function LeaveScreen() {
       setCount(1);
       setHalfDay(false);
       void queryClient.invalidateQueries({ queryKey: qk.leave });
-      Alert.alert('Leave request sent', 'Your administrator has been notified. You will see the answer here.');
+      Dialog.alert('Leave request sent', 'Your administrator has been notified. You will see the answer here.');
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -76,7 +77,7 @@ export default function LeaveScreen() {
     }
   };
   const cancel = (l: LeaveRequest) =>
-    Alert.alert(l.status === 'PENDING' ? 'Withdraw this request?' : 'Cancel this approved leave?', `${TYPE_LABEL[l.leave_type]}, ${fmtDate(l.start_date)}`, [
+    Dialog.alert(l.status === 'PENDING' ? 'Withdraw this request?' : 'Cancel this approved leave?', `${TYPE_LABEL[l.leave_type]}, ${fmtDate(l.start_date)}`, [
       { text: 'Keep', style: 'cancel' },
       {
         text: l.status === 'PENDING' ? 'Withdraw' : 'Cancel leave',
@@ -87,7 +88,7 @@ export default function LeaveScreen() {
             void queryClient.invalidateQueries({ queryKey: qk.leave });
             void queryClient.invalidateQueries({ queryKey: qk.assignment });
           } catch (e) {
-            Alert.alert('Could not cancel', errorMessage(e));
+            Dialog.alert('Could not cancel', errorMessage(e));
           }
         },
       },

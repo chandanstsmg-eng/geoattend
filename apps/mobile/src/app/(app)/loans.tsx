@@ -3,7 +3,8 @@ import { router } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '../../components/text';
 import { useQuery } from '@tanstack/react-query';
-import { Badge, Button, Card, ErrorState, H2, Loading, Muted, Screen } from '../../components/ui';
+import { Landmark } from 'lucide-react-native';
+import { Badge, Button, Card, EmptyState, ErrorState, H2, Loading, Muted, Screen } from '../../components/ui';
 import { ChainDots } from '../../components/loan-chain';
 import { api, errorMessage } from '../../lib/api/client';
 import { STATUS, statusLine, TYPE_LABEL, type MyLoan } from '../../lib/loans';
@@ -22,10 +23,11 @@ export default function LoansScreen() {
       <Button title="Request advance / loan" onPress={() => router.push('/loan-request')} accessibilityHint="Ask for a salary advance or a loan, repaid from your pay" />
       {q.isError && !q.data ? <ErrorState message={errorMessage(q.error)} onRetry={() => void q.refetch()} /> : null}
       {q.data && items.length === 0 ? (
-        <Card>
-          <H2>No requests yet</H2>
-          <Muted>A salary advance is repaid from your next 1 to 3 payslips, without interest. A loan is repaid in monthly instalments (EMI); your accountant tells you the interest, if any.</Muted>
-        </Card>
+        <EmptyState
+          icon={Landmark}
+          title="No requests yet"
+          message="A salary advance is repaid from your next 1 to 3 payslips, without interest. A loan is repaid in monthly instalments (EMI); your accountant tells you the interest, if any."
+        />
       ) : null}
       {items.length ? (
         <Card>

@@ -1,6 +1,6 @@
 /** Screen 17: attendance history (/me/attendance) as a month-grouped timeline, with a dispute action per record. */
 import { useMemo, useState } from 'react';
-import { Alert, LayoutAnimation, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { LayoutAnimation, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { CalendarX2, ChevronDown, FileText, Flag, MessageSquareWarning } from 'lucide-react-native';
@@ -16,6 +16,7 @@ import { qk, queryClient } from '../../../lib/queryClient';
 import { stateLabel } from '../../../lib/states';
 import { haptic } from '../../../lib/feedback';
 import { colors, elevation, family, radius, space, toneColors, type } from '../../../lib/theme';
+import { Dialog } from '../../../lib/dialog';
 
 const REQUEST_KIND: Record<string, string> = { MANUAL_REVIEW: 'Manual review', DISPUTE: 'Dispute', TECHNICAL_ISSUE: 'Technical issue' };
 const REQUEST_STATUS: Record<string, string> = { OPEN: 'Waiting', APPROVED: 'Approved', REJECTED: 'Not approved' };
@@ -220,7 +221,7 @@ export default function HistoryScreen() {
           setDisputing(null);
           void queryClient.invalidateQueries({ queryKey: qk.history });
           void queryClient.invalidateQueries({ queryKey: qk.reviews });
-          Alert.alert('Dispute sent', 'Your administrator has been notified.');
+          Dialog.alert('Dispute sent', 'Your administrator has been notified.');
         }}
       />
     </Screen>

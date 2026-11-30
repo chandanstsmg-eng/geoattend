@@ -1,6 +1,6 @@
 /** Sign-in & security: verified e-mail and mobile (mobile changed with an SMS code), signed-in devices, sign out everywhere. */
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, View } from 'react-native';
+import { View } from 'react-native';
 import { router } from 'expo-router';
 import { api, errorMessage } from '../../lib/api/client';
 import { useAuth } from '../../lib/auth';
@@ -9,6 +9,7 @@ import { useTrackingSnapshot } from '../../lib/hooks';
 import { space } from '../../lib/theme';
 import { Badge, Banner, Body, Button, Card, ErrorState, Field, Gap, H2, Loading, Muted, Row, Screen } from '../../components/ui';
 import { OtpStep } from '../../components/otp';
+import { Dialog } from '../../lib/dialog';
 
 interface Account {
   email: string;
@@ -50,7 +51,7 @@ export default function SecurityScreen() {
 
   const saved = snap.queueLength + snap.events.filter((e) => e.status === 'PENDING').length;
   const confirmAll = () =>
-    Alert.alert(
+    Dialog.alert(
       'Sign out of all devices?',
       `Every phone and browser signed in to your account is signed out, including this phone, and location tracking stops here.${saved ? ` ${saved} saved item${saved === 1 ? ' is' : 's are'} not sent yet: they stay on this phone and go when you sign in again.` : ''}`,
       [
@@ -58,7 +59,7 @@ export default function SecurityScreen() {
         {
           text: 'Sign out all',
           style: 'destructive',
-          onPress: () => void signOutEverywhere().catch((e) => Alert.alert('Not signed out', errorMessage(e))),
+          onPress: () => void signOutEverywhere().catch((e) => Dialog.alert('Not signed out', errorMessage(e))),
         },
       ],
     );
@@ -68,7 +69,7 @@ export default function SecurityScreen() {
       await api(`/auth/sessions/${id}/revoke`, { method: 'POST', body: {} });
       await load();
     } catch (e) {
-      Alert.alert('Not signed out', errorMessage(e));
+      Dialog.alert('Not signed out', errorMessage(e));
     }
   };
 

@@ -3,10 +3,11 @@
  * to the company owner, and records the law requires are kept. See API-CONTRACT-AUTH.md "Account deletion requests".
  */
 import { useCallback, useEffect, useState } from 'react';
-import { Alert } from 'react-native';
+
 import { api, errorMessage } from '../../lib/api/client';
 import { Badge, Banner, Body, Button, Card, ErrorState, Field, Gap, H2, Loading, Muted, Screen } from '../../components/ui';
 import { space } from '../../lib/theme';
+import { Dialog } from '../../lib/dialog';
 
 interface DeletionRequest {
   id: string;
@@ -61,7 +62,7 @@ export default function DeleteAccountScreen() {
   };
 
   const cancel = () =>
-    Alert.alert('Cancel your request?', 'Your account stays as it is.', [
+    Dialog.alert('Cancel your request?', 'Your account stays as it is.', [
       { text: 'Keep request', style: 'cancel' },
       {
         text: 'Cancel request',
@@ -70,7 +71,7 @@ export default function DeleteAccountScreen() {
             await api('/auth/account/deletion-request/cancel', { method: 'POST', body: {} });
             await load();
           } catch (e) {
-            Alert.alert('Not cancelled', errorMessage(e));
+            Dialog.alert('Not cancelled', errorMessage(e));
           }
         },
       },

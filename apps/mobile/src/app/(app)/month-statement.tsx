@@ -3,7 +3,7 @@
  * it, with the same statement as a PDF to open, keep or share.
  */
 import { useState } from 'react';
-import { Alert, Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '../../components/text';
 import { useQuery } from '@tanstack/react-query';
 import { Badge, Button, Card, ErrorState, H2, Loading, Muted, Row, Screen } from '../../components/ui';
@@ -13,6 +13,7 @@ import { localISODate } from '../../lib/format';
 import { monthName } from '../../lib/money';
 import { dayStatus, hoursText, isQuietDay, shiftMonth, statementFileName, type MonthStatement, type MonthStatementDay } from '../../lib/month-statement';
 import { colors, font, space, TOUCH } from '../../lib/theme';
+import { Dialog } from '../../lib/dialog';
 
 /** The statement as a PDF, opened in the phone's viewer. */
 const openStatementPdf = (month: string, code: string | null | undefined) => openPdf(`/me/month-statement?month=${month}&format=pdf`, statementFileName(month, code), `Statement ${monthName(month)}`);
@@ -60,7 +61,7 @@ export default function MonthStatementScreen() {
     try {
       await openStatementPdf(month, q.data?.employee.employeeCode);
     } catch (err) {
-      Alert.alert('Could not download the PDF', errorMessage(err));
+      Dialog.alert('Could not download the PDF', errorMessage(err));
     } finally {
       setSaving(false);
     }

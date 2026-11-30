@@ -14,6 +14,7 @@ import { OnboardingProvider, useOnboarding } from '../lib/onboarding';
 import { queryClient } from '../lib/queryClient';
 import { colors } from '../lib/theme';
 import { BrandIntro } from '../components/brand-intro';
+import { DialogHost } from '../lib/dialog';
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
 SplashScreen.setOptions({ duration: 250, fade: true });
@@ -50,6 +51,7 @@ function RootNavigator() {
       ) : null}
       {/* The brand moment sits above the first screen and lifts away; the splash screen covers loading. */}
       <BrandIntro ready={ready} />
+      <DialogHost />
     </View>
   );
 }

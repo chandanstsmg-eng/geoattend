@@ -3,7 +3,8 @@ import { router } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '../../components/text';
 import { useQuery } from '@tanstack/react-query';
-import { Badge, Card, ErrorState, H2, Loading, Muted, Screen } from '../../components/ui';
+import { ClipboardCheck } from 'lucide-react-native';
+import { Badge, Card, EmptyState, ErrorState, H2, Loading, Muted, Screen } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api/client';
 import type { Task } from '../../lib/api/types';
 import { fmtDate, localISODate } from '../../lib/format';
@@ -41,10 +42,14 @@ export default function TasksScreen() {
 
   return (
     <Screen onRefresh={() => void q.refetch()} refreshing={q.isFetching}>
-      <Card>
-        <H2>To do</H2>
-        {todo.length ? todo.map(row) : <Muted>Nothing to do right now.</Muted>}
-      </Card>
+      {todo.length ? (
+        <Card>
+          <H2>To do</H2>
+          {todo.map(row)}
+        </Card>
+      ) : (
+        <EmptyState icon={ClipboardCheck} title="You're all caught up" message="Nothing to do right now. New tasks from your manager appear here." />
+      )}
       {rest.length ? (
         <Card>
           <H2>Done</H2>
