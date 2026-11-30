@@ -18,7 +18,6 @@ import {
   paymentCompany,
   paymentDistribution,
   paymentTone,
-  percentages,
   plural,
   noteList,
   type PaymentStatusKey,
@@ -36,6 +35,9 @@ const STATUS_FILL: Record<PaymentStatusKey, string> = {
   failed: 'repeating-linear-gradient(90deg, var(--pd-danger) 0 5px, #f87171 5px 7px)',
   refunded: 'repeating-linear-gradient(45deg, var(--pd-slate) 0 2px, #b8c2cf 2px 5px)',
 };
+
+const METHOD: Record<string, string> = { upi: 'UPI', neft: 'NEFT', rtgs: 'RTGS', imps: 'IMPS', emi: 'EMI', card: 'Card', netbanking: 'Net banking' };
+const methodLabel = (m: string) => METHOD[m.toLowerCase()] ?? humanise(m);
 
 export default function FinanceCentre() {
   const q = usePayments();
@@ -109,11 +111,11 @@ function FinanceBody({ d }: { d: PaymentsInsights }) {
 function StatusDistribution({ d }: { d: PaymentsInsights }) {
   const dist = paymentDistribution(d as PaymentsInsights & Record<string, unknown>);
   const counts = PAYMENT_STATUSES.map((s) => dist[s.key].count);
+  // Not summed into a total or shares: a partly refunded payment is both successful and refunded (API notes).
   const total = counts.reduce((a, b) => a + b, 0);
-  const pcts = percentages(counts);
   return (
     <section aria-labelledby="fin-dist-h">
-      <SubHead aside={total ? plural(total, 'payment') : undefined}>
+      <SubHead aside={total ? 'Count · amount' : undefined}>
         <span id="fin-dist-h">Payment status</span>
       </SubHead>
       {total === 0 ? (
@@ -128,7 +130,7 @@ function StatusDistribution({ d }: { d: PaymentsInsights }) {
             )}
           </div>
           <ul className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
-            {PAYMENT_STATUSES.map((s, i) => {
+            {PAYMENT_STATUSES.map((s) => {
               const Icon = STATUS_ICON[s.key];
               const v = dist[s.key];
               return (
@@ -140,7 +142,6 @@ function StatusDistribution({ d }: { d: PaymentsInsights }) {
                   </p>
                   <p className="tabular mt-1 text-lg font-semibold leading-none text-ps-ink-800">
                     {fmtCount(v.count)}
-                    <span className="ml-1.5 text-xs font-normal text-ps-muted">{pcts[i]}%</span>
                   </p>
                   <p className="tabular mt-1 truncate text-xs text-ps-muted" title={fmtINR(v.paise, { decimals: 'always' })}>
                     {fmtINR(v.paise)}
@@ -189,7 +190,7 @@ function RecentPayments({ d }: { d: PaymentsInsights }) {
                     )}
                   </p>
                   <p className="truncate text-xs text-ps-muted">
-                    {p.method ? humanise(p.method) : 'Method not recorded'}
+                    {p.method ? methodLabel(p.method) : 'Method not recorded'}
                     {extra.invoiceNumber ? ` · ${extra.invoiceNumber}` : ''} ·{' '}
                     <time dateTime={p.at} title={fmtDateTime(p.at)}>
                       {rel ?? fmtDateTime(p.at)}
