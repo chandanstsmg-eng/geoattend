@@ -60,13 +60,24 @@ export default function PayslipScreen() {
         <Muted>Net pay</Muted>
       </Card>
       <Card>
-        <H2>Attendance</H2>
-        <Row label="Days in month" value={a.daysInMonth} />
-        <Row label="Present" value={a.present} />
-        <Row label="Paid leave" value={a.paidLeave} />
-        <Row label="Unpaid leave" value={a.unpaidLeave} />
-        <Row label="Holidays" value={a.holidays} />
-        <Row label="Absent" value={a.absent} />
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+          <H2>Attendance</H2>
+          <Muted>{`${a.daysInMonth} days in month`}</Muted>
+        </View>
+        <View style={st.stats}>
+          {[
+            ['Present', a.present],
+            ['Paid leave', a.paidLeave],
+            ['Unpaid', a.unpaidLeave],
+            ['Holidays', a.holidays],
+            ['Absent', a.absent],
+          ].map(([label, value], i) => (
+            <View key={label as string} style={[st.stat, i > 0 && st.statSep]} accessible focusable={false} accessibilityLabel={`${label}: ${value}`}>
+              <Text style={st.statValue}>{value as number}</Text>
+              <Text style={st.statLabel}>{label as string}</Text>
+            </View>
+          ))}
+        </View>
         <Row label="Overtime" value={`${r.overtimeHours} h`} />
       </Card>
       <Card>
@@ -97,7 +108,12 @@ export default function PayslipScreen() {
 }
 
 const st = StyleSheet.create({
-  net: { fontSize: 34, fontWeight: '800', color: colors.navy, marginTop: space.sm },
+  net: { fontSize: 40, lineHeight: 46, letterSpacing: -1.2, fontWeight: '800', color: colors.navy, marginTop: space.sm, fontVariant: ['tabular-nums'] },
+  stats: { flexDirection: 'row', marginVertical: space.sm, paddingVertical: space.md, borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  stat: { flex: 1, alignItems: 'center', gap: 2 },
+  statSep: { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: colors.border },
+  statValue: { fontSize: 22, lineHeight: 28, fontWeight: '800', color: colors.navy, fontVariant: ['tabular-nums'] },
+  statLabel: { fontSize: 11, fontWeight: '600', color: colors.textMuted },
   basis: { marginTop: space.sm },
   basisLabel: { fontSize: 14, fontWeight: '700', color: colors.navy },
   basisText: { fontSize: 14, lineHeight: 20, color: colors.navy },
