@@ -21,11 +21,12 @@ export interface TrendSeries {
 }
 
 type Row = { period: string } & Record<string, unknown>;
+type RowIn = { period: string };
 
 const PAD = { top: 14, right: 12, bottom: 28, left: 52 };
 
 function TrendChartImpl({
-  rows,
+  rows: rowsIn,
   series,
   bucket,
   format,
@@ -34,8 +35,9 @@ function TrendChartImpl({
   label,
   animKey,
   bars,
+  integer,
 }: {
-  rows: Row[];
+  rows: ReadonlyArray<RowIn>;
   series: TrendSeries[];
   bucket: Bucket;
   /** Tooltip value. */
@@ -47,7 +49,10 @@ function TrendChartImpl({
   animKey?: string;
   /** Draw the (single) series as bars instead of a line. */
   bars?: boolean;
+  /** Whole-number axis (counts). */
+  integer?: boolean;
 }) {
+  const rows = rowsIn as unknown as Row[];
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
   const gid = useId().replace(/:/g, '');
@@ -57,7 +62,7 @@ function TrendChartImpl({
     const ih = height - PAD.top - PAD.bottom;
     const values = rows.flatMap((r) => series.map((s) => r[s.key])).filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
     const max = Math.max(0, ...values);
-    const yt = niceTicks(max);
+    const yt = niceTicks(max, 4, integer);
     const top = yt[yt.length - 1]!;
     const n = rows.length;
     const band = n ? iw / n : 0;
@@ -70,7 +75,7 @@ function TrendChartImpl({
       return { key: s.key, line: smoothPath(pts), area: s.area ? areaPath(pts, PAD.top + ih) : '' };
     });
     return { iw, ih, yt, xs, y, band, every, withYear, paths };
-  }, [rows, series, width, height, bucket, bars]);
+  }, [rows, series, width, height, bucket, bars, integer]);
 
   const move = (e: PointerEvent<SVGSVGElement>) => {
     const box = e.currentTarget.getBoundingClientRect();

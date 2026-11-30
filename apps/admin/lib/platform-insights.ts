@@ -217,12 +217,13 @@ export const fmtCount = (n: number | null | undefined) => (n === null || n === u
 /** "1 company", "3 companies". */
 export const plural = (n: number, one: string, many = `${one}s`) => `${fmtCount(n)} ${n === 1 ? one : many}`;
 
-/** 0 and about four round steps up to at least `max` (never a 0..0 axis). */
-export function niceTicks(max: number, steps = 4): number[] {
+/** 0 and about four round steps up to at least `max` (never a 0..0 axis); `integer` for counts. */
+export function niceTicks(max: number, steps = 4, integer = false): number[] {
   if (!(max > 0)) return [0, 1];
   const raw = max / steps;
   const mag = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw)!;
+  let step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw)!;
+  if (integer) step = Math.max(1, Math.ceil(step));
   const out: number[] = [];
   for (let v = 0; v < max + step * 0.999; v += step) out.push(Math.round(v * 1e6) / 1e6);
   if (out[out.length - 1]! < max) out.push(out[out.length - 1]! + step);
@@ -354,12 +355,12 @@ export function nearestIndex(x: number, xs: number[]): number {
 }
 
 /** Whether any point of these series has a real (non-null) value above zero. */
-export function seriesHasData<T extends Record<string, unknown>>(rows: T[], keys: Array<keyof T>): boolean {
-  return rows.some((r) => keys.some((k) => typeof r[k] === 'number' && (r[k] as number) !== 0));
+export function seriesHasData<T extends object>(rows: T[], keys: Array<keyof T>): boolean {
+  return rows.some((r) => keys.some((k) => typeof r[k] === 'number' && (r[k] as unknown as number) !== 0));
 }
 
 /** Whether a field is null in every bucket (cannot be reconstructed), so the chart says so instead of drawing 0. */
-export const allNull = <T extends Record<string, unknown>>(rows: T[], key: keyof T) => rows.length > 0 && rows.every((r) => r[key] === null || r[key] === undefined);
+export const allNull = <T extends object>(rows: T[], key: keyof T) => rows.length > 0 && rows.every((r) => r[key] === null || r[key] === undefined);
 
 // ── Donut ──
 

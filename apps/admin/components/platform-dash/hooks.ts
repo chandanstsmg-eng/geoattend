@@ -1,5 +1,6 @@
 'use client';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { usePlatformRange, type PlatformRangeValue } from '@/components/platform-shell/range-context';
 
 /** True when the viewer asked the system for less motion (re-read if they change it). */
 export function useReducedMotion(): boolean {
@@ -85,4 +86,11 @@ export function useNow(ms = 30_000): Date {
     return () => clearInterval(t);
   }, [ms]);
   return now;
+}
+
+/** The global range as the insights client takes it (memoised, so query keys stay stable). */
+export function useRangeValue() {
+  const r = usePlatformRange();
+  const value = useMemo<PlatformRangeValue>(() => ({ range: r.range, from: r.from, to: r.to }), [r.range, r.from, r.to]);
+  return { value, label: r.label, query: r.query };
 }

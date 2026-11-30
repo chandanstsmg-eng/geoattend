@@ -54,6 +54,8 @@ test('niceTicks: round steps covering the max, never a flat axis', () => {
   assert.deepEqual(niceTicks(0), [0, 1]);
   assert.deepEqual(niceTicks(100), [0, 25, 50, 75, 100]);
   assert.deepEqual(niceTicks(7), [0, 2, 4, 6, 8]);
+  assert.deepEqual(niceTicks(1, 4, true), [0, 1]);
+  assert.deepEqual(niceTicks(3, 4, true), [0, 1, 2, 3]);
   const t = niceTicks(123_456);
   assert.ok(t[t.length - 1]! >= 123_456);
 });
