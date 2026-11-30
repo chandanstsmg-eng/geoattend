@@ -142,28 +142,36 @@ export function relativeTime(iso: string | null | undefined, now: Date): string 
 // ── Health ──
 export type HealthLevel = 'ok' | 'degraded' | 'down' | 'unknown';
 export interface HealthLike {
+  /** The API's own overall verdict: ok | warn | fail | unknown. */
+  status?: string | null;
   api?: unknown;
   database?: { ok?: boolean | null } | null;
-  jobs?: Array<{ lastStatus?: string | null; overdue?: boolean | null }> | null;
-  email?: { configured?: boolean | null; failures24h?: number | null } | null;
+  jobs?: Array<{ lastStatus?: string | null; overdue?: boolean | null; consecutiveFailures?: number | null }> | null;
+  email?: { configured?: boolean | null; sendsMail?: boolean | null; failures24h?: number | null } | null;
   backup?: { ageHours?: number | null } | null;
 }
 
+/** The API answered its own check: { ok: true, … } (current API) or the literal 'ok' / true. */
+export const apiOk = (v: unknown) => v === 'ok' || v === true || (!!v && typeof v === 'object' && (v as { ok?: unknown }).ok === true);
+/** A job status that is not a problem (OK, running, succeeded …). */
+export const jobStatusOk = (s: string | null | undefined) => s == null || /^(ok|running|succeeded|success|done|completed)$/i.test(s);
+
 /**
- * One level for the header dot. Green only when the API answered and the database check itself said ok and no
- * job is failing or overdue; a failed database check is down; a failing job, mail failures or no mail provider
- * is degraded; anything not verified is unknown.
+ * One level for the header dot. Green only when the API answered, the database check itself said ok and the API's
+ * overall verdict (when it sends one) is ok; a failed database check is down; warnings are degraded; anything
+ * not verified is unknown.
  */
 export function healthLevel(h: HealthLike | null | undefined): HealthLevel {
   if (!h) return 'unknown';
-  const apiOk = h.api === 'ok' || h.api === true;
-  if (!apiOk) return 'unknown';
-  if (h.database?.ok === false) return 'down';
+  if (!apiOk(h.api)) return 'unknown';
+  if (h.database?.ok === false || h.status === 'fail') return 'down';
   if (h.database?.ok !== true) return 'unknown';
+  if (h.status === 'warn') return 'degraded';
   const jobs = Array.isArray(h.jobs) ? h.jobs : [];
-  const failing = jobs.some((j) => j.overdue === true || (j.lastStatus != null && !/^(ok|succeeded|success|done|completed)$/i.test(j.lastStatus)));
+  const failing = jobs.some((j) => j.overdue === true || (j.consecutiveFailures ?? 0) > 0 || !jobStatusOk(j.lastStatus));
   if (failing) return 'degraded';
   if ((h.email?.failures24h ?? 0) > 0 || h.email?.configured === false) return 'degraded';
+  if (h.status != null) return h.status === 'ok' ? 'ok' : 'unknown';
   return 'ok';
 }
 export const HEALTH_LABEL: Record<HealthLevel, string> = {

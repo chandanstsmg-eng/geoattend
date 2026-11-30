@@ -6,7 +6,6 @@ import { CircleUser, LogOut, Menu as MenuIcon, Plus, RefreshCw, ScrollText } fro
 import type { PlatformAdmin } from '@/lib/platform-api';
 import { firstName, greeting, relativeTime } from '@/lib/platform-shell';
 import { cx, LinkButton, Menu } from '@/components/ui';
-import { Mark } from '@/components/brand';
 import { HealthIndicator } from './health';
 import NotificationCentre from './notifications';
 import CommandPalette from './command-palette';
@@ -85,7 +84,6 @@ export function PlatformHeader({
         <button type="button" onClick={onOpenNav} aria-label="Open navigation" className="-ml-1.5 grid h-9 w-9 place-items-center rounded-lg text-ps-ink-800 hover:bg-white hover:shadow-ps-raised lg:hidden">
           <MenuIcon className="h-5 w-5" aria-hidden />
         </button>
-        <Mark className="h-7 w-7 shrink-0 sm:hidden" />
 
         <div className="min-w-0 flex-1">
           <p className="truncate text-[15px] font-semibold leading-tight tracking-[-0.01em] text-ps-ink-800">

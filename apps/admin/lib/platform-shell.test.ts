@@ -84,6 +84,13 @@ test('health is green only when the checks themselves said ok', () => {
   assert.equal(healthLevel({ api: 'ok', database: { ok: true }, jobs: [{ lastStatus: null, overdue: true }] }), 'degraded');
   assert.equal(healthLevel({ api: 'ok', database: { ok: true }, email: { configured: true, failures24h: 3 } }), 'degraded');
   assert.equal(healthLevel({ api: 'down', database: { ok: true } }), 'unknown');
+  // The current API: api is an object and it sends its own verdict.
+  const live = { api: { ok: true, uptimeSeconds: 9 }, database: { ok: true }, jobs: [{ lastStatus: 'RUNNING', overdue: false, consecutiveFailures: 0 }], email: { configured: true, failures24h: 0 } };
+  assert.equal(healthLevel({ ...live, status: 'ok' }), 'ok');
+  assert.equal(healthLevel({ ...live, status: 'warn' }), 'degraded');
+  assert.equal(healthLevel({ ...live, status: 'unknown' }), 'unknown');
+  assert.equal(healthLevel({ ...live, status: 'fail', database: { ok: false } }), 'down');
+  assert.equal(healthLevel({ ...live, api: { ok: false }, status: 'ok' }), 'unknown');
 });
 
 test('only console links are followed', () => {

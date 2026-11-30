@@ -9,12 +9,15 @@ import { normaliseNotifications, normaliseSearch, SEARCH_MIN_CHARS } from '@/lib
 
 export interface PlatformHealth {
   generatedAt?: string;
-  api: 'ok' | string | null;
+  /** The API's overall verdict. */
+  status?: 'ok' | 'warn' | 'fail' | 'unknown' | null;
+  api: { ok: boolean; uptimeSeconds?: number } | 'ok' | null;
   database: { ok: boolean | null; latencyMs: number | null } | null;
-  jobs: Array<{ name: string; lastRunAt: string | null; lastStatus: string | null; overdue: boolean | null }> | null;
-  email: { provider: string | null; configured: boolean | null; lastSentAt: string | null; failures24h: number | null } | null;
+  jobs: Array<{ name: string; lastRunAt: string | null; lastStatus: string | null; overdue: boolean | null; consecutiveFailures?: number | null }> | null;
+  email: { provider: string | null; configured: boolean | null; sendsMail?: boolean | null; lastSentAt: string | null; failures24h: number | null } | null;
   payments: { gateway: string | null; mode: string | null } | null;
-  backup: { lastAt: string | null; ageHours: number | null } | null;
+  backup: { lastAt: string | null; ageHours: number | null; maxAgeHours?: number | null } | null;
+  notes?: string[];
 }
 
 /** An endpoint the API does not have yet answers 404: shown as "not available", not as a failure. */

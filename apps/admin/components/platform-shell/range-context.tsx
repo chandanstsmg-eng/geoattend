@@ -58,13 +58,14 @@ function writeStored(v: PlatformRangeValue) {
 
 export function PlatformRangeProvider({ children }: { children: ReactNode }) {
   const path = usePathname();
-  const [value, setValue] = useState<PlatformRangeValue>({ range: DEFAULT_RANGE });
-
-  // After mount (the server has no storage): the URL's range, else the stored one.
+  // The console renders only in the browser (the layout waits for /auth/me), so the first state can read the
+  // address and storage directly: a range in the URL wins over the stored one, which wins over the default.
+  const [value, setValue] = useState<PlatformRangeValue>(() => {
+    if (typeof window === 'undefined') return { range: DEFAULT_RANGE };
+    return rangeFromSearch(window.location.search) ?? readStored() ?? { range: DEFAULT_RANGE };
+  });
   useEffect(() => {
     const fromUrl = rangeFromSearch(window.location.search);
-    const v = fromUrl ?? readStored();
-    if (v) setValue(v);
     if (fromUrl) writeStored(fromUrl);
   }, []);
 

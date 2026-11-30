@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
 import { errorMessage } from '@/lib/platform-api';
 import { fmtDateTime } from '@/lib/format';
-import { healthLevel, HEALTH_LABEL, relativeTime, type HealthLevel } from '@/lib/platform-shell';
+import { apiOk, healthLevel, HEALTH_LABEL, jobStatusOk, relativeTime, type HealthLevel } from '@/lib/platform-shell';
 import { cx } from '@/components/ui';
 import { Popover } from './popover';
 import { notYet, usePlatformHealth, type PlatformHealth } from './data';
@@ -33,13 +33,13 @@ const yes = (v: boolean | null | undefined): HealthLevel => (v === true ? 'ok' :
 
 function Details({ h, now }: { h: PlatformHealth; now: Date }) {
   const jobs = h.jobs ?? [];
-  const badJobs = jobs.filter((j) => j.overdue || (j.lastStatus && !/^(ok|succeeded|success|done|completed)$/i.test(j.lastStatus)));
+  const badJobs = jobs.filter((j) => j.overdue || (j.consecutiveFailures ?? 0) > 0 || !jobStatusOk(j.lastStatus));
   const email = h.email;
-  const emailLevel: HealthLevel = !email || email.configured == null ? 'unknown' : !email.configured || (email.failures24h ?? 0) > 0 ? 'degraded' : 'ok';
-  const backupLevel: HealthLevel = !h.backup || h.backup.ageHours == null ? 'unknown' : h.backup.ageHours > 26 ? 'degraded' : 'ok';
+  const emailLevel: HealthLevel = !email || email.configured == null ? 'unknown' : !email.configured || email.sendsMail === false || (email.failures24h ?? 0) > 0 ? 'degraded' : 'ok';
+  const backupLevel: HealthLevel = !h.backup || h.backup.ageHours == null ? 'unknown' : h.backup.maxAgeHours != null && h.backup.ageHours > h.backup.maxAgeHours ? 'degraded' : 'ok';
   return (
     <ul className="py-1">
-      <Row name="API" level={h.api === 'ok' ? 'ok' : 'unknown'} value={h.api === 'ok' ? 'Answering' : 'Not verified'} />
+      <Row name="API" level={apiOk(h.api) ? 'ok' : 'unknown'} value={apiOk(h.api) ? 'Answering' : 'Not verified'} />
       <Row name="Database" level={yes(h.database?.ok)} value={h.database?.ok ? (h.database.latencyMs != null ? `${Math.round(h.database.latencyMs)} ms` : 'Reachable') : h.database?.ok === false ? 'Check failed' : 'Not verified'} />
       <Row
         name="Background jobs"
@@ -49,7 +49,7 @@ function Details({ h, now }: { h: PlatformHealth; now: Date }) {
       <Row
         name="E-mail"
         level={emailLevel}
-        value={!email || email.configured == null ? 'Not reported' : !email.configured ? 'Not set up' : (email.failures24h ?? 0) > 0 ? `${email.failures24h} failed (24 h)` : email.provider ?? 'Set up'}
+        value={!email || email.configured == null ? 'Not reported' : !email.configured ? 'Not set up' : email.sendsMail === false ? `${email.provider ?? 'Outbox'}: not sending` : (email.failures24h ?? 0) > 0 ? `${email.failures24h} failed (24 h)` : email.provider ?? 'Set up'}
       />
       <Row name="Backups" level={backupLevel} value={!h.backup || h.backup.ageHours == null ? 'No proven backup recorded' : `Last ${relativeTime(h.backup.lastAt, now) ?? (h.backup.lastAt ? fmtDateTime(h.backup.lastAt) : `${Math.round(h.backup.ageHours)} h ago`)}`} />
     </ul>
