@@ -27,7 +27,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     name: variant === 'production' ? 'TimeSync' : variant === 'preview' ? 'TimeSync (Preview)' : 'TimeSync (Dev)',
     slug: 'timesync',
     scheme: 'timesync',
-    version: '1.0.0',
+    version: '1.1.0', // 1.1.0: redesigned interface (same API and behaviour)
     orientation: 'portrait',
     icon: './assets/icon.png',
     userInterfaceStyle: 'light',
@@ -47,6 +47,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     },
     android: {
       package: isProduction ? 'com.dhishaai.timesync' : `com.dhishaai.timesync.${variant}`,
+      // Must go up with every release that replaces an installed copy (1.0.0 was 1).
+      versionCode: 2,
       // Saved locations and photos must not leave the phone through Android's cloud backup.
       allowBackup: false,
       adaptiveIcon: {
