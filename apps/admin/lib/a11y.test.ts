@@ -41,7 +41,8 @@ test('the sample-company notice sits in a landmark', () => {
 });
 
 test('the platform console logo link is named by its visible text', () => {
-  const link = between(src('app/platform/(console)/layout.tsx'), '<Link href="/platform"', '</Link>');
+  // The console's logo link now lives in the sidebar (components/platform-shell).
+  const link = between(src('components/platform-shell/sidebar.tsx'), '<Link href="/platform"', '</Link>');
   assert.doesNotMatch(link, /aria-label=/);
   assert.match(link, /Platform<\/span>/);
 });

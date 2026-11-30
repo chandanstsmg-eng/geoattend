@@ -3,6 +3,7 @@ import { ArrowDown, ArrowRight, Check, ChevronDown, Languages, Mail, MessageCirc
 import { copy, type Lang } from '@/lib/i18n';
 import { hasContact, site } from '@/lib/site';
 import { DashboardLink } from './dashboard-link';
+import { SiteFooterLinks } from './footer-links';
 import { HeroVisual } from './hero-visual';
 import { Logo } from './logo';
 import { Nav } from './nav';
@@ -49,23 +50,23 @@ export function Site({ lang }: { lang: Lang }) {
         <section aria-labelledby="hero-title" className="overflow-x-clip pb-16 pt-8 sm:pt-12 lg:pb-20 lg:pt-14">
           <div className={`${container} grid items-center gap-10 lg:grid-cols-[0.95fr_1.05fr] lg:gap-14`}>
             <div>
-              <a href="#editions" className="reveal inline-flex items-center gap-2 rounded-full bg-white/80 py-1 pl-1 pr-3 text-[13px] text-navy-900/80 ring-1 ring-navy-900/10 transition-colors hover:bg-white">
+              <a href="#editions" className="reveal-now inline-flex items-center gap-2 rounded-full bg-white/80 py-1 pl-1 pr-3 text-[13px] text-navy-900/80 ring-1 ring-navy-900/10 transition-colors hover:bg-white">
                 <span className="inline-flex items-center gap-1 rounded-full bg-accent-600 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-white">
                   <Sparkles className="h-3 w-3" aria-hidden /> {t.hero.newTag}
                 </span>
                 {t.hero.news}
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden />
               </a>
-              <h1 id="hero-title" className="reveal mt-6 font-display text-[2.3rem] font-extrabold leading-[1.04] tracking-[-0.035em] text-navy-900 min-[400px]:text-[2.6rem] sm:text-[3.4rem] xl:text-[4.2rem]" style={{ ['--i' as string]: 1 }}>
+              <h1 id="hero-title" className="reveal-now mt-6 font-display text-[2.3rem] font-extrabold leading-[1.04] tracking-[-0.035em] text-navy-900 min-[400px]:text-[2.6rem] sm:text-[3.4rem] xl:text-[4.2rem]" style={{ ['--i' as string]: 1 }}>
                 <span className="block">{t.hero.title1}</span>
                 <span className="block text-navy-900/45">
                   {t.hero.title2} <span className="text-accent-600">{t.hero.titleMark}</span>
                 </span>
               </h1>
-              <p className="reveal mt-6 max-w-md text-lg leading-relaxed text-navy-900/75" style={{ ['--i' as string]: 2 }}>
+              <p className="reveal-now mt-6 max-w-md text-lg leading-relaxed text-navy-900/75" style={{ ['--i' as string]: 2 }}>
                 {t.hero.lead}
               </p>
-              <div className="reveal mt-8 flex flex-col items-start gap-3 sm:flex-row" style={{ ['--i' as string]: 3 }}>
+              <div className="reveal-now mt-8 flex flex-col items-start gap-3 sm:flex-row" style={{ ['--i' as string]: 3 }}>
                 <DashboardLink path="/signup" className={btnPrimary}>
                   {t.hero.primary} <ArrowRight className="h-4 w-4" aria-hidden />
                 </DashboardLink>
@@ -74,7 +75,7 @@ export function Site({ lang }: { lang: Lang }) {
                   <ArrowDown className="h-4 w-4 transition-transform duration-300 group-hover:translate-y-0.5" aria-hidden />
                 </a>
               </div>
-              <ul className="reveal mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm text-navy-900/70" style={{ ['--i' as string]: 4 }}>
+              <ul className="reveal-now mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm text-navy-900/70" style={{ ['--i' as string]: 4 }}>
                 {t.hero.points.map((p) => (
                   <li key={p} className="flex items-center gap-2">
                     <Check className="h-4 w-4 shrink-0 text-teal-600" strokeWidth={2.5} aria-hidden />
@@ -83,7 +84,7 @@ export function Site({ lang }: { lang: Lang }) {
                 ))}
               </ul>
             </div>
-            <div className="reveal hidden sm:block" style={{ ['--i' as string]: 2 }}>
+            <div className="reveal-now hidden sm:block" style={{ ['--i' as string]: 2 }}>
               <HeroVisual d={t.demo} caption={t.mock.example} />
             </div>
           </div>
@@ -284,10 +285,11 @@ export function Site({ lang }: { lang: Lang }) {
             </div>
           )}
         </div>
-        <div className={`${container} mt-10 flex flex-col gap-2 border-t border-white/10 pt-5 text-xs sm:flex-row sm:justify-between`}>
+        <div className={`${container} mt-10 flex flex-col gap-3 border-t border-white/10 pt-5 text-xs sm:flex-row sm:flex-wrap sm:items-center sm:justify-between`}>
           <p>
             © {new Date().getFullYear()} Dhisha AI. {t.footer.rights}
           </p>
+          <SiteFooterLinks lang={lang} />
           <Link href={other} hrefLang={otherLang} lang={otherLang} className="inline-flex items-center gap-1.5 hover:text-white">
             <Languages className="h-3.5 w-3.5" aria-hidden /> {t.nav.lang}
           </Link>

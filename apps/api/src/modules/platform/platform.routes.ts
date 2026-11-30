@@ -347,7 +347,7 @@ const limit = z.number().int().min(0).max(1_000_000).nullable();
 /** Drops empty values, so the stored registration only holds what is known. */
 const cleanRegistration = (r: Record<string, unknown> | undefined) => Object.fromEntries(Object.entries(r ?? {}).filter(([, v]) => v !== null && v !== undefined && v !== ''));
 
-const COMPANY_SELECT = `
+export const COMPANY_SELECT = `
   SELECT o.id, o.name, o.phone, o.created_at, o.updated_at, o.status_reason, o.status_changed_at, o.registration, o.registration_source,
          e.name AS edition_name, ${STANDING_COLUMNS},
          (SELECT count(*)::int FROM users u WHERE u.org_id = o.id AND u.role = 'EMPLOYEE' AND u.is_active) AS employees,
@@ -356,7 +356,7 @@ const COMPANY_SELECT = `
          (SELECT max(u.last_login_at) FROM users u WHERE u.org_id = o.id) AS last_sign_in_at
   FROM organizations o JOIN editions e ON e.code = o.edition_code`;
 
-async function present(r: any) {
+export async function present(r: any) {
   const s = await standingFromRow(r);
   return {
     id: r.id,

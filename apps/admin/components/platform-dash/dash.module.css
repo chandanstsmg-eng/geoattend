@@ -1,0 +1,185 @@
+/*
+ * Platform overview: colour roles and motion. Colours come from the shell's platform tokens
+ * (app/globals.css --color-ps-*), with the brief's palette as the fallback.
+ * Chart series (validated: lightness band, chroma, CVD ΔE, ≥3:1 on white): blue, cyan-500, violet, amber-600.
+ */
+.root {
+  --pd-ink: var(--color-ps-ink-800, #10243a);
+  --pd-ink-deep: var(--color-ps-ink-900, #0b1929);
+  --pd-text: var(--color-ps-text, #172b40);
+  --pd-muted: var(--color-ps-muted, #637389);
+  --pd-line: var(--color-ps-line, #e4e9f0);
+  --pd-surface: var(--color-ps-surface, #ffffff);
+  --pd-sunken: var(--color-ps-sunken, #f8fafc);
+  --pd-blue: var(--color-ps-blue-600, #2563eb);
+  --pd-cyan: var(--color-ps-cyan-400, #22b8cf);
+  --pd-success: var(--color-ps-success, #12b886);
+  --pd-success-ink: var(--color-ps-success-ink, #0b7f5d);
+  --pd-warning: var(--color-ps-warning, #f59e0b);
+  --pd-warning-ink: var(--color-ps-warning-ink, #b45309);
+  --pd-danger: var(--color-ps-danger, #ef4444);
+  --pd-danger-ink: var(--color-ps-danger-ink, #c62828);
+  --pd-orange: #ea580c;
+  --pd-slate: #8593a6;
+  --pd-s1: #2563eb;
+  --pd-s2: #1598ad;
+  --pd-s3: #8b5cf6;
+  --pd-s4: #d97706;
+  --pd-grid: #edf1f6;
+  --pd-ease: var(--ease-ps, cubic-bezier(0.2, 0.7, 0.2, 1));
+  min-width: 0;
+}
+
+/* Staggered section entrance: each section sets --i. */
+.rise {
+  animation: pd-rise 360ms var(--pd-ease) both;
+  animation-delay: calc(var(--i, 0) * 55ms);
+}
+@keyframes pd-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* Progressive line drawing: the path has pathLength="1". */
+.draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: pd-draw 900ms var(--pd-ease) forwards;
+  animation-delay: var(--d, 0ms);
+}
+@keyframes pd-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.fade {
+  animation: pd-fade 600ms ease-out both;
+  animation-delay: var(--d, 250ms);
+}
+@keyframes pd-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Donut segments sweep in (pathLength="1" on a stroked ring). */
+.sweep {
+  stroke-dasharray: 0 1;
+  animation: pd-sweep 700ms var(--pd-ease) forwards;
+  animation-delay: var(--d, 0ms);
+}
+@keyframes pd-sweep {
+  to {
+    stroke-dasharray: 1 0;
+  }
+}
+
+/* Bars grow from their baseline. */
+.growX {
+  transform-origin: left center;
+  animation: pd-grow-x 600ms var(--pd-ease) both;
+  animation-delay: var(--d, 0ms);
+}
+@keyframes pd-grow-x {
+  from {
+    transform: scaleX(0);
+  }
+}
+.growY {
+  transform-box: fill-box;
+  transform-origin: bottom;
+  animation: pd-grow-y 520ms var(--pd-ease) both;
+  animation-delay: var(--d, 0ms);
+}
+@keyframes pd-grow-y {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+/* Smooth transitions when data changes (range switch). */
+.morph {
+  transition: d 380ms var(--pd-ease), opacity 200ms ease;
+}
+
+/* Skeleton shimmer. */
+.shimmer {
+  position: relative;
+  overflow: hidden;
+  background: #eef2f6;
+  border-radius: 6px;
+}
+.shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.65), transparent);
+  animation: pd-shimmer 1.4s ease-in-out infinite;
+}
+@keyframes pd-shimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+/* Hover elevation for linked panels and tiles. */
+.lift {
+  transition: transform 160ms var(--pd-ease), box-shadow 160ms var(--pd-ease), background-color 160ms;
+}
+.lift:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 1px 2px rgb(16 36 58 / 0.06), 0 8px 20px -10px rgb(16 36 58 / 0.25);
+}
+
+/* New activity rows fade in. */
+.enter {
+  animation: pd-rise 260ms var(--pd-ease) both;
+}
+
+/* Hero panel: deep ink with a faint blue/cyan glow (the one gradient on the page). */
+.hero {
+  background:
+    radial-gradient(120% 140% at 100% 0%, rgb(34 184 207 / 0.16), transparent 55%),
+    radial-gradient(90% 120% at 0% 100%, rgb(37 99 235 / 0.22), transparent 60%),
+    var(--pd-ink-deep);
+}
+
+.dragging {
+  opacity: 0.55;
+}
+.dropTarget {
+  outline: 2px dashed var(--pd-blue);
+  outline-offset: 4px;
+  border-radius: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rise,
+  .fade,
+  .enter,
+  .growX,
+  .growY {
+    animation: none;
+  }
+  .draw {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+  .sweep {
+    animation: none;
+    stroke-dasharray: 1 0;
+  }
+  .shimmer::after {
+    animation: none;
+  }
+  .morph,
+  .lift {
+    transition: none;
+  }
+  .lift:hover {
+    transform: none;
+  }
+}

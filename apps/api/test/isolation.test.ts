@@ -33,6 +33,8 @@ const NOT_TENANT_DATA = ['schema_migrations', 'job_state', 'job_failures', 'job_
   'email_suppressions',
   // Billing plans and the gap-free invoice number counters (migration 051) are the platform's, not any company's.
   'billing_plans', 'invoice_sequences',
+  // Each platform administrator's console layout and notification read marks (migration 055).
+  'platform_admin_prefs',
   // One-time codes (migration 050): security data, reached only by the owner login (sign-up and reset have no company yet).
   'otp_challenges'];
 

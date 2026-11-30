@@ -47,6 +47,8 @@ import { analyticsRouter } from './modules/reports/analytics.routes.js';
 import { meStatementRouter, statementRouter } from './modules/reports/statement.js';
 import { hasOpsToken, opsRouter } from './modules/ops/ops.routes.js';
 import { platformAuthRouter, platformRouter } from './modules/platform/platform.routes.js';
+import { platformExtrasRouter } from './modules/platform/insights-extras.routes.js';
+import { platformInsightsRouter } from './modules/platform/insights.routes.js';
 import { emailEventsRouter, emailPlatformRouter } from './modules/email-events/email-events.routes.js';
 import { billingRouter } from './modules/billing/billing.routes.js';
 import { platformBillingRouter } from './modules/billing/platform-billing.routes.js';
@@ -205,6 +207,8 @@ export function createApp() {
   app.use('/api/v1/platform/email', emailPlatformRouter);
   app.use('/api/v1/platform/billing', platformBillingRouter);
   app.use('/api/v1/platform/payments', platformPaymentsRouter);
+  app.use('/api/v1/platform/insights', platformInsightsRouter);
+  app.use('/api/v1/platform', platformExtrasRouter);
   app.use('/api/v1/platform', platformRouter);
   app.use('/api/v1/email-events', emailEventsRouter);
   if (config.demoMode) app.use('/api/v1/demo', demoRouter);

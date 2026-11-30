@@ -36,6 +36,7 @@ import { afterStandingChange, issueAndNotify } from './events.js';
 import { processCompany, runBillingJob } from './job.js';
 import { billingData, billingRecipients, sendBilling, supportContact } from './notify.js';
 import { presentProfile, profileBody, saveProfile } from './profile.js';
+import { MRR_STATUSES_SQL, ledgerReceivedSql, monthlyValueSql } from './metrics.js';
 
 function csvHeaders(res: any, name: string) {
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
@@ -215,17 +216,17 @@ mount(platformBillingRouter, '/api/v1/platform/billing', 'platform-billing', [
       const s = await one(
         `SELECT count(*) FILTER (WHERE status = 'ACTIVE')::int AS active, count(*) FILTER (WHERE status = 'TRIAL')::int AS trial, count(*) FILTER (WHERE status = 'PAST_DUE')::int AS past_due,
                 count(*) FILTER (WHERE status = 'SUSPENDED')::int AS suspended, count(*) FILTER (WHERE status = 'EXPIRED')::int AS expired, count(*) FILTER (WHERE status = 'CANCELLED')::int AS cancelled,
-                COALESCE(sum(CASE WHEN status IN ('ACTIVE', 'PAST_DUE') AND (plan_snapshot->>'termMonths')::int > 0 THEN round(commitment_paise::numeric / (plan_snapshot->>'termMonths')::int) END), 0)::bigint AS mrr
-         FROM subscriptions WHERE current`,
+                COALESCE(sum(CASE WHEN s.status IN ${MRR_STATUSES_SQL} THEN ${monthlyValueSql('s')} END), 0)::bigint AS mrr
+         FROM subscriptions s WHERE current`,
       );
       // Companies on the 032 subscription fields without a billing plan count by their own expiry.
       const expiredLegacy = await one(`SELECT count(*)::int AS n FROM organizations o WHERE o.subscription_ends_on < $1::date AND NOT EXISTS (SELECT 1 FROM subscriptions x WHERE x.org_id = o.id AND x.current)`, [today]);
       const u = await one(`SELECT count(*)::int AS total, count(*) FILTER (WHERE last_login_at > now() - interval '30 days')::int AS active FROM users WHERE is_active`);
       const pay = await one(
-        `SELECT COALESCE(sum(CASE WHEN kind IN ('PAYMENT', 'CREDIT') THEN amount_paise WHEN kind IN ('REFUND', 'REFUND_CREDIT') THEN -amount_paise ELSE 0 END), 0)::bigint AS all_time,
-                COALESCE(sum(CASE WHEN occurred_at >= $1::date THEN CASE WHEN kind IN ('PAYMENT', 'CREDIT') THEN amount_paise WHEN kind IN ('REFUND', 'REFUND_CREDIT') THEN -amount_paise ELSE 0 END ELSE 0 END), 0)::bigint AS month,
-                count(*) FILTER (WHERE kind = 'PAYMENT_FAILED' AND occurred_at > now() - interval '30 days')::int AS failed
-         FROM billing_ledger_entries`,
+        `SELECT COALESCE(sum(${ledgerReceivedSql('l')}), 0)::bigint AS all_time,
+                COALESCE(sum(CASE WHEN l.occurred_at >= $1::date THEN ${ledgerReceivedSql('l')} ELSE 0 END), 0)::bigint AS month,
+                count(*) FILTER (WHERE l.kind = 'PAYMENT_FAILED' AND l.occurred_at > now() - interval '30 days')::int AS failed
+         FROM billing_ledger_entries l`,
         [monthStart],
       );
       const inv = await one(
