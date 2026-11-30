@@ -26,7 +26,7 @@ export function AppFrame({ active = 0, title, children, compactNav = false }: { 
           <span className="h-2 w-2 rounded-full bg-navy-900/15" />
           <span className="h-2 w-2 rounded-full bg-navy-900/15" />
         </span>
-        <span className="ml-1 flex min-w-0 flex-1 items-center gap-1.5 rounded-md bg-navy-900/[0.04] px-2 py-0.5 text-[10px] text-slate">
+        <span className="ml-1 flex min-w-0 flex-1 items-center gap-1.5 rounded-md bg-navy-900/[0.04] px-2 py-0.5 text-[10px] text-navy-900/70">
           <Search className="h-2.5 w-2.5 shrink-0" aria-hidden />
           <span className="truncate">{title}</span>
         </span>
