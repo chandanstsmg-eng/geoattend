@@ -2,7 +2,7 @@
  * First-run welcome: three pages that say what TimeSync does for the person holding the phone, then sign-in.
  * Swipe or tap Next; Skip goes straight to sign-in. Shown once per phone (lib/onboarding.tsx).
  */
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Animated, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowRight } from 'lucide-react-native';
@@ -45,10 +45,16 @@ export default function Welcome() {
   const [page, setPage] = useState(0);
   const last = page === pages.length - 1;
 
-  const go = (i: number) => {
-    ref.current?.scrollTo({ x: i * width, animated: true });
-    setPage(i);
-  };
+  // The page follows the scroll position itself, so quick double taps on Next can never run the label ahead of the
+  // page that is actually on screen.
+  useEffect(() => {
+    const id = x.addListener(({ value }) => {
+      const i = Math.max(0, Math.min(pages.length - 1, Math.round(value / width)));
+      setPage((p) => (p === i ? p : i));
+    });
+    return () => x.removeListener(id);
+  }, [x, width]);
+  const go = (i: number) => ref.current?.scrollTo({ x: Math.min(i, pages.length - 1) * width, animated: true });
   const done = () => {
     haptic.success();
     finish();
@@ -75,11 +81,7 @@ export default function Welcome() {
         // JS-driven: the page dots animate their width, which the native driver cannot. Three pages stay smooth.
         onScroll={Animated.event([{ nativeEvent: { contentOffset: { x } } }], { useNativeDriver: false })}
         scrollEventThrottle={16}
-        onMomentumScrollEnd={(e) => {
-          const i = Math.round(e.nativeEvent.contentOffset.x / width);
-          if (i !== page) haptic.select();
-          setPage(i);
-        }}
+        onMomentumScrollEnd={() => haptic.select()}
         style={{ flexGrow: 1 }}
       >
         {pages.map(({ Art, kicker, title, body }, i) => {
