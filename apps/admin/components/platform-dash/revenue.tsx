@@ -9,6 +9,7 @@ import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { LineChart } from 'lucide-react';
 import { allNull, bucketTitle, fetchRevenue, fmtINR, fmtINRCompact, inrTick, insightKey, noteList, type RevenuePoint } from '@/lib/platform-insights';
+import { fmtDate } from '@/lib/format';
 import { useRangeValue } from './hooks';
 import { ChartEmpty, DataTable, MoreLink, Notes, Panel, PanelError, PanelSkeleton, ViewToggle } from './primitives';
 import { SeriesLegend, TrendChart, type TrendSeries } from './charts/trend-chart';
@@ -90,6 +91,12 @@ export default function RevenueWidget() {
             />
           ) : (
             <>
+              {realPoints(d.series) < 2 && (
+                <p className="mb-3 rounded-lg bg-ps-blue-50 px-3 py-2 text-xs text-ps-ink-800">
+                  Only {realPoints(d.series) === 1 ? 'one period has' : 'a few periods have'} billing records in this range
+                  {d.historyStartsAt ? ` (records start ${fmtDate(d.historyStartsAt)})` : ''}; earlier periods are blank because nothing was recorded, not because they were zero.
+                </p>
+              )}
               <div className="mb-3">
                 <SeriesLegend series={available} hidden={hidden} onToggle={toggle} />
               </div>
@@ -105,4 +112,5 @@ export default function RevenueWidget() {
   );
 }
 
+const realPoints = (rows: RevenuePoint[]) => rows.filter((p) => typeof p.collectedPaise === 'number' || typeof p.invoicedPaise === 'number').length;
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);

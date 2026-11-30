@@ -13,6 +13,7 @@ import {
   exportPath,
   filterRenewals,
   fmtCount,
+  forecastPaise,
   inrTick,
   insightKey,
   jobState,
@@ -223,6 +224,12 @@ test('health checks are never assumed ok', () => {
   assert.equal(jobState({ lastStatus: 'ok', overdue: false, lastRunAt: '2026-11-30T00:00:00Z' }), 'ok');
   assert.equal(jobState({ lastStatus: 'ok', overdue: true, lastRunAt: '2026-11-30T00:00:00Z' }), 'warn');
   assert.equal(jobState({ lastStatus: 'failed', overdue: false, lastRunAt: '2026-11-30T00:00:00Z' }), 'fail');
+});
+
+test('forecastPaise reads the API field (scheduledPaise) first', () => {
+  assert.equal(forecastPaise({ month: '2026-12', instalments: 2, scheduledPaise: 500 }), 500);
+  assert.equal(forecastPaise({ month: '2026-12', paise: 7 }), 7);
+  assert.equal(forecastPaise({ month: '2026-12' }), 0);
 });
 
 test('query keys and export paths carry the range', () => {

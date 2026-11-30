@@ -31,6 +31,8 @@ export interface RevenueInsights {
   series: RevenuePoint[];
   totals: Partial<Record<'collectedPaise' | 'invoicedPaise' | 'mrrPaise' | 'outstandingPaise', number | null>> & Record<string, unknown>;
   hasHistory: boolean;
+  /** When billing records start (periods before are null). */
+  historyStartsAt?: string | null;
   notes?: string[] | string | null;
   from?: string;
   to?: string;
@@ -84,7 +86,10 @@ export interface RenewalRow {
   status: string;
   endsOn: string | null;
   daysLeft: number | null;
-  paymentStatus: string | null;
+  /** OVERDUE (past due), DUE (amount due), CLEAR (paid up), NO_PLAN (no billing subscription). */
+  paymentStatus: 'OVERDUE' | 'DUE' | 'CLEAR' | 'NO_PLAN' | (string & {}) | null;
+  amountDuePaise?: number;
+  href?: string;
   autoRenew: boolean | null;
 }
 export interface PaymentsInsights {
@@ -94,7 +99,9 @@ export interface PaymentsInsights {
   recent: PaymentRecent[];
   invoices: { issued: number; paid: number; overdue: number; outstandingPaise: number; overduePaise?: number };
   renewals: RenewalRow[];
-  forecast: Array<{ month: string; paise?: number; amountPaise?: number; count?: number }>;
+  /** The API sends { month: 'YYYY-MM', instalments, scheduledPaise }. */
+  forecast: Array<{ month: string; instalments?: number; scheduledPaise?: number; paise?: number; amountPaise?: number; count?: number }>;
+  notes?: string[] | string | null;
   generatedAt: string;
 }
 
@@ -116,9 +123,13 @@ export interface ActivityPage {
 }
 
 export interface HealthInsights {
-  api: 'ok' | string | boolean | null;
+  /** The API answers { ok: true, uptimeSeconds } (older shapes: 'ok' / boolean). */
+  api: { ok: boolean; uptimeSeconds?: number } | 'ok' | string | boolean | null;
+  status?: string;
+  checkedAt?: string;
+  notes?: string[] | string | null;
   database: { ok: boolean | null; latencyMs: number | null } | null;
-  jobs: Array<{ name: string; lastRunAt: string | null; lastStatus: string | null; overdue: boolean | null }> | null;
+  jobs: Array<{ name: string; lastRunAt: string | null; lastStatus: string | null; overdue: boolean | null; lastOkAt?: string | null; consecutiveFailures?: number | null; lastError?: string | null }> | null;
   email: { provider: string | null; configured: boolean | null; lastSentAt: string | null; failures24h: number | null } | null;
   payments: { gateway: string | null; mode: string | null } | null;
   backup: { lastAt: string | null; ageHours: number | null } | null;
@@ -495,7 +506,7 @@ export const paymentCompany = (p: PaymentRecent): { id: string | null; name: str
   return { id: p.companyId ?? p.orgId ?? null, name: (typeof p.company === 'string' ? p.company : p.companyName) ?? '—' };
 };
 
-export const forecastPaise = (f: PaymentsInsights['forecast'][number]) => f.paise ?? f.amountPaise ?? 0;
+export const forecastPaise = (f: PaymentsInsights['forecast'][number]) => f.scheduledPaise ?? f.paise ?? f.amountPaise ?? 0;
 
 // ── Renewals ──
 
