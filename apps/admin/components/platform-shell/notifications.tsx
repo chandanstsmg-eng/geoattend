@@ -1,24 +1,56 @@
 'use client';
 import Link from 'next/link';
 import { useState } from 'react';
-import { Bell, CheckCheck, CircleAlert, Info, TriangleAlert } from 'lucide-react';
-import { errorMessage } from '@/lib/platform-api';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Ban, Bell, CalendarClock, CheckCheck, CircleSlash, CreditCard, Info, ReceiptText, ServerCog, ShieldCheck, type LucideIcon } from 'lucide-react';
+import { errorMessage, ppost } from '@/lib/platform-api';
 import { fmtDateTime } from '@/lib/format';
 import { relativeTime, type NotificationSeverity, type PlatformNotification } from '@/lib/platform-shell';
+import { groupNoticesByDay, markRawRead, noticeKind, type NoticeKind } from '@/lib/platform-shell-search';
 import { cx, Skeleton } from '@/components/ui';
 import { Popover } from './popover';
-import { notYet, useMarkRead, useNotifications } from './data';
+import { notificationsKey, notYet, useNotifications } from './data';
 import { useMinuteClock } from './clock';
 
-const SEV: Record<NotificationSeverity, { icon: typeof Bell; cls: string; label: string }> = {
-  critical: { icon: CircleAlert, cls: 'bg-red-50 text-ps-danger-ink', label: 'Needs action' },
-  warning: { icon: TriangleAlert, cls: 'bg-amber-50 text-ps-warning-ink', label: 'Attention' },
-  info: { icon: Info, cls: 'bg-ps-blue-50 text-ps-blue-700', label: 'Information' },
+const SEV: Record<NotificationSeverity, { cls: string; label: string }> = {
+  critical: { cls: 'bg-red-50 text-ps-danger-ink', label: 'Needs action' },
+  warning: { cls: 'bg-amber-50 text-ps-warning-ink', label: 'Attention' },
+  info: { cls: 'bg-ps-blue-50 text-ps-blue-700', label: 'Information' },
 };
+const KIND_ICON: Record<NoticeKind, LucideIcon> = {
+  failed_payment: CreditCard,
+  renewal: CalendarClock,
+  expired: CircleSlash,
+  suspended: Ban,
+  overdue_invoice: ReceiptText,
+  system: ServerCog,
+  admin: ShieldCheck,
+  other: Info,
+};
+
+type ReadBody = { ids: string[] } | { all: true };
+/** POST /notifications/read with an optimistic update of the cached answer; rolled back if the API refuses. */
+function useMarkReadOptimistic() {
+  const qc = useQueryClient();
+  return useMutation({
+    meta: { toastError: true },
+    mutationFn: (body: ReadBody) => ppost('/notifications/read', body),
+    onMutate: async (body) => {
+      await qc.cancelQueries({ queryKey: notificationsKey });
+      const prev = qc.getQueryData(notificationsKey);
+      if (prev !== undefined) qc.setQueryData(notificationsKey, markRawRead(prev, body, new Date().toISOString()));
+      return { prev };
+    },
+    onError: (_e, _b, ctx) => {
+      if (ctx?.prev !== undefined) qc.setQueryData(notificationsKey, ctx.prev);
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: notificationsKey }),
+  });
+}
 
 function Item({ n, now, onOpen, onRead }: { n: PlatformNotification; now: Date; onOpen: () => void; onRead: () => void }) {
   const s = SEV[n.severity];
-  const Icon = s.icon;
+  const Icon = KIND_ICON[noticeKind(n.kind)];
   const unread = !n.readAt;
   const when = n.at ? relativeTime(n.at, now) ?? fmtDateTime(n.at) : null;
   const body = (
@@ -29,7 +61,8 @@ function Item({ n, now, onOpen, onRead }: { n: PlatformNotification; now: Date; 
       </span>
       <span className="min-w-0 flex-1">
         <span className={cx('block text-[13px] leading-snug', unread ? 'font-semibold text-ps-ink-800' : 'text-ps-text')}>{n.title}</span>
-        {(n.detail || n.companyName) && <span className="mt-0.5 block text-xs leading-snug text-ps-muted">{n.detail ?? n.companyName}</span>}
+        {n.companyName && !n.title.includes(n.companyName) && <span className="mt-0.5 block truncate text-xs font-medium text-ps-ink-700">{n.companyName}</span>}
+        {n.detail && n.detail !== n.companyName && <span className="mt-0.5 block text-xs leading-snug text-ps-muted">{n.detail}</span>}
         {when && (
           <time dateTime={n.at ?? undefined} className="mt-1 block text-[11px] text-ps-muted">
             {when}
@@ -77,7 +110,7 @@ function Item({ n, now, onOpen, onRead }: { n: PlatformNotification; now: Date; 
 export default function NotificationCentre() {
   const now = useMinuteClock() ?? new Date(0);
   const q = useNotifications();
-  const mark = useMarkRead();
+  const mark = useMarkReadOptimistic();
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
   const unread = q.data?.unread ?? 0;
   const items = (q.data?.items ?? []).filter((n) => filter === 'all' || !n.readAt);
@@ -116,10 +149,10 @@ export default function NotificationCentre() {
               disabled={!unread || mark.isPending}
               onClick={() => mark.mutate({ all: true })}
               title="Mark all as read"
-              aria-label="Mark all as read"
-              className="grid h-8 w-8 place-items-center rounded-md text-ps-muted transition-colors hover:bg-gray-100 hover:text-ps-ink-800 disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-[11.5px] font-medium text-ps-blue-600 transition-colors hover:bg-ps-blue-50 disabled:cursor-not-allowed disabled:text-ps-muted disabled:opacity-50 disabled:hover:bg-transparent"
             >
               <CheckCheck className="h-4 w-4" aria-hidden />
+              <span className="max-[400px]:sr-only">Mark all as read</span>
             </button>
           </div>
           {q.isLoading ? (
@@ -150,11 +183,18 @@ export default function NotificationCentre() {
               <p className="mt-1 text-xs text-ps-muted">Failed payments, renewals within 7 days, expired or suspended companies, overdue invoices and failing jobs appear here.</p>
             </div>
           ) : (
-            <ul>
-              {items.map((n) => (
-                <Item key={n.id} n={n} now={now} onOpen={close} onRead={() => mark.mutate({ ids: [n.id] })} />
+            <div>
+              {groupNoticesByDay(items, now).map((g) => (
+                <section key={g.label} aria-label={g.label}>
+                  <h3 className="sticky top-[61px] z-[5] bg-ps-sunken/95 px-4 py-1.5 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-ps-muted backdrop-blur">{g.label}</h3>
+                  <ul>
+                    {g.items.map((n) => (
+                      <Item key={n.id} n={n} now={now} onOpen={close} onRead={() => mark.mutate({ ids: [n.id] })} />
+                    ))}
+                  </ul>
+                </section>
               ))}
-            </ul>
+            </div>
           )}
         </>
       )}
