@@ -328,6 +328,21 @@ const MATRIX = `
   GET    /api/v1/platform/settings                                  PLATFORM
   PUT    /api/v1/platform/settings                                  PLATFORM
   GET    /api/v1/platform/audit                                     PLATFORM
+  GET    /api/v1/platform/insights/revenue                          PLATFORM
+  GET    /api/v1/platform/insights/growth                           PLATFORM
+  GET    /api/v1/platform/insights/subscriptions                    PLATFORM
+  GET    /api/v1/platform/insights/payments                         PLATFORM
+  GET    /api/v1/platform/insights/activity                         PLATFORM
+  GET    /api/v1/platform/insights/health                           PLATFORM
+  GET    /api/v1/platform/search                                    PLATFORM
+  GET    /api/v1/platform/notifications                             PLATFORM
+  POST   /api/v1/platform/notifications/read                        PLATFORM
+  GET    /api/v1/platform/preferences/dashboard                     PLATFORM
+  PUT    /api/v1/platform/preferences/dashboard                     PLATFORM
+  GET    /api/v1/platform/exports/companies.csv                     PLATFORM
+  GET    /api/v1/platform/exports/subscriptions.csv                 PLATFORM
+  GET    /api/v1/platform/exports/payments.csv                      PLATFORM
+  GET    /api/v1/platform/exports/overdue.csv                       PLATFORM
   GET    /api/v1/billing/summary                                    OA
   GET    /api/v1/billing/schedule                                   OA
   GET    /api/v1/billing/invoices                                   OA

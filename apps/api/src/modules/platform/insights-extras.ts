@@ -165,10 +165,16 @@ export async function deriveNotifications(db?: Queryable): Promise<ConsoleNotifi
       const at = c.status_changed_at ?? c.updated_at;
       out.push({ ...base, id: `suspended:${c.id}:${iso(at)}`, kind: 'suspended', severity: 'warning', title: `Suspended: ${c.name}`, detail: 'The company is suspended.', at: iso(at) });
     } else if (status === 'EXPIRED') {
+      // Read-only either because the term ended past its grace, or because billing is past due (term still running).
+      const termEnded = !!sub.endsOn && sub.daysLeft !== null && sub.daysLeft < 0;
+      const since = sub.billing.pastDueSince;
       out.push({
-        ...base, id: `expired:${c.id}:${sub.endsOn ?? 'billing'}`, kind: 'expired', severity: 'critical', title: `Subscription expired: ${c.name}`,
-        detail: sub.endsOn ? `Ended on ${sub.endsOn}; the company is read-only.` : 'Read-only for non-payment.',
-        at: iso(sub.endsOn ? DateTime.fromISO(sub.endsOn, { zone: BILLING_ZONE }).plus({ days: 1 }).toJSDate() : (c.billing_past_due_since ?? c.updated_at)),
+        ...base,
+        id: termEnded ? `expired:${c.id}:${sub.endsOn}` : `expired:${c.id}:billing:${since ?? 'unknown'}`,
+        kind: 'expired', severity: 'critical',
+        title: termEnded ? `Subscription expired: ${c.name}` : `Read-only for non-payment: ${c.name}`,
+        detail: termEnded ? `Ended on ${sub.endsOn}; the company is read-only.` : `Payment past due${since ? ` since ${since}` : ''}; the company is read-only.`,
+        at: iso(termEnded ? DateTime.fromISO(sub.endsOn!, { zone: BILLING_ZONE }).plus({ days: 1 }).toJSDate() : since ? DateTime.fromISO(since, { zone: BILLING_ZONE }).toJSDate() : c.updated_at),
       });
     } else if (sub.endsOn && sub.daysLeft !== null && sub.daysLeft >= 0 && sub.daysLeft <= 7) {
       out.push({
