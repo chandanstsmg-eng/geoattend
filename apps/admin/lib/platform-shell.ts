@@ -172,3 +172,121 @@ export const HEALTH_LABEL: Record<HealthLevel, string> = {
   down: 'Outage detected',
   unknown: 'Status not verified',
 };
+
+// ── Notifications (GET /notifications) ──
+export type NotificationSeverity = 'critical' | 'warning' | 'info';
+export interface PlatformNotification {
+  id: string;
+  kind: string;
+  title: string;
+  detail: string | null;
+  at: string | null;
+  href: string | null;
+  readAt: string | null;
+  severity: NotificationSeverity;
+  companyName: string | null;
+}
+
+const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v : null);
+/** Only links inside the console are followed from a notification or search result. */
+export const safeConsoleHref = (v: unknown) => {
+  const s = str(v);
+  return s && s.startsWith('/platform') && !s.startsWith('//') ? s : null;
+};
+
+const SEVERITY_BY_KIND: Array<[RegExp, NotificationSeverity]> = [
+  [/fail|suspend|expired|overdue|down|error/i, 'critical'],
+  [/renew|grace|ending|warn|backup|job|email/i, 'warning'],
+];
+function severityOf(raw: Record<string, unknown>, kind: string): NotificationSeverity {
+  const s = str(raw.severity) ?? str(raw.level) ?? str(raw.tone);
+  if (s === 'critical' || s === 'danger' || s === 'error') return 'critical';
+  if (s === 'warning' || s === 'warn') return 'warning';
+  if (s === 'info') return 'info';
+  return SEVERITY_BY_KIND.find(([re]) => re.test(kind))?.[1] ?? 'info';
+}
+
+/** Reads the notifications answer into one list, newest first, and counts the unread ones. Unknown shapes → empty. */
+export function normaliseNotifications(body: unknown): { items: PlatformNotification[]; unread: number } {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const raw = Array.isArray(b.notifications) ? b.notifications : Array.isArray(b.items) ? b.items : Array.isArray(body) ? (body as unknown[]) : [];
+  const items: PlatformNotification[] = [];
+  for (const r of raw) {
+    if (!r || typeof r !== 'object') continue;
+    const o = r as Record<string, unknown>;
+    const id = str(o.id);
+    const title = str(o.title) ?? str(o.message);
+    if (!id || !title) continue;
+    const kind = str(o.kind) ?? str(o.type) ?? id.split(':')[0] ?? 'notice';
+    items.push({
+      id,
+      kind,
+      title,
+      detail: str(o.detail) ?? str(o.description) ?? str(o.body),
+      at: str(o.at) ?? str(o.createdAt) ?? str(o.occurredAt),
+      href: safeConsoleHref(o.href ?? o.link),
+      readAt: str(o.readAt),
+      severity: severityOf(o, kind),
+      companyName: str(o.companyName),
+    });
+  }
+  items.sort((a, b) => (b.at ?? '').localeCompare(a.at ?? ''));
+  const counted = items.filter((n) => !n.readAt).length;
+  const unread = typeof b.unread === 'number' && Number.isFinite(b.unread) ? b.unread : counted;
+  return { items, unread };
+}
+
+// ── Global search (GET /search?q=) ──
+export const SEARCH_GROUPS = ['companies', 'admins', 'subscriptions', 'invoices'] as const;
+export type SearchGroup = (typeof SEARCH_GROUPS)[number];
+export const SEARCH_GROUP_LABEL: Record<SearchGroup, string> = {
+  companies: 'Companies',
+  admins: 'Company administrators',
+  subscriptions: 'Subscriptions',
+  invoices: 'Invoices',
+};
+export interface SearchHit {
+  group: SearchGroup;
+  id: string;
+  title: string;
+  subtitle: string | null;
+  href: string;
+}
+export const SEARCH_MIN_CHARS = 2;
+
+/** Flattens the search answer into rows the palette can show; rows without a console link are left out. */
+export function normaliseSearch(body: unknown): SearchHit[] {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const out: SearchHit[] = [];
+  for (const group of SEARCH_GROUPS) {
+    const list = Array.isArray(b[group]) ? (b[group] as unknown[]) : [];
+    list.forEach((r, i) => {
+      if (!r || typeof r !== 'object') return;
+      const o = r as Record<string, unknown>;
+      const href = safeConsoleHref(o.href);
+      if (!href) return;
+      const title = str(o.title) ?? str(o.number) ?? str(o.name) ?? str(o.fullName) ?? str(o.companyName) ?? str(o.email);
+      if (!title) return;
+      const company = str(o.companyName) ?? str(o.company);
+      const bits = [
+        title !== str(o.email) ? str(o.email) : null,
+        title !== company ? company : null,
+        str(o.subtitle),
+        str(o.edition) ?? str(o.editionName),
+        str(o.status),
+      ].filter((x): x is string => !!x);
+      out.push({ group, id: `${group}:${str(o.id) ?? i}`, title, subtitle: bits.length ? [...new Set(bits)].join(' · ') : null, href });
+    });
+  }
+  return out;
+}
+
+/** Case- and accent-insensitive match of every word of the query against a text (quick actions and sections). */
+export function matchesQuery(text: string, q: string): boolean {
+  const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const hay = fold(text);
+  return fold(q)
+    .split(/\s+/)
+    .filter(Boolean)
+    .every((w) => hay.includes(w));
+}

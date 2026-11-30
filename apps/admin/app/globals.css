@@ -209,3 +209,176 @@ input[type='radio'] {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ───────────────────────────────────────────────────────────────────────────────────────────────────
+ * Platform console (/platform, TimeSync's own administrators). The console layout sets
+ * <html data-surface="platform"> while it is mounted, and every token below is redefined only under that
+ * attribute, so the company dashboard keeps its look exactly. Because Tailwind utilities read the theme
+ * variables, the existing platform pages (and their dialogs and menus, which render in a portal on <body>)
+ * pick up the platform palette without changing their markup.
+ *
+ *   ink     #0B1929 frame and sidebar · #10243A headings · #172B40 body text
+ *   blue    #2563EB the primary action, links, focus, selection (5.2:1 with white text)
+ *   cyan    #22B8CF the one accent: active navigation marker, second chart series, highlights (graphics only)
+ *   canvas  #F5F7FA page · #FFFFFF surface · #F8FAFC sunken surface · #E4E9F0 hairlines
+ *   muted   #637389 secondary text (the brief's #718096 is 4.0:1 on white; this keeps the hue at 4.8:1)
+ *   status  success #12B886 (text #0B7F5D) · warning #F59E0B (text #B45309) · danger #EF4444 (text #C62828)
+ * ─────────────────────────────────────────────────────────────────────────────────────────────────── */
+@theme {
+  --color-ps-ink-950: #071221;
+  --color-ps-ink-900: #0b1929;
+  --color-ps-ink-800: #10243a;
+  --color-ps-ink-700: #1a3350;
+  --color-ps-ink-600: #2a4565;
+  --color-ps-blue-50: #eff4ff;
+  --color-ps-blue-100: #dbe6fe;
+  --color-ps-blue-500: #3b82f6;
+  --color-ps-blue-600: #2563eb;
+  --color-ps-blue-700: #1d4ed8;
+  --color-ps-cyan-300: #7fdbe8;
+  --color-ps-cyan-400: #22b8cf;
+  --color-ps-cyan-500: #1598ad;
+  --color-ps-canvas: #f5f7fa;
+  --color-ps-surface: #ffffff;
+  --color-ps-sunken: #f8fafc;
+  --color-ps-line: #e4e9f0;
+  --color-ps-line-strong: #d3dbe5;
+  --color-ps-text: #172b40;
+  --color-ps-muted: #637389;
+  --color-ps-success: #12b886;
+  --color-ps-success-ink: #0b7f5d;
+  --color-ps-warning: #f59e0b;
+  --color-ps-warning-ink: #b45309;
+  --color-ps-danger: #ef4444;
+  --color-ps-danger-ink: #c62828;
+  --shadow-ps-raised: 0 1px 0 rgb(16 36 58 / 0.04), 0 1px 2px rgb(16 36 58 / 0.06), 0 4px 12px -6px rgb(16 36 58 / 0.08);
+  --shadow-ps-float: 0 1px 2px rgb(11 25 41 / 0.08), 0 12px 32px -8px rgb(11 25 41 / 0.22), 0 0 0 1px rgb(11 25 41 / 0.06);
+  --ease-ps: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+:root[data-surface='platform'] {
+  --color-canvas: #f5f7fa;
+  /* Headings and selected states: ink instead of the brand teal-navy. */
+  --color-navy-950: #071221;
+  --color-navy-900: #0b1929;
+  --color-navy-800: #10243a;
+  --color-navy-700: #1a3350;
+  --color-navy-600: #2a4565;
+  --color-navy-200: #c9d4e2;
+  --color-navy-100: #e1e8f1;
+  --color-navy-50: #eef2f7;
+  /* Links, focus rings, tabs: blue. */
+  --color-primary-800: #1e40af;
+  --color-primary-700: #1d4ed8;
+  --color-primary-600: #2563eb;
+  --color-primary-500: #3b82f6;
+  --color-primary-200: #bfd3fd;
+  --color-primary-100: #dbe6fe;
+  --color-primary-50: #eff4ff;
+  /* The primary action is blue in the console (orange stays in the logo). */
+  --color-accent-50: #eff4ff;
+  --color-accent-100: #dbe6fe;
+  --color-accent-200: #bfd3fd;
+  --color-accent-500: #2563eb;
+  --color-accent-600: #2563eb;
+  --color-accent-700: #1d4ed8;
+  /* Slate tuned to the ink hue. */
+  --color-gray-50: #f8fafc;
+  --color-gray-100: #f0f3f7;
+  --color-gray-200: #e4e9f0;
+  --color-gray-300: #d3dbe5;
+  --color-gray-400: #9aa7b7;
+  --color-gray-500: #637389;
+  --color-gray-600: #4f5f74;
+  --color-gray-700: #3a4b60;
+  --color-gray-800: #26384d;
+  --color-gray-900: #172b40;
+  --color-gray-950: #0b1929;
+  /* Positive / resolved. */
+  --color-teal-50: #e8f8f2;
+  --color-teal-100: #c9efe1;
+  --color-teal-500: #12b886;
+  --color-teal-600: #0e9f74;
+  --color-teal-700: #0b7f5d;
+  --color-teal-800: #0a6a4e;
+  --shadow-card: 0 1px 0 rgb(16 36 58 / 0.03), 0 1px 2px rgb(16 36 58 / 0.05);
+}
+
+/* Panels in the console: hairline borders, a touch less radius, a faint lift on hover where they link. */
+:root[data-surface='platform'] .ps-main .shadow-card {
+  border-color: var(--color-ps-line);
+  border-radius: 10px;
+}
+/* Page titles on the other console pages: same hierarchy as the overview. */
+:root[data-surface='platform'] .ps-main h1 {
+  font-size: 1.5rem;
+  line-height: 1.2;
+  letter-spacing: -0.018em;
+  font-weight: 650;
+  color: var(--color-ps-ink-800);
+}
+@media (max-width: 639.98px) {
+  :root[data-surface='platform'] .ps-main h1 {
+    font-size: 1.3125rem;
+  }
+}
+:root[data-surface='platform'] .ps-main h2 {
+  letter-spacing: -0.006em;
+}
+
+/* Entrance: the page content rises a few pixels once per navigation; sections may stagger with --ps-i. */
+@keyframes ps-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes ps-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.985);
+  }
+}
+@keyframes ps-drawer {
+  from {
+    transform: translateX(-100%);
+  }
+}
+@keyframes ps-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 45%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 6px color-mix(in srgb, currentColor 0%, transparent);
+  }
+}
+@keyframes ps-badge {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+}
+.ps-rise {
+  animation: ps-rise 320ms var(--ease-ps) backwards;
+  animation-delay: calc(var(--ps-i, 0) * 45ms);
+}
+.ps-drop {
+  animation: ps-drop 150ms var(--ease-ps) both;
+  transform-origin: top right;
+}
+.ps-drawer {
+  animation: ps-drawer 220ms var(--ease-ps) both;
+}
+/* Two soft rings when the state changes, then still (no constant motion). */
+.ps-pulse {
+  animation: ps-pulse 1.1s ease-out 2;
+}
+.ps-badge {
+  animation: ps-badge 180ms var(--ease-ps) both;
+}
+
+/* Scrollbars inside the dark sidebar. */
+.ps-scroll-dark {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 0.14) transparent;
+}

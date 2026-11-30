@@ -1,27 +1,11 @@
 'use client';
-import Link from 'next/link';
-import { usePathname } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { LogOut } from 'lucide-react';
 import { ApiError, pget, ppost, type PlatformAdmin } from '@/lib/platform-api';
-import { Button, Card, cx, ErrorState, Field, InlineError, Input, Spinner } from '@/components/ui';
-import { Lockup } from '@/components/brand';
+import { Button, Card, ErrorState, Field, InlineError, Input, Spinner } from '@/components/ui';
 import { TwoFactorEnrol } from '@/components/platform-two-factor';
 import { PlatformRangeProvider } from '@/components/platform-shell/range-context';
-
-const NAV = [
-  { href: '/platform', label: 'Overview' },
-  { href: '/platform/companies', label: 'Companies' },
-  { href: '/platform/billing', label: 'Billing' },
-  { href: '/platform/plans', label: 'Plans' },
-  { href: '/platform/editions', label: 'Editions' },
-  { href: '/platform/emails', label: 'E-mails' },
-  { href: '/platform/settings', label: 'Settings' },
-  { href: '/platform/audit', label: 'Audit log' },
-  { href: '/platform/account', label: 'Account' },
-];
-const active = (href: string, path: string) => (href === '/platform' ? path === '/platform' : path === href || path.startsWith(`${href}/`));
+import { PlatformShell, usePlatformSurface } from '@/components/platform-shell/shell';
 
 const usePlatformMe = () => useQuery({ queryKey: ['platform', 'me'], queryFn: () => pget<{ admin: PlatformAdmin }>('/auth/me'), retry: false, staleTime: 5 * 60_000 });
 
@@ -60,7 +44,7 @@ function RequiredTwoFactor({ admin, onSignOut }: { admin: PlatformAdmin; onSignO
 }
 
 export default function PlatformLayout({ children }: { children: ReactNode }) {
-  const path = usePathname();
+  usePlatformSurface();
   const me = usePlatformMe();
   if (me.error && !(me.error instanceof ApiError && me.error.status === 401)) {
     return (
@@ -80,41 +64,10 @@ export default function PlatformLayout({ children }: { children: ReactNode }) {
   if (me.data.admin.twoFactor?.setupRequired) return <RequiredTwoFactor admin={me.data.admin} onSignOut={signOut} />;
 
   return (
-    <div className="min-h-dvh bg-gray-50">
-      <header className="border-b border-gray-200 bg-white">
-        <div className="mx-auto flex max-w-[1400px] flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 sm:px-6 lg:px-8">
-          {/* Named by its visible text ("TimeSync Platform"), plus where it goes. */}
-          <Link href="/platform" className="flex items-center gap-2">
-            <Lockup />
-            <span className="rounded-md bg-navy-800 px-1.5 py-0.5 text-xs font-semibold uppercase tracking-wide text-white">Platform</span>
-            <span className="sr-only">: overview</span>
-          </Link>
-          <nav aria-label="Platform" className="order-3 flex w-full gap-1 overflow-x-auto sm:order-none sm:w-auto">
-            {NAV.map((n) => (
-              <Link
-                key={n.href}
-                href={n.href}
-                aria-current={active(n.href, path) ? 'page' : undefined}
-                className={cx('whitespace-nowrap rounded-md px-3 py-1.5 text-body-sm', active(n.href, path) ? 'bg-navy-50 font-semibold text-navy-800' : 'text-gray-600 hover:bg-gray-100')}
-              >
-                {n.label}
-              </Link>
-            ))}
-          </nav>
-          <div className="ml-auto flex items-center gap-3">
-            <span className="hidden text-right text-xs leading-tight text-gray-500 md:block">
-              <span className="block font-medium text-gray-900">{me.data.admin.fullName}</span>
-              {me.data.admin.email}
-            </span>
-            <Button size="sm" onClick={signOut}>
-              <LogOut className="h-4 w-4" aria-hidden /> Sign out
-            </Button>
-          </div>
-        </div>
-      </header>
-      <main className="mx-auto max-w-[1400px] px-4 py-6 sm:px-6 lg:px-8">
-        <PlatformRangeProvider>{children}</PlatformRangeProvider>
-      </main>
-    </div>
+    <PlatformRangeProvider>
+      <PlatformShell admin={me.data.admin} onSignOut={signOut}>
+        {children}
+      </PlatformShell>
+    </PlatformRangeProvider>
   );
 }
