@@ -48,6 +48,33 @@ max 3 years). Each answer has `generatedAt`.
 - `GET /insights/health` → `{ api: ok, database: { ok, latencyMs }, jobs: [{ name, lastRunAt, lastStatus,
   overdue }], email: { provider, configured, lastSentAt, failures24h }, payments: { gateway, mode }, backup:
   { lastAt, ageHours } | null }` — every value from a real check or record; unknown = null, never "ok".
+
+**As shipped by `api` (30 Nov, commit after ecb8030) — additions only, nothing above removed:**
+- Range answers (revenue, growth, payments) also carry `range, from, to, bucket, generatedAt, notes: string[]`.
+  Default range 30d; custom `to` is clamped to today; buckets: 7d/30d day, 90d week, 6m/12m month; custom ≤ 62 days
+  day, ≤ 200 week, else month. Bad input → 400 (`BAD_RANGE` / `VALIDATION_FAILED`).
+- revenue: series items `{ period, periodEnd, collectedPaise, invoicedPaise, mrrPaise, outstandingPaise }` — every
+  field **null before the first billing record** (not 0). `totals: { collectedPaise, invoicedPaise, mrrPaise,
+  arrPaise, outstandingPaise }` (mrr/arr = today, the billing dashboard's rule), `hasHistory`, `historyStartsAt`.
+- growth: items add `periodEnd`; `supervisors` null except the current bucket; `activeUsers` null for buckets that
+  start before the session-retention horizon (~37 days). `totals: { newCompanies }`, `hasHistory`.
+- subscriptions: `byEdition: [{ code, name, count, isActive }]`, `notes`.
+- payments: `status: { successful|pending|failed|refunded: { count, paise } }`; `recent: [{ id, companyId, company,
+  invoiceNumber, amountPaise, refundedPaise, status, method, gateway, at, href }]`; `invoices: { issued, paid, overdue,
+  overduePaise, outstandingPaise }`; `renewals: [{ orgId, name, edition: { code, name }, status (ConsoleStatus),
+  endsOn, daysLeft, paymentStatus: 'OVERDUE'|'DUE'|'CLEAR'|'NO_PLAN', amountDuePaise, autoRenew: boolean|null, href }]`;
+  `forecast: [{ month: 'YYYY-MM', instalments, scheduledPaise }]` (3 months, scheduled instalments excl. GST).
+- activity: `?cursor=&limit=` (1–100, default 30) → `{ items: [{ id, at, kind, title, companyId, companyName, actor,
+  status, action }], nextCursor: string|null }`. kind ∈ company_created, company_signup, subscription_activated,
+  renewed, suspended, reactivated, cancelled, expired, payment_received, payment_failed, refund, invoice_issued,
+  credit_note, admin_action, security. status ∈ info, success, warning, danger, pending, muted.
+- health: `{ status: 'ok'|'warn'|'fail'|'unknown', api: { ok, uptimeSeconds }, database: { ok, latencyMs },
+  jobs: [{ name, lastRunAt, lastOkAt, lastStatus, consecutiveFailures, overdue, lastError }], email: { provider,
+  configured, sendsMail, lastSentAt, failures24h, queued }, payments: { gateway: 'MOCK'|'RAZORPAY'|null, mode:
+  'mock'|'test'|'live'|'unconfigured'|'off' }, backup: { lastAt, ageHours, name, result, monitored, maxAgeHours } | null,
+  checkedAt, generatedAt, notes }`. `status` is `warn` while e-mail only goes to the dev outbox (`sendsMail: false`).
+- A 500/502 seen once from the dashboard proxy = the API restarting (tsx watch reloads on every apps/api edit, ~7 s
+  down); no 500 is in D:\pd-api.log. The UI should treat a failed poll as "unknown", not red.
 - `GET /search?q=` (min 2 chars, max 20 results, rate-limited) → `{ companies, admins (company owners/admins: name,
   email masked? no — platform admins may see them, as the companies page already shows owners), invoices (by
   number), subscriptions }`, each with an `href` to the existing console page.
