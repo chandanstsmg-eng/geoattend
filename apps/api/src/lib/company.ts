@@ -137,6 +137,20 @@ export async function loadStanding(orgId: string, db?: Queryable): Promise<Compa
   return standingFromRow(r);
 }
 
+/**
+ * The single status the platform console shows for a company, most serious first. The same rule as the console's
+ * apps/admin/lib/platform-status.ts consoleStatus (kept in step by test/platform-insights.test.ts).
+ */
+export type ConsoleStatus = 'SUSPENDED' | 'EXPIRED' | 'GRACE' | 'EXPIRING' | 'TRIAL' | 'ACTIVE';
+export function consoleStatus(c: { status: CompanyStanding['status']; subscription: Pick<CompanyStanding['subscription'], 'status' | 'state' | 'readOnly'> }): ConsoleStatus {
+  if (c.status === 'SUSPENDED') return 'SUSPENDED';
+  if (c.subscription.readOnly || c.subscription.state === 'EXPIRED') return 'EXPIRED';
+  if (c.subscription.state === 'GRACE') return 'GRACE';
+  if (c.subscription.state === 'EXPIRING') return 'EXPIRING';
+  if (c.subscription.state === 'TRIAL' || c.subscription.status === 'TRIAL') return 'TRIAL';
+  return 'ACTIVE';
+}
+
 export const suspendedError = () => new HttpError(403, 'COMPANY_SUSPENDED', 'This company’s TimeSync account is suspended. Contact TimeSync support.');
 
 /**
