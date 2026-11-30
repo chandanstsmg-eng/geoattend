@@ -15,7 +15,7 @@ export function StatusCard({ status }: { status: SessionStatus }) {
   const v = status.attendance ? attendanceStatus(status.attendance.verificationStatus) : null;
   return (
     <View
-      accessible
+      accessible focusable={false}
       style={[st.card, elevation.rest]}
       accessibilityRole="summary"
       accessibilityLabel={`${g.title}. ${g.message}${status.attendance ? `. Checked in at ${fmtTime(status.attendance.recordedAt)}. ${v!.label}` : ''}`}

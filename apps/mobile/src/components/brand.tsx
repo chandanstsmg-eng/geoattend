@@ -10,7 +10,7 @@ import { LOGO_COLOR, LOGO_WHITE, SYMBOL, SYMBOL_WHITE } from './brand-svg';
 /** Horizontal logo (symbol + wordmark), 4:1. `onDark` uses the white version. */
 export function Logo({ width = 200, onDark = false }: { width?: number; onDark?: boolean }) {
   return (
-    <View accessible accessibilityRole="image" accessibilityLabel="TimeSync">
+    <View accessible focusable={false} accessibilityRole="image" accessibilityLabel="TimeSync">
       <SvgXml xml={onDark ? LOGO_WHITE : LOGO_COLOR} width={width} height={width / 4} />
     </View>
   );
@@ -19,7 +19,7 @@ export function Logo({ width = 200, onDark = false }: { width?: number; onDark?:
 /** The symbol alone (pin with a clock face), square. */
 export function Symbol({ size = 48, onDark = false }: { size?: number; onDark?: boolean }) {
   return (
-    <View accessible accessibilityRole="image" accessibilityLabel="TimeSync">
+    <View accessible focusable={false} accessibilityRole="image" accessibilityLabel="TimeSync">
       <SvgXml xml={onDark ? SYMBOL_WHITE : SYMBOL} width={size} height={size} />
     </View>
   );
