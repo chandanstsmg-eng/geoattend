@@ -21,10 +21,8 @@ import EditionsWidget from './editions';
 import ExportMenu from './export-menu';
 import FinanceCentre from './finance';
 import HealthWidget from './health';
-// PENDING(dash2): swap for `import ActivityWidget from './activity'` and `import RenewalsWidget from './renewals'`.
-const Pending = ({ what }: { what: string }) => <div className="rounded-xl border border-dashed border-ps-line p-6 text-sm text-ps-muted">{what} is being built.</div>;
-const ActivityWidget = () => <Pending what="Activity" />;
-const RenewalsWidget = () => <Pending what="Upcoming renewals" />;
+import ActivityWidget from './activity';
+import RenewalsWidget from './renewals';
 
 const REGISTRY: Record<WidgetId, { C: ComponentType; span: string; lazy?: boolean; min: number }> = {
   kpis: { C: ExecutiveKpis, span: 'xl:col-span-12', min: 420 },
