@@ -42,7 +42,10 @@ const nextConfig: NextConfig = {
     NEXT_PUBLIC_CONTACT_PHONE: process.env.NEXT_PUBLIC_CONTACT_PHONE ?? '',
     NEXT_PUBLIC_CONTACT_EMAIL: process.env.NEXT_PUBLIC_CONTACT_EMAIL ?? '',
     NEXT_PUBLIC_CONTACT_WHATSAPP: process.env.NEXT_PUBLIC_CONTACT_WHATSAPP ?? '',
+    NEXT_PUBLIC_ANALYTICS: process.env.NEXT_PUBLIC_ANALYTICS ?? '',
   },
+  // One 404 page for both root layouts (app/global-not-found.tsx).
+  experimental: { globalNotFound: true },
   async headers() {
     return [
       {

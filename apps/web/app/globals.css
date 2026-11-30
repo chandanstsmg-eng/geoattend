@@ -20,7 +20,7 @@
   --color-accent-50: #fff5eb;
   --color-canvas: #f4f7fa;
   --color-ink: #0b1f2b;
-  --color-slate: #64748b;
+  --color-slate: #5a6a7e; /* 5.1:1 on canvas, 5.6:1 on white (WCAG AA) */
   --color-silver: #e3e9ef;
 
   /* Manrope for headings, Inter for text (self-hosted by next/font). Devanagari falls back to Noto Sans
@@ -80,6 +80,50 @@ details > summary::-webkit-details-marker {
 
 /* Custom classes live in the components layer so Tailwind utilities (absolute, transforms…) still win. */
 @layer components {
+/* ─── Legal pages (privacy, terms): long-form prose ─── */
+.legal {
+  color: rgb(6 44 64 / 0.86);
+  font-size: 1.0625rem;
+  line-height: 1.7;
+}
+.legal > p,
+.legal > ul {
+  margin-top: 1rem;
+  max-width: 68ch;
+}
+.legal > h1 + p {
+  margin-top: 0.75rem;
+}
+.legal > h2 {
+  margin-top: 2.5rem;
+  scroll-margin-top: 1.5rem;
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--color-navy-900);
+}
+.legal ul {
+  list-style: disc;
+  padding-left: 1.25rem;
+}
+.legal li + li {
+  margin-top: 0.5rem;
+}
+.legal strong {
+  color: var(--color-navy-900);
+  font-weight: 600;
+}
+.legal a {
+  color: var(--color-navy-700);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.legal a:hover {
+  color: var(--color-navy-900);
+}
+
 /* ─── Liquid crystal ────────────────────────────────────────────────────────────────────────────
    A physical material, used only over real content (the product preview, the map). Layers:
    1. the backdrop, blurred and slightly saturated: light bends through the glass;
@@ -212,6 +256,18 @@ details > summary::-webkit-details-marker {
 .js .reveal.is-in {
   opacity: 1;
   transform: none;
+}
+/* The hero rises on page load with CSS alone, so it never waits for JavaScript: it paints in the first frame
+   (opacity starts just above 0, which browsers count as painted) and the largest text is on screen at once. */
+.reveal-now {
+  animation: rise 0.9s var(--ease-out-soft) both;
+  animation-delay: calc(var(--i, 0) * 80ms);
+}
+@keyframes rise {
+  from {
+    opacity: 0.01;
+    transform: translate3d(0, 22px, 0);
+  }
 }
 /* Images uncover from the bottom edge. */
 .js .reveal-img {
