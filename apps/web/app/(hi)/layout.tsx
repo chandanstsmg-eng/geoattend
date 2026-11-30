@@ -1,5 +1,6 @@
 import '../globals.css';
 import { pageMetadata } from '@/lib/metadata';
+import { ConsentBanner } from '@/components/consent';
 import { inter, jsFlag, manrope, notoDeva } from '@/lib/fonts';
 
 export const metadata = pageMetadata('hi');
@@ -11,7 +12,10 @@ export default function HindiLayout({ children }: { children: React.ReactNode })
       <head>
         <script dangerouslySetInnerHTML={{ __html: jsFlag }} />
       </head>
-      <body className="min-h-dvh antialiased">{children}</body>
+      <body className="min-h-dvh antialiased">
+        {children}
+        <ConsentBanner />
+      </body>
     </html>
   );
 }
