@@ -508,7 +508,13 @@ describe('running a client company from the console', () => {
 
   it('every platform route that changes something writes the platform audit log', () => {
     // Read-only routes, and sign-in plumbing whose audit entries depend on the outcome (logout, refresh reuse), are listed here on purpose.
-    const NOT_A_CHANGE = new Set(['/api/v1/platform/auth/refresh', '/api/v1/platform/auth/two-factor/setup']);
+    // The administrator's own view settings (dashboard layout, which notifications they have read) change no platform data.
+    const NOT_A_CHANGE = new Set([
+      '/api/v1/platform/auth/refresh',
+      '/api/v1/platform/auth/two-factor/setup',
+      '/api/v1/platform/notifications/read',
+      '/api/v1/platform/preferences/dashboard',
+    ]);
     const missing = registry
       .filter((r) => r.fullPath.startsWith('/api/v1/platform') && r.def.method !== 'get' && !NOT_A_CHANGE.has(r.fullPath))
       .filter((r) => !/\b(record|platformAudit)\b/.test(String(r.def.handler)))
