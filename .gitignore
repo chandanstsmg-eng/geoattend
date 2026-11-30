@@ -52,3 +52,10 @@ Thumbs.db
 # Vercel: build output and project links (deploy/vercel/api/README.md)
 .vercel/
 deploy/vercel/api/out/
+
+# Secrets that must never be committed (security pass, 30 Nov 2026)
+secrets/
+*.pfx
+*.secret
+*.secrets
+
