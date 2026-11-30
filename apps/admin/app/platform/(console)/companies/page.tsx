@@ -31,6 +31,9 @@ export default function CompaniesPage() {
     if (v && (CONSOLE_STATUSES as string[]).includes(v)) setStatus(v as ConsoleStatus);
     const b = new URLSearchParams(window.location.search).get('billing');
     if (b && (BILLING_STATES as readonly string[]).includes(b)) setBillingState(b as BillingState);
+    // ?edition=CODE (from the overview's editions chart); the API validates the code.
+    const ed = new URLSearchParams(window.location.search).get('edition');
+    if (ed && /^[A-Za-z0-9_-]{1,40}$/.test(ed)) setEdition(ed);
   }, []);
   const s = useDebounced(search, 300);
   const editions = useQuery({ queryKey: ['platform', 'editions'], queryFn: () => pget<Edition[]>('/editions') });
