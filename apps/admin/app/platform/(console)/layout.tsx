@@ -7,7 +7,6 @@ import { LogOut } from 'lucide-react';
 import { ApiError, pget, ppost, type PlatformAdmin } from '@/lib/platform-api';
 import { Button, Card, cx, ErrorState, Field, InlineError, Input, Spinner } from '@/components/ui';
 import { Lockup } from '@/components/brand';
-import { DhishaaiLogo, ProductOfDhishaai } from '@/components/dhishaai';
 import { TwoFactorEnrol } from '@/components/platform-two-factor';
 
 const NAV = [
@@ -89,12 +88,6 @@ export default function PlatformLayout({ children }: { children: ReactNode }) {
             <span className="rounded-md bg-navy-800 px-1.5 py-0.5 text-xs font-semibold uppercase tracking-wide text-white">Platform</span>
             <span className="sr-only">: overview</span>
           </Link>
-          {/* TimeSync is a Dhishaai product; on wide screens only, where the menu leaves room. */}
-          <span className="hidden items-center gap-2 2xl:flex">
-            <span aria-hidden className="h-6 w-px bg-gray-200" />
-            <span className="text-xs text-gray-500">by</span>
-            <DhishaaiLogo className="h-6 w-auto" />
-          </span>
           <nav aria-label="Platform" className="order-3 flex w-full gap-1 overflow-x-auto sm:order-none sm:w-auto">
             {NAV.map((n) => (
               <Link
@@ -119,9 +112,6 @@ export default function PlatformLayout({ children }: { children: ReactNode }) {
         </div>
       </header>
       <main className="mx-auto max-w-[1400px] px-4 py-6 sm:px-6 lg:px-8">{children}</main>
-      <footer className="mx-auto max-w-[1400px] border-t border-gray-200 px-4 py-5 sm:px-6 lg:px-8">
-        <ProductOfDhishaai />
-      </footer>
     </div>
   );
 }
