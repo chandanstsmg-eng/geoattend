@@ -3,9 +3,9 @@
  * the live distance from the last server status. On Android without a Google
  * Maps key, an explicit panel is shown instead of a blank map.
  */
-import { Linking, Platform, StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import MapView, { Circle, Marker } from 'react-native-maps';
-import { Banner, Body, Button, Card, DemoBadge, ErrorState, H2, Loading, Muted, Row, Screen } from '../../components/ui';
+import { Banner, Body, Card, DemoBadge, ErrorState, H2, Loading, Muted, Row, Screen } from '../../components/ui';
 import { errorMessage } from '../../lib/api/client';
 import { GOOGLE_MAPS_CONFIGURED } from '../../lib/config';
 import { fmtAgo, fmtDistance } from '../../lib/format';
@@ -51,16 +51,11 @@ export default function MapScreen() {
         </View>
       ) : (
         <Card tone="warning">
-          <H2 color={colors.warning}>Map unavailable — Google Maps key not configured</H2>
-          <Body>This build has no Google Maps API key, so the map cannot be drawn. Your workplace area is:</Body>
+          <H2 color={colors.warning}>Map not available in this version</H2>
+          <Body>The map cannot be drawn in this copy of the app. Your workplace area is:</Body>
           <Row label="Latitude" value={wp.latitude.toFixed(6)} />
           <Row label="Longitude" value={wp.longitude.toFixed(6)} />
           <Row label="Radius" value={fmtDistance(wp.radiusM)} strong />
-          <Button
-            title="Open in maps app"
-            variant="secondary"
-            onPress={() => void Linking.openURL(`geo:${wp.latitude},${wp.longitude}?q=${wp.latitude},${wp.longitude}(${encodeURIComponent(wp.name)})`)}
-          />
         </Card>
       )}
 
