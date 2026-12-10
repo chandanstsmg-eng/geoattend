@@ -135,7 +135,9 @@ describe('production configuration', () => {
 
   it('production refuses to start without a provider that sends (sign-up codes, resets and billing mail need one)', () => {
     expect(errs({}).join()).toMatch(/EMAIL_PROVIDER is required in production/);
-    expect(errs({ EMAIL_PROVIDER: 'none' }).join()).toMatch(/must be ses, smtp or postmark/);
+    // An explicit "none" is a deliberate mail-off and is allowed; an unknown name is not.
+    expect(errs({ EMAIL_PROVIDER: 'none' })).toEqual([]);
+    expect(errs({ EMAIL_PROVIDER: 'gmail' }).join()).toMatch(/must be ses, smtp, postmark or none/);
     expect(errs({ EMAIL_PROVIDER: 'outbox' }).join()).toMatch(/outbox never sends/);
     // Older deployments: SMTP_URL alone still selects smtp.
     expect(errs({ SMTP_URL: 'smtps://u:p@smtp.timesync.in:465' })).toEqual([]);
@@ -149,7 +151,7 @@ describe('production configuration', () => {
   });
   it('outbox and unknown providers are refused; smtp needs SMTP_URL', () => {
     expect(errs({ EMAIL_PROVIDER: 'outbox' }).join()).toMatch(/outbox never sends/);
-    expect(errs({ EMAIL_PROVIDER: 'sendmail' }).join()).toMatch(/must be ses, smtp or postmark/);
+    expect(errs({ EMAIL_PROVIDER: 'sendmail' }).join()).toMatch(/must be ses, smtp, postmark or none/);
     expect(errs({ EMAIL_PROVIDER: 'smtp', EMAIL_FROM: 'TimeSync <no-reply@timesync.in>' }).join()).toMatch(/SMTP_URL is required/);
   });
   it('postmark needs its token and webhook credentials of 24+ URL-safe characters', () => {

@@ -424,7 +424,10 @@ function emailConfigErrors(get: (k: string) => string) {
   const e: string[] = [];
   const explicit = get('EMAIL_PROVIDER').toLowerCase();
   const address = /^(?:[^<>]*<)?[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+>?$/;
-  if (!explicit && !get('SMTP_URL')) e.push('EMAIL_PROVIDER is required in production (ses, smtp or postmark): sign-up codes, password resets and billing mail are sent by e-mail.');  if (explicit && !['smtp', 'ses', 'postmark', 'outbox'].includes(explicit)) e.push('EMAIL_PROVIDER must be ses, smtp or postmark.');
+  // EMAIL_PROVIDER=none is a deliberate "mail off" (e.g. while the sending address is being changed): the API runs and
+  // sends nothing; the platform console shows mail as not configured. Leaving it unset is still refused.
+  if (!explicit && !get('SMTP_URL')) e.push('EMAIL_PROVIDER is required in production (ses, smtp or postmark, or none to switch mail off): sign-up codes, password resets and billing mail are sent by e-mail.');
+  if (explicit && !['smtp', 'ses', 'postmark', 'outbox', 'none'].includes(explicit)) e.push('EMAIL_PROVIDER must be ses, smtp, postmark or none.');
   if (explicit === 'outbox') e.push('EMAIL_PROVIDER=outbox never sends mail and is for development and tests only: use ses, smtp or postmark.');
   if (explicit === 'ses') {
     if (!get('AWS_ACCESS_KEY_ID') || !get('AWS_SECRET_ACCESS_KEY')) e.push('AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY are required with EMAIL_PROVIDER=ses (an IAM user allowed ses:SendEmail and ses:SendRawEmail only).');
