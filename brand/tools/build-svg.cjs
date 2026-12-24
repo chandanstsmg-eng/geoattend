@@ -1,4 +1,4 @@
-// Builds every TimeSync SVG in brand/ from one geometry.
+// Builds every iamin365 SVG in brand/ from one geometry.
 // The wordmark is Plus Jakarta Sans ExtraBold (SIL Open Font License 1.1), converted to outlines here,
 // so the SVGs contain no <text> and look identical on every machine.
 //
@@ -63,33 +63,33 @@ function write(name, content) {
 }
 
 // Symbol alone (transparent background).
-write('timesync-symbol.svg', svg(64, 64, symbol({ pin: C.navy, face: C.white, hands: C.orange }), 'TimeSync'));
-write('timesync-symbol-white.svg', svg(64, 64, symbol({ pin: C.white, face: C.navy, hands: C.orange }), 'TimeSync'));
+write('iamin365-symbol.svg', svg(64, 64, symbol({ pin: C.navy, face: C.white, hands: C.orange }), 'iamin365'));
+write('iamin365-symbol-white.svg', svg(64, 64, symbol({ pin: C.white, face: C.navy, hands: C.orange }), 'iamin365'));
 
-// Horizontal lock-up: symbol + wordmark. "Time" and "Sync" in two tones.
+// Horizontal lock-up: symbol + wordmark. "iamin" and "365" in two tones.
 const WM_SIZE = 40;
-const wm = wordmark('TimeSync', WM_SIZE, -0.6);
+const wm = wordmark('iamin365', WM_SIZE, -0.6);
 const GAP = 10; // symbol to wordmark
 const textX = 53 + GAP; // the pin's right edge is x = 53
 const baseline = 32.5 + wm.cap / 2 + 0.5; // cap height centred on the symbol
 const W = Math.ceil(textX + wm.width + 4);
 function horizontal(pin, face, hands, time, sync) {
-  const t = wm.parts.slice(0, 4).join('');
-  const s = wm.parts.slice(4).join('');
+  const t = wm.parts.slice(0, 5).join('');
+  const s = wm.parts.slice(5).join('');
   return (
     symbol({ pin, face, hands }) +
     `<g transform="translate(${textX} ${r(baseline.toFixed(2))})"><path d="${t}" fill="${time}"/><path d="${s}" fill="${sync}"/></g>`
   );
 }
-write('timesync-logo-horizontal.svg', svg(W, 64, horizontal(C.navy, C.white, C.orange, C.navy, C.orange), 'TimeSync'));
-write('timesync-logo-white.svg', svg(W, 64, horizontal(C.white, C.navy, C.orange, C.white, C.orange), 'TimeSync'));
+write('iamin365-logo-horizontal.svg', svg(W, 64, horizontal(C.navy, C.white, C.orange, C.navy, C.orange), 'iamin365'));
+write('iamin365-logo-white.svg', svg(W, 64, horizontal(C.white, C.navy, C.orange, C.white, C.orange), 'iamin365'));
 // One-colour versions for stamps, fax, embroidery and single-ink print.
-write('timesync-logo-mono-navy.svg', svg(W, 64, horizontal(C.navy, C.white, C.navy, C.navy, C.navy), 'TimeSync'));
+write('iamin365-logo-mono-navy.svg', svg(W, 64, horizontal(C.navy, C.white, C.navy, C.navy, C.navy), 'iamin365'));
 
 // Wordmark alone (for places where the symbol already appears).
 write(
-  'timesync-wordmark.svg',
-  svg(Math.ceil(wm.width + 2), 44, `<g transform="translate(1 ${r((22 + wm.cap / 2).toFixed(2))})"><path d="${wm.parts.slice(0, 4).join('')}" fill="${C.navy}"/><path d="${wm.parts.slice(4).join('')}" fill="${C.orange}"/></g>`, 'TimeSync'),
+  'iamin365-wordmark.svg',
+  svg(Math.ceil(wm.width + 2), 44, `<g transform="translate(1 ${r((22 + wm.cap / 2).toFixed(2))})"><path d="${wm.parts.slice(0, 5).join('')}" fill="${C.navy}"/><path d="${wm.parts.slice(5).join('')}" fill="${C.orange}"/></g>`, 'iamin365'),
 );
 
 // App icon on the Android adaptive-icon grid (108 x 108). The symbol stays inside the central 66 % safe circle.
@@ -99,17 +99,17 @@ const S = 1.1;
 const tx = 54 - 32 * S;
 const ty = 54 - 32.5 * S;
 const iconSymbol = symbol({ pin: C.white, face: C.navy, hands: C.orange, transform: `translate(${r(tx.toFixed(2))} ${r(ty.toFixed(2))}) scale(${S})` });
-write('timesync-app-icon.svg', svg(108, 108, `<rect width="108" height="108" fill="${C.navy}"/>${iconSymbol}`, 'TimeSync'));
-write('timesync-app-icon-foreground.svg', svg(108, 108, iconSymbol, 'TimeSync'));
-write('timesync-app-icon-background.svg', svg(108, 108, `<rect width="108" height="108" fill="${C.navy}"/>`, 'TimeSync background'));
+write('iamin365-app-icon.svg', svg(108, 108, `<rect width="108" height="108" fill="${C.navy}"/>${iconSymbol}`, 'iamin365'));
+write('iamin365-app-icon-foreground.svg', svg(108, 108, iconSymbol, 'iamin365'));
+write('iamin365-app-icon-background.svg', svg(108, 108, `<rect width="108" height="108" fill="${C.navy}"/>`, 'iamin365 background'));
 // Monochrome layer for Android 13 themed icons (the launcher tints it).
 write(
-  'timesync-app-icon-monochrome.svg',
+  'iamin365-app-icon-monochrome.svg',
   svg(
     108,
     108,
     `<g transform="translate(${r(tx.toFixed(2))} ${r(ty.toFixed(2))}) scale(${S})"><mask id="m"><rect width="64" height="64" fill="#fff"/><circle cx="${FACE.cx}" cy="${FACE.cy}" r="${FACE.r}" fill="#000"/></mask><path d="${PIN}" fill="#000" mask="url(#m)"/><path d="${HANDS}" fill="none" stroke="#000" stroke-width="${HAND_W}" stroke-linecap="round" stroke-linejoin="round"/></g>`,
-    'TimeSync',
+    'iamin365',
   ),
 );
 
@@ -119,4 +119,4 @@ const fav =
   `<g transform="translate(-0.4 -0.6) scale(1.02)">` +
   `<path d="${PIN}" fill="${C.white}"/><circle cx="32" cy="25" r="14.2" fill="${C.navy}"/>` +
   `<path d="${HANDS}" fill="none" stroke="${C.orange}" stroke-width="6.6" stroke-linecap="round" stroke-linejoin="round"/></g>`;
-write('timesync-favicon.svg', svg(64, 64, fav, 'TimeSync'));
+write('iamin365-favicon.svg', svg(64, 64, fav, 'iamin365'));

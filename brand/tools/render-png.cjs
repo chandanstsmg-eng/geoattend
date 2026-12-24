@@ -14,14 +14,14 @@ const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application
 
 // [svg, output name, width, height]
 const jobs = [];
-for (const s of [16, 32, 48, 192, 512]) jobs.push(['timesync-symbol.svg', `timesync-symbol-${s}.png`, s, s]);
-for (const s of [16, 32, 48, 180, 192, 512]) jobs.push(['timesync-favicon.svg', `timesync-favicon-${s}.png`, s, s]);
-for (const s of [48, 180, 192, 512, 1024]) jobs.push(['timesync-app-icon.svg', `timesync-app-icon-${s}.png`, s, s]);
-jobs.push(['timesync-app-icon-foreground.svg', 'timesync-app-icon-foreground-1024.png', 1024, 1024]);
-jobs.push(['timesync-app-icon-monochrome.svg', 'timesync-app-icon-monochrome-1024.png', 1024, 1024]);
+for (const s of [16, 32, 48, 192, 512]) jobs.push(['iamin365-symbol.svg', `iamin365-symbol-${s}.png`, s, s]);
+for (const s of [16, 32, 48, 180, 192, 512]) jobs.push(['iamin365-favicon.svg', `iamin365-favicon-${s}.png`, s, s]);
+for (const s of [48, 180, 192, 512, 1024]) jobs.push(['iamin365-app-icon.svg', `iamin365-app-icon-${s}.png`, s, s]);
+jobs.push(['iamin365-app-icon-foreground.svg', 'iamin365-app-icon-foreground-1024.png', 1024, 1024]);
+jobs.push(['iamin365-app-icon-monochrome.svg', 'iamin365-app-icon-monochrome-1024.png', 1024, 1024]);
 for (const k of [1, 2, 4]) {
-  jobs.push(['timesync-logo-horizontal.svg', `timesync-logo-horizontal@${k}x.png`, 256 * k, 64 * k]);
-  jobs.push(['timesync-logo-white.svg', `timesync-logo-white@${k}x.png`, 256 * k, 64 * k]);
+  jobs.push(['iamin365-logo-horizontal.svg', `iamin365-logo-horizontal@${k}x.png`, 242 * k, 64 * k]);
+  jobs.push(['iamin365-logo-white.svg', `iamin365-logo-white@${k}x.png`, 242 * k, 64 * k]);
 }
 
 (async () => {
@@ -38,7 +38,7 @@ for (const k of [1, 2, 4]) {
   await browser.close();
 
   // favicon.ico: an ICO directory with PNG-compressed 16, 32 and 48 px images (supported by every current browser).
-  const imgs = [16, 32, 48].map((s) => ({ s, data: fs.readFileSync(path.join(PNG, `timesync-favicon-${s}.png`)) }));
+  const imgs = [16, 32, 48].map((s) => ({ s, data: fs.readFileSync(path.join(PNG, `iamin365-favicon-${s}.png`)) }));
   const header = Buffer.alloc(6 + 16 * imgs.length);
   header.writeUInt16LE(0, 0);
   header.writeUInt16LE(1, 2);
