@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Alert, Linking } from 'react-native';
+import { Linking } from 'react-native';
 import { router } from 'expo-router';
 import { Camera } from 'expo-camera';
 import { randomUUID } from 'expo-crypto';
@@ -9,6 +9,7 @@ import { qk, queryClient } from '../../lib/queryClient';
 import { saveCheckOut } from '../../lib/sync/outbox';
 import { flush, sendFreshFix, stopTracking } from '../../lib/tracking/runtime';
 import { Button, ReasonModal } from '../ui';
+import { Dialog } from '../../lib/dialog';
 
 /**
  * Ends the shift: flush what is queued, POST end (with the end-of-shift selfie when there is
@@ -30,7 +31,7 @@ export async function finishShift(status: SessionStatus, photoId?: string | null
     const offline = e instanceof ApiError && (e.isNetwork || e.status >= 500);
     const canSave = (status.tracking.offlineAttendanceHours ?? 0) > 0;
     await new Promise<void>((resolve) =>
-      Alert.alert(
+      Dialog.alert(
         'Could not end the shift',
         offline
           ? canSave
@@ -74,7 +75,7 @@ export function EndShiftButton({ status }: { status: SessionStatus }) {
         title="End overtime"
         variant="danger"
         onPress={() =>
-          Alert.alert('End overtime?', 'Take a selfie to confirm you have finished. Location tracking then stops and your overtime goes to your manager for approval.', [
+          Dialog.alert('End overtime?', 'Take a selfie to confirm you have finished. Location tracking then stops and your overtime goes to your manager for approval.', [
             { text: 'Cancel', style: 'cancel' },
             { text: 'Take selfie', onPress: () => router.push('/end-shift') },
           ])
@@ -92,7 +93,7 @@ export function EndShiftButton({ status }: { status: SessionStatus }) {
     }
   };
   const confirm = () =>
-    Alert.alert(
+    Dialog.alert(
       'End shift?',
       status.attendance
         ? selfie
@@ -127,7 +128,7 @@ export function EndBreakButton({ status }: { status: SessionStatus }) {
           const s = await api<SessionStatus>(`/tracking/sessions/${status.session.id}/breaks/current/end`, { method: 'POST' });
           queryClient.setQueryData(qk.status, s.tracking.shouldTrack ? s : null);
         } catch (e) {
-          Alert.alert('Could not end the break', errorMessage(e));
+          Dialog.alert('Could not end the break', errorMessage(e));
         } finally {
           setBusy(false);
         }
@@ -152,7 +153,7 @@ export function RequestReviewButton({ status, variant = 'secondary' }: { status:
           const s = await api<SessionStatus>(`/tracking/sessions/${status.session.id}/review-request`, { method: 'POST', body: { reason } });
           queryClient.setQueryData(qk.status, s.tracking.shouldTrack ? s : null);
           setOpen(false);
-          Alert.alert('Review requested', 'Your administrator has been notified.');
+          Dialog.alert('Review requested', 'Your administrator has been notified.');
         }}
       />
     </>
@@ -172,7 +173,7 @@ export function CancelReviewButton({ status }: { status: SessionStatus }) {
           const s = await api<SessionStatus>(`/tracking/sessions/${status.session.id}/review-request`, { method: 'DELETE' });
           queryClient.setQueryData(qk.status, s.tracking.shouldTrack ? s : null);
         } catch (e) {
-          Alert.alert('Could not cancel', errorMessage(e));
+          Dialog.alert('Could not cancel', errorMessage(e));
         } finally {
           setBusy(false);
         }
@@ -192,10 +193,10 @@ export function FreshFixButton({ status, title = 'Retry fresh fix' }: { status: 
         try {
           const r = await sendFreshFix(status);
           if (r.status && r.status.session.lastClassification === 'INSUFFICIENT_ACCURACY') {
-            Alert.alert('Still not accurate enough', `This fix was ±${Math.round(r.accuracyM)} m. ±${status.tracking.maxAccuracyM} m or better is needed. Move to an open area or near a window.`);
+            Dialog.alert('Still not accurate enough', `This fix was ±${Math.round(r.accuracyM)} m. ±${status.tracking.maxAccuracyM} m or better is needed. Move to an open area or near a window.`);
           }
         } catch (e) {
-          Alert.alert('Location not sent', errorMessage(e));
+          Dialog.alert('Location not sent', errorMessage(e));
         } finally {
           setBusy(false);
         }
@@ -207,14 +208,14 @@ export function FreshFixButton({ status, title = 'Retry fresh fix' }: { status: 
 /** Asks for camera permission only now, when the employee chose to capture. */
 export async function openCaptureFlow(status: SessionStatus, opts: { offline?: boolean } = {}) {
   if (!status.attendanceAvailable && !opts.offline) {
-    Alert.alert('Attendance is locked', 'Attendance is not available yet. Reach the workplace area and wait for verification.');
+    Dialog.alert('Attendance is locked', 'Attendance is not available yet. Reach the workplace area and wait for verification.');
     return;
   }
   // Explain first, in plain words, before the system dialog appears (only while it has not been answered).
   const current = await Camera.getCameraPermissionsAsync();
   if (!current.granted && current.canAskAgain) {
     const go = await new Promise<boolean>((resolve) =>
-      Alert.alert(
+      Dialog.alert(
         'Take your attendance photo',
         'Next, your phone asks to let TimeSync use the camera. It is used only to take one photo of you for this attendance record, and only when you tap capture.',
         [{ text: 'Not now', style: 'cancel', onPress: () => resolve(false) }, { text: 'Continue', onPress: () => resolve(true) }],
@@ -225,7 +226,7 @@ export async function openCaptureFlow(status: SessionStatus, opts: { offline?: b
   }
   const perm = current.granted ? current : await Camera.requestCameraPermissionsAsync();
   if (!perm.granted) {
-    Alert.alert(
+    Dialog.alert(
       'Camera permission needed',
       'TimeSync needs the camera to take your attendance photo. The photo is used only for this attendance record.',
       perm.canAskAgain ? [{ text: 'OK' }] : [{ text: 'Cancel', style: 'cancel' }, { text: 'Open settings', onPress: () => void Linking.openSettings() }],

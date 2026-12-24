@@ -4,7 +4,8 @@
  * sees that no end photo was checked), and without a connection the end time is saved and sent later.
  */
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../../components/text';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { CameraView, useCameraPermissions } from 'expo-camera';
@@ -16,6 +17,7 @@ import { qk, queryClient } from '../../lib/queryClient';
 import { colors, font, radius, space } from '../../lib/theme';
 import { Button } from '../../components/ui';
 import { finishShift } from '../../components/shift/actions';
+import { Dialog } from '../../lib/dialog';
 
 export default function EndShiftScreen() {
   const [status] = useState(() => queryClient.getQueryData<SessionStatus | null>(qk.status) ?? null);
@@ -55,7 +57,7 @@ export default function EndShiftScreen() {
       const out = await (await ctx.renderAsync()).saveAsync({ compress: 0.7, format: SaveFormat.JPEG });
       setPhoto({ uri: out.uri, size: new File(out.uri).size ?? 0 });
     } catch (e) {
-      Alert.alert('Could not take the photo', errorMessage(e));
+      Dialog.alert('Could not take the photo', errorMessage(e));
     } finally {
       setBusy(null);
     }
@@ -72,7 +74,7 @@ export default function EndShiftScreen() {
       await finishShift(status, slot.photoId);
     } catch (e) {
       setBusy(null);
-      Alert.alert('Photo not sent', `${errorMessage(e)} You can try again, or end the ${what} without the photo${what === 'overtime' ? ' (your manager sees that it is missing)' : ''}.`, [
+      Dialog.alert('Photo not sent', `${errorMessage(e)} You can try again, or end the ${what} without the photo${what === 'overtime' ? ' (your manager sees that it is missing)' : ''}.`, [
         { text: 'Try again', style: 'cancel' },
         { text: 'End without photo', style: 'destructive', onPress: () => void finishShift(status) },
       ]);
@@ -118,11 +120,11 @@ const st = StyleSheet.create({
   overlay: { flex: 1, justifyContent: 'space-between' },
   center: { flex: 1, justifyContent: 'center', padding: space.xl, gap: space.md },
   topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.lg, paddingTop: space.sm },
-  topTitle: { color: colors.white, fontSize: font.lg, fontWeight: '700' },
-  iconBtn: { width: 52, height: 52, borderRadius: 26, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center' },
+  topTitle: { color: colors.white, fontSize: font.md, fontWeight: '700', backgroundColor: 'rgba(4,33,47,0.62)', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, overflow: 'hidden' },
+  iconBtn: { width: 52, height: 52, borderRadius: 26, backgroundColor: 'rgba(4,33,47,0.62)', alignItems: 'center', justifyContent: 'center' },
   iconText: { color: colors.white, fontSize: 22, fontWeight: '700' },
   guide: { alignSelf: 'center', width: '68%', aspectRatio: 0.78, borderRadius: 999, borderWidth: 3, borderColor: 'rgba(255,255,255,0.75)' },
-  hint: { color: colors.white, textAlign: 'center', fontSize: font.md, textShadowColor: '#000', textShadowRadius: 4 },
+  hint: { color: colors.white, textAlign: 'center', fontSize: font.md, fontWeight: '600', alignSelf: 'center', backgroundColor: 'rgba(4,33,47,0.62)', paddingHorizontal: 16, paddingVertical: 8, borderRadius: 999, overflow: 'hidden' },
   bottomBar: { alignItems: 'center', paddingBottom: space.xl, minHeight: 110, justifyContent: 'center' },
   shutter: { width: 78, height: 78, borderRadius: 39, backgroundColor: colors.white, borderWidth: 6, borderColor: colors.orange },
   title: { color: colors.white, fontSize: font.xl, fontWeight: '800' },

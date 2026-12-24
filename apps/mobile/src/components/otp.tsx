@@ -1,6 +1,7 @@
 /** The "enter the code" step and the new-password rules, shared by sign-in, password reset and account changes. */
 import { useEffect, useState, type ReactNode } from 'react';
-import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Text } from './text';
 import { ApiError, api } from '../lib/api/client';
 import {
   cleanOtp,

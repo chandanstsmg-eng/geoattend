@@ -4,7 +4,8 @@
  * Only processed months (payslips published) are in any document.
  */
 import { useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../../components/text';
 import { useQuery } from '@tanstack/react-query';
 import { Badge, Button, Card, ErrorState, H2, Loading, Muted, Screen } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api/client';
@@ -15,6 +16,7 @@ import { openPdf } from '../../lib/open-pdf';
 import { qk } from '../../lib/queryClient';
 import { documentProblem, fyOf, fySpan, fyTitle, itFileName, itStatementPath, payslipFileName, payslipPath, payslipsInFy, shiftFy, ytdFileName, ytdPath } from '../../lib/my-documents';
 import { colors, font, space, TOUCH } from '../../lib/theme';
+import { Dialog } from '../../lib/dialog';
 
 export default function MyDocumentsScreen() {
   const current = fyOf(localISODate());
@@ -28,7 +30,7 @@ export default function MyDocumentsScreen() {
     try {
       await openPdf(path, name, title);
     } catch (err) {
-      Alert.alert(`Could not open ${title}`, documentProblem(err));
+      Dialog.alert(`Could not open ${title}`, documentProblem(err));
     } finally {
       setBusy(null);
     }

@@ -1,5 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { Platform, StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
+import { Text } from '../../components/text';
 import { Body, Button, Card, H1, H2, Muted, Screen } from '../../components/ui';
 import { colors, font, space } from '../../lib/theme';
 

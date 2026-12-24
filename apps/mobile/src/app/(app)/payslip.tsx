@@ -1,7 +1,8 @@
 /** One published payslip, as a PDF to open, keep or share, and a share button for a text summary (WhatsApp, e-mail…). */
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Share, StyleSheet, Text, View } from 'react-native';
+import { Share, StyleSheet, View } from 'react-native';
+import { Text } from '../../components/text';
 import { useQuery } from '@tanstack/react-query';
 import { Badge, Button, Card, ErrorState, H2, Loading, Muted, Row, Screen } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api/client';
@@ -10,6 +11,7 @@ import { inr, monthName } from '../../lib/money';
 import { basisLines, payLines, statutoryTotal } from '../../lib/pay-lines';
 import { colors, space } from '../../lib/theme';
 import { openPdf } from '../../lib/open-pdf';
+import { Dialog } from '../../lib/dialog';
 
 export default function PayslipScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -40,7 +42,7 @@ export default function PayslipScreen() {
     try {
       await openPdf(`/me/payslips/${id}?format=pdf`, `payslip_${(p.data.employee.employeeCode || 'me').replace(/[^A-Za-z0-9_-]/g, '_')}_${p.month}.pdf`, `Payslip ${monthName(p.month)}`);
     } catch (err) {
-      Alert.alert('Could not download the PDF', errorMessage(err));
+      Dialog.alert('Could not download the PDF', errorMessage(err));
     } finally {
       setSaving(false);
     }
@@ -58,13 +60,24 @@ export default function PayslipScreen() {
         <Muted>Net pay</Muted>
       </Card>
       <Card>
-        <H2>Attendance</H2>
-        <Row label="Days in month" value={a.daysInMonth} />
-        <Row label="Present" value={a.present} />
-        <Row label="Paid leave" value={a.paidLeave} />
-        <Row label="Unpaid leave" value={a.unpaidLeave} />
-        <Row label="Holidays" value={a.holidays} />
-        <Row label="Absent" value={a.absent} />
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+          <H2>Attendance</H2>
+          <Muted>{`${a.daysInMonth} days in month`}</Muted>
+        </View>
+        <View style={st.stats}>
+          {[
+            ['Present', a.present],
+            ['Paid leave', a.paidLeave],
+            ['Unpaid', a.unpaidLeave],
+            ['Holidays', a.holidays],
+            ['Absent', a.absent],
+          ].map(([label, value], i) => (
+            <View key={label as string} style={[st.stat, i > 0 && st.statSep]} accessible focusable={false} accessibilityLabel={`${label}: ${value}`}>
+              <Text style={st.statValue}>{value as number}</Text>
+              <Text style={st.statLabel}>{label as string}</Text>
+            </View>
+          ))}
+        </View>
         <Row label="Overtime" value={`${r.overtimeHours} h`} />
       </Card>
       <Card>
@@ -95,7 +108,12 @@ export default function PayslipScreen() {
 }
 
 const st = StyleSheet.create({
-  net: { fontSize: 34, fontWeight: '800', color: colors.navy, marginTop: space.sm },
+  net: { fontSize: 40, lineHeight: 46, letterSpacing: -1.2, fontWeight: '800', color: colors.navy, marginTop: space.sm, fontVariant: ['tabular-nums'] },
+  stats: { flexDirection: 'row', marginVertical: space.sm, paddingVertical: space.md, borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  stat: { flex: 1, alignItems: 'center', gap: 2 },
+  statSep: { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: colors.border },
+  statValue: { fontSize: 22, lineHeight: 28, fontWeight: '800', color: colors.navy, fontVariant: ['tabular-nums'] },
+  statLabel: { fontSize: 11, fontWeight: '600', color: colors.textMuted },
   basis: { marginTop: space.sm },
   basisLabel: { fontSize: 14, fontWeight: '700', color: colors.navy },
   basisText: { fontSize: 14, lineHeight: 20, color: colors.navy },

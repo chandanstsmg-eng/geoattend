@@ -6,7 +6,8 @@
  * high-accuracy fix → POST /breaks. The break exists only once the server answered.
  */
 import { useRef, useState } from 'react';
-import { Alert, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../../components/text';
 import { router } from 'expo-router';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
@@ -20,6 +21,7 @@ import { qk, queryClient } from '../../lib/queryClient';
 import { bestFix, toReading } from '../../lib/tracking/runtime';
 import { toWire } from '../../lib/tracking/queue-core';
 import { colors, font, radius, space } from '../../lib/theme';
+import { Dialog } from '../../lib/dialog';
 
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
 
@@ -79,7 +81,7 @@ export default function BreakScreen() {
 
   const openCamera = async () => {
     if (!perm?.granted && !(await requestPerm()).granted) {
-      Alert.alert('Camera needed', 'Allow camera access to take your break selfie.');
+      Dialog.alert('Camera needed', 'Allow camera access to take your break selfie.');
       return;
     }
     setReady(false);
@@ -92,13 +94,13 @@ export default function BreakScreen() {
       setPhoto(await shrink(pic.uri, pic.width, pic.height));
       setCamera(false);
     } catch (e) {
-      Alert.alert('Could not take the photo', errorMessage(e));
+      Dialog.alert('Could not take the photo', errorMessage(e));
     }
   };
 
   const submit = async () => {
-    if (!chosen) return Alert.alert('Choose a break', 'Pick the kind of break you are taking.');
-    if (requirePhoto && !photo) return Alert.alert('Selfie needed', 'Take a selfie to start your break.');
+    if (!chosen) return Dialog.alert('Choose a break', 'Pick the kind of break you are taking.');
+    if (requirePhoto && !photo) return Dialog.alert('Selfie needed', 'Take a selfie to start your break.');
     try {
       let photoId: string | undefined;
       if (photo) {
@@ -127,7 +129,7 @@ export default function BreakScreen() {
       queryClient.setQueryData(qk.status, next);
       router.replace('/shift');
     } catch (e) {
-      Alert.alert('Break not started', explain(e));
+      Dialog.alert('Break not started', explain(e));
     } finally {
       setBusy(null);
     }

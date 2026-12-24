@@ -1,5 +1,6 @@
 /** What is saved on this phone and where it stands: waiting, sent, or not accepted. */
-import { Alert, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from './text';
 import { router } from 'expo-router';
 import type { OutboxEvent } from '../lib/sync/engine';
 import { dismissSaved, retrySaved } from '../lib/sync/outbox';
@@ -7,6 +8,7 @@ import { fmtDateTime } from '../lib/format';
 import { useOnline, useTrackingSnapshot } from '../lib/hooks';
 import { colors, font, space, type Tone } from '../lib/theme';
 import { Badge, Banner, Button, Card, H2, Muted } from './ui';
+import { Dialog } from '../lib/dialog';
 
 const WHAT = { CHECK_IN: 'Check-in', CHECK_OUT: 'Shift end' };
 const LABEL: Record<OutboxEvent['status'], [string, Tone]> = { PENDING: ['Waiting to send', 'warning'], SYNCED: ['Sent', 'success'], FAILED: ['Not accepted', 'danger'] };
@@ -60,7 +62,7 @@ export function SavedOnPhone() {
                   title="Remove from this phone"
                   variant="ghost"
                   onPress={() =>
-                    Alert.alert('Remove this item?', 'It was not recorded. Ask your manager to correct your attendance if it was right.', [
+                    Dialog.alert('Remove this item?', 'It was not recorded. Ask your manager to correct your attendance if it was right.', [
                       { text: 'Keep', style: 'cancel' },
                       { text: 'Remove', style: 'destructive', onPress: () => void dismissSaved(e.id) },
                     ])

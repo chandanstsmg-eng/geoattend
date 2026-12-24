@@ -1,12 +1,14 @@
 /** SOS: sends my location to my managers as an urgent alert. */
 import { useState } from 'react';
-import { Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../../components/text';
 import { useQuery } from '@tanstack/react-query';
 import * as Location from 'expo-location';
 import { Body, Card, Field, H2, Muted, Screen } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api/client';
 import { fmtTime } from '../../lib/format';
 import { colors, font, space } from '../../lib/theme';
+import { Dialog } from '../../lib/dialog';
 
 interface Sos {
   id: string;
@@ -34,20 +36,20 @@ export default function SosScreen() {
       });
       await mine.refetch();
     } catch (e) {
-      Alert.alert('SOS not sent', `${errorMessage(e)}\n\nIf you are in danger, call 112 now.`, [{ text: 'Call 112', onPress: () => void Linking.openURL('tel:112') }, { text: 'OK' }]);
+      Dialog.alert('SOS not sent', `${errorMessage(e)}\n\nIf you are in danger, call 112 now.`, [{ text: 'Call 112', onPress: () => void Linking.openURL('tel:112') }, { text: 'OK' }]);
     } finally {
       setSending(false);
     }
   };
   const confirm = () =>
-    Alert.alert('Send SOS?', 'Your managers get an urgent alert with your location.', [
+    Dialog.alert('Send SOS?', 'Your managers get an urgent alert with your location.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Send SOS', style: 'destructive', onPress: () => void send() },
     ]);
 
   const sos = mine.data;
   return (
-    <Screen>
+    <Screen statusBar="light">
       {sos ? (
         <Card tone={sos.status === 'ACKNOWLEDGED' ? 'success' : 'danger'}>
           <H2 color={sos.status === 'ACKNOWLEDGED' ? colors.success : colors.danger}>{sos.status === 'ACKNOWLEDGED' ? 'Help is on the way' : 'SOS sent'}</H2>

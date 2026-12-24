@@ -1,6 +1,6 @@
 import { Stack } from 'expo-router';
 import { TrackingSupervisor } from '../../components/TrackingSupervisor';
-import { colors } from '../../lib/theme';
+import { colors, family } from '../../lib/theme';
 
 export default function AppLayout() {
   return (
@@ -8,10 +8,15 @@ export default function AppLayout() {
       <TrackingSupervisor />
       <Stack
         screenOptions={{
-          headerStyle: { backgroundColor: colors.navy },
-          headerTintColor: colors.white,
-          headerTitleStyle: { fontWeight: '700' },
+          // Light, quiet headers that belong to the page below them: no bar colour, no shadow line.
+          headerStyle: { backgroundColor: colors.bg },
+          headerTintColor: colors.navy,
+          headerTitleStyle: { fontFamily: family.bold, fontSize: 18, color: colors.navy },
+          headerShadowVisible: false,
+          headerBackButtonDisplayMode: 'minimal',
           contentStyle: { backgroundColor: colors.bg },
+          animation: 'slide_from_right',
+          statusBarStyle: 'dark',
         }}
       >
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
@@ -36,7 +41,7 @@ export default function AppLayout() {
         <Stack.Screen name="loan" options={{ title: 'Advance / loan' }} />
         <Stack.Screen name="tasks" options={{ title: 'My tasks' }} />
         <Stack.Screen name="task" options={{ title: 'Task' }} />
-        <Stack.Screen name="sos" options={{ title: 'SOS', headerStyle: { backgroundColor: colors.danger } }} />
+        <Stack.Screen name="sos" options={{ title: 'SOS', headerStyle: { backgroundColor: colors.danger }, headerTintColor: colors.white, headerTitleStyle: { fontFamily: family.bold, fontSize: 18, color: colors.white }, statusBarStyle: 'light' }} />
         <Stack.Screen name="messages" options={{ title: 'Announcements' }} />
         <Stack.Screen name="security" options={{ title: 'Sign-in & security' }} />
         <Stack.Screen name="delete-account" options={{ title: 'Delete my account' }} />

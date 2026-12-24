@@ -7,7 +7,7 @@
  * and pay only after an administrator approves it. "End overtime" (with a selfie) ends it.
  */
 import { useRef, useState } from 'react';
-import { Alert, Image, Pressable, StyleSheet, View } from 'react-native';
+import { Image, Pressable, StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
@@ -22,6 +22,7 @@ import { qk, queryClient } from '../../lib/queryClient';
 import { applyServerStatus, bestFix, toReading } from '../../lib/tracking/runtime';
 import { toWire } from '../../lib/tracking/queue-core';
 import { colors, radius, space } from '../../lib/theme';
+import { Dialog } from '../../lib/dialog';
 
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
 
@@ -79,7 +80,7 @@ export default function OvertimeScreen() {
 
   const openCamera = async () => {
     if (!perm?.granted && !(await requestPerm()).granted) {
-      Alert.alert('Camera needed', 'Allow camera access to take your overtime selfie.');
+      Dialog.alert('Camera needed', 'Allow camera access to take your overtime selfie.');
       return;
     }
     setReady(false);
@@ -92,12 +93,12 @@ export default function OvertimeScreen() {
       setPhoto(await shrink(pic.uri, pic.width, pic.height));
       setCamera(false);
     } catch (e) {
-      Alert.alert('Could not take the photo', errorMessage(e));
+      Dialog.alert('Could not take the photo', errorMessage(e));
     }
   };
 
   const submit = async () => {
-    if (!photo) return Alert.alert('Selfie needed', 'Take a selfie to start overtime.');
+    if (!photo) return Dialog.alert('Selfie needed', 'Take a selfie to start overtime.');
     try {
       setBusy('Uploading selfie…');
       const slot = await api<IntentResponse>(`/tracking/sessions/${status.session.id}/overtime/photo`, { method: 'POST', body: { contentType: 'image/jpeg', sizeBytes: photo.size } });
@@ -123,7 +124,7 @@ export default function OvertimeScreen() {
       queryClient.setQueryData(qk.status, next);
       router.replace('/shift');
     } catch (e) {
-      Alert.alert('Overtime not started', explain(e));
+      Dialog.alert('Overtime not started', explain(e));
     } finally {
       setBusy(null);
     }

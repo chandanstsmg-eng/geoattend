@@ -1,6 +1,7 @@
 /** One task: details, and "Mark as done" with a proof photo, a note and the current location. */
 import { useRef, useState } from 'react';
-import { Alert, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../../components/text';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { CameraView, useCameraPermissions } from 'expo-camera';
@@ -14,6 +15,7 @@ import { fmtDate, fmtDateTime } from '../../lib/format';
 import { qk, queryClient } from '../../lib/queryClient';
 import { colors, radius, space } from '../../lib/theme';
 import { TASK_STATUS } from '../../lib/tasks';
+import { Dialog } from '../../lib/dialog';
 
 async function shrink(uri: string, width: number, height: number) {
   let ctx = ImageManipulator.manipulate(uri);
@@ -39,7 +41,7 @@ export default function TaskScreen() {
 
   const openCamera = async () => {
     if (!perm?.granted && !(await requestPerm()).granted) {
-      Alert.alert('Camera needed', 'Allow camera access to take the proof photo.');
+      Dialog.alert('Camera needed', 'Allow camera access to take the proof photo.');
       return;
     }
     setCamera(true);
@@ -52,7 +54,7 @@ export default function TaskScreen() {
   };
   const submit = async () => {
     if (t.requires_photo && !photo) {
-      Alert.alert('Photo needed', 'Take a photo of the finished work first.');
+      Dialog.alert('Photo needed', 'Take a photo of the finished work first.');
       return;
     }
     setBusy(true);
@@ -71,10 +73,10 @@ export default function TaskScreen() {
         body: { note: note.trim() || undefined, photoId, location: loc?.coords.accuracy ? { latitude: loc.coords.latitude, longitude: loc.coords.longitude, accuracyM: loc.coords.accuracy } : undefined },
       });
       await queryClient.invalidateQueries({ queryKey: qk.tasks });
-      Alert.alert('Sent', 'Your manager has been told the task is done.');
+      Dialog.alert('Sent', 'Your manager has been told the task is done.');
       router.back();
     } catch (e) {
-      Alert.alert('Not sent', errorMessage(e));
+      Dialog.alert('Not sent', errorMessage(e));
     } finally {
       setBusy(false);
     }
