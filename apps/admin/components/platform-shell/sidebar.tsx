@@ -11,7 +11,7 @@ import { isActive, NAV, NAV_GROUP_LABEL, type NavItem } from './nav';
 export const SIDEBAR_W = 248;
 export const SIDEBAR_W_COLLAPSED = 72;
 
-/** The PLATFORM tag beside the logo: tells TimeSync staff at a glance they are not in a company's dashboard. */
+/** The PLATFORM tag beside the logo: tells iamin365 staff at a glance they are not in a company's dashboard. */
 export function PlatformTag({ className }: { className?: string }) {
   return (
     <span className={cx('rounded-[5px] border border-ps-cyan-400/40 bg-ps-cyan-400/10 px-1.5 py-px text-[10px] font-semibold uppercase tracking-[0.12em] text-ps-cyan-300', className)}>
@@ -76,10 +76,10 @@ export function SidebarBody({
     <div className="flex h-full flex-col">
       {/* Brand */}
       <div className={cx('flex h-16 shrink-0 items-center', collapsed ? 'justify-center px-2' : 'gap-2.5 px-5')}>
-        {/* Named by its visible text ("TimeSync Platform"), plus where it goes. */}
+        {/* Named by its visible text ("iamin365 Platform"), plus where it goes. */}
         <Link href="/platform" onClick={onNavigate} className="flex min-w-0 items-center gap-2.5 rounded-md">
-          {collapsed ? <Mark light className="h-8 w-8" /> : <Lockup inverse className="block h-8 w-32 shrink-0" />}
-          <span className="sr-only">TimeSync </span>
+          {collapsed ? <Mark light className="h-8 w-8" /> : <Lockup inverse className="block h-8 w-[121px] shrink-0" />}
+          <span className="sr-only">iamin365 </span>
           {collapsed ? <span className="sr-only">Platform</span> : <PlatformTag />}
           <span className="sr-only">: overview</span>
         </Link>

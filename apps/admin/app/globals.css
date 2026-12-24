@@ -1,7 +1,7 @@
 @import 'tailwindcss';
 
 /*
- * TimeSync brand tokens (brand/README.md).
+ * iamin365 brand tokens (brand/README.md).
  *   navy-800 #083E5A  brand navy: identity, headings, selected navigation, primary chart series.
  *   accent-500 #E36C00 Signal Orange: graphics and large text only (3.3:1 on white).
  *   accent-600 #BA5700 the orange used behind white text (primary buttons): #E36C00 with white
@@ -211,7 +211,7 @@ input[type='radio'] {
 }
 
 /* ───────────────────────────────────────────────────────────────────────────────────────────────────
- * Platform console (/platform, TimeSync's own administrators). The console layout sets
+ * Platform console (/platform, iamin365's own administrators). The console layout sets
  * <html data-surface="platform"> while it is mounted, and every token below is redefined only under that
  * attribute, so the company dashboard keeps its look exactly. Because Tailwind utilities read the theme
  * variables, the existing platform pages (and their dialogs and menus, which render in a portal on <body>)

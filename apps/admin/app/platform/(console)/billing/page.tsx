@@ -99,7 +99,7 @@ function ReconciliationView() {
   const sync = useMutation({ meta: { success: 'Payment fetched from the gateway and applied' }, mutationFn: (gatewayPaymentId: string) => ppost(BILLING_PATHS.syncPayment, { gatewayPaymentId }), onSuccess: () => { refresh(); q.refetch(); } });
   if (q.error && notAvailable(q.error)) return <NotAvailable what="Payment reconciliation" />;
   return (
-    <Card title="Payments against the gateway" description="Compares the payments TimeSync recorded with what the gateway reports, up to 31 days at a time." padded={false}>
+    <Card title="Payments against the gateway" description="Compares the payments iamin365 recorded with what the gateway reports, up to 31 days at a time." padded={false}>
       <div className="border-b border-gray-200 p-3">
         <form onSubmit={(e) => { e.preventDefault(); if (!bad) setAsked(range); }}>
           <Toolbar>
@@ -114,13 +114,13 @@ function ReconciliationView() {
         {(d) => (
           <>
             <p className="px-4 py-3 text-sm text-gray-700">
-              {fmtDate(d.from)} – {fmtDate(d.to)} · gateway {d.gateway} · {d.checked.ours} payment{d.checked.ours === 1 ? '' : 's'} in TimeSync, {d.checked.gateway} at the gateway.
+              {fmtDate(d.from)} – {fmtDate(d.to)} · gateway {d.gateway} · {d.checked.ours} payment{d.checked.ours === 1 ? '' : 's'} in iamin365, {d.checked.gateway} at the gateway.
             </p>
             {d.mismatches.length === 0 ? (
               <div className="px-4 pb-4"><Callout tone="success">Everything matches.</Callout></div>
             ) : (
               <Table minWidth={800}>
-                <thead><tr><Th>Problem</Th><Th>Gateway payment</Th><Th className="text-right">TimeSync</Th><Th className="text-right">Gateway</Th><Th label="Actions" /></tr></thead>
+                <thead><tr><Th>Problem</Th><Th>Gateway payment</Th><Th className="text-right">iamin365</Th><Th className="text-right">Gateway</Th><Th label="Actions" /></tr></thead>
                 <tbody>
                   {d.mismatches.map((m) => (
                     <tr key={`${m.kind}-${m.gatewayPaymentId}`}>

@@ -449,7 +449,7 @@ function DeletionCard({ request }: { request: DeletionRequest | null }) {
     <Card title="Delete my account" description="Ask for your sign-in and personal details to be removed.">
       <div className="space-y-3 text-sm text-gray-700">
         <p>
-          Your request goes to {owner ? 'TimeSync support (you are the company owner)' : 'your company’s owner'}, who closes your sign-in and removes or anonymises the personal details that no longer need to be kept.
+          Your request goes to {owner ? 'iamin365 support (you are the company owner)' : 'your company’s owner'}, who closes your sign-in and removes or anonymises the personal details that no longer need to be kept.
         </p>
         <div className="rounded-md border border-gray-200 bg-gray-50 px-3.5 py-3">
           <p className="font-medium text-gray-900">What is kept</p>
@@ -458,7 +458,7 @@ function DeletionCard({ request }: { request: DeletionRequest | null }) {
             <li>The audit log of changes made with your account.</li>
             <li>Everything belonging to your company: it is the company’s record, not yours.</li>
           </ul>
-          {owner && <p className="mt-2">Deleting your own sign-in does not close the company account. To close the company, contact TimeSync support.</p>}
+          {owner && <p className="mt-2">Deleting your own sign-in does not close the company account. To close the company, contact iamin365 support.</p>}
         </div>
         {request && (
           <p className="flex flex-wrap items-center gap-2">

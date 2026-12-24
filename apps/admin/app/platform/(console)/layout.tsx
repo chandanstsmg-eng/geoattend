@@ -36,7 +36,7 @@ function RequiredTwoFactor({ admin, onSignOut }: { admin: PlatformAdmin; onSignO
   const qc = useQueryClient();
   return (
     <div className="mx-auto my-10 max-w-lg px-4 sm:mt-20">
-      <Card title="Set up two-step sign-in" description="TimeSync requires every platform administrator to sign in with a code from an authenticator app as well as the password." actions={<Button size="sm" onClick={onSignOut}>Sign out</Button>}>
+      <Card title="Set up two-step sign-in" description="iamin365 requires every platform administrator to sign in with a code from an authenticator app as well as the password." actions={<Button size="sm" onClick={onSignOut}>Sign out</Button>}>
         <TwoFactorEnrol email={admin.email} onFinished={() => qc.invalidateQueries({ queryKey: ['platform'] })} />
       </Card>
     </div>

@@ -62,7 +62,7 @@ export default function LeavePage() {
           />
         </div>
         <InlineError error={decide.error} />
-        <QueryState query={list} isEmpty={(d) => d.length === 0} empty={<EmptyState title={status === 'PENDING' ? 'Nothing waiting for approval' : 'No leave requests'}>Employees apply for leave from the TimeSync app.</EmptyState>}>
+        <QueryState query={list} isEmpty={(d) => d.length === 0} empty={<EmptyState title={status === 'PENDING' ? 'Nothing waiting for approval' : 'No leave requests'}>Employees apply for leave from the iamin365 app.</EmptyState>}>
           {(rows) => (
             <Table>
               <thead>

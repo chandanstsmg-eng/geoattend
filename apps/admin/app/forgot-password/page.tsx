@@ -58,7 +58,7 @@ export default function ForgotPasswordPage() {
         <div className="space-y-4">
           <Callout tone="success">Your new password is saved. Every device that was signed in has been signed out.</Callout>
           {doneRole === 'EMPLOYEE' ? (
-            <p className="text-sm text-gray-700">Open the TimeSync mobile app and sign in with your e-mail address and the new password.</p>
+            <p className="text-sm text-gray-700">Open the iamin365 mobile app and sign in with your e-mail address and the new password.</p>
           ) : (
             <Link href="/login" className="block w-full rounded-md bg-accent-600 px-3.5 py-2 text-center text-sm font-semibold text-white hover:bg-accent-700">
               Back to sign in
@@ -123,7 +123,7 @@ export default function ForgotPasswordPage() {
         </Button>
       </form>
       <p className="mt-6 border-t border-gray-100 pt-5 text-sm text-gray-600">
-        Employees: after choosing a new password, sign in to the TimeSync mobile app.{' '}
+        Employees: after choosing a new password, sign in to the iamin365 mobile app.{' '}
         <Link href="/login" className="font-medium text-primary-600 underline underline-offset-2">Back to sign in</Link>
       </p>
     </AuthShell>

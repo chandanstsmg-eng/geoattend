@@ -26,7 +26,7 @@ export default function EmailsPage() {
   }
   return (
     <>
-      <PageHeader title="E-mails" description="Every e-mail TimeSync sent or tried to send: invoices, reminders, receipts and sign-in codes (codes and links themselves are never stored)." />
+      <PageHeader title="E-mails" description="Every e-mail iamin365 sent or tried to send: invoices, reminders, receipts and sign-in codes (codes and links themselves are never stored)." />
       {status.data && <ProviderCard s={status.data} />}
       <Tabs label="E-mail views" value={view} onChange={setView} tabs={[{ value: 'log', label: 'Delivery log' }, { value: 'suppressions', label: 'Suppressed addresses' }]} className="mb-5" />
       {view === 'log' ? <DeliveryLog /> : <Suppressions />}

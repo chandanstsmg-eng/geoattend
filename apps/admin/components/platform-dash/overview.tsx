@@ -94,7 +94,7 @@ export default function PlatformOverview() {
         <div className="min-w-0">
           <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-ps-muted">Platform</p>
           <h1 className="text-2xl font-semibold tracking-tight text-ps-ink-800">Command centre</h1>
-          <p className="text-sm text-ps-muted">Every company on TimeSync — revenue, subscriptions, growth and what needs attention.</p>
+          <p className="text-sm text-ps-muted">Every company on iamin365 — revenue, subscriptions, growth and what needs attention.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {editing ? (

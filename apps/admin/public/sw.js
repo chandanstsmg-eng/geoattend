@@ -1,12 +1,12 @@
-// TimeSync admin web-push service worker. Shows alerts pushed by the API.
+// iamin365 admin web-push service worker. Shows alerts pushed by the API.
 self.addEventListener('push', (event) => {
   let data = {};
   try {
     data = event.data ? event.data.json() : {};
   } catch {
-    data = { title: 'TimeSync', body: event.data ? event.data.text() : '' };
+    data = { title: 'iamin365', body: event.data ? event.data.text() : '' };
   }
-  const title = data.title || 'TimeSync alert';
+  const title = data.title || 'iamin365 alert';
   event.waitUntil(
     self.registration.showNotification(title, {
       body: data.body || '',

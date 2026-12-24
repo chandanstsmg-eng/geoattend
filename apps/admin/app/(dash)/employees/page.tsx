@@ -207,7 +207,7 @@ function CreateEmployee({ open, onClose, onCreated }: { open: boolean; onClose: 
         <div className="space-y-3">
           {result.invitation ? (
             <>
-              <p className="text-sm text-gray-700">Account created. The employee chooses their password from this link, then signs in to the TimeSync mobile app:</p>
+              <p className="text-sm text-gray-700">Account created. The employee chooses their password from this link, then signs in to the iamin365 mobile app:</p>
               <InvitationResult invitation={result.invitation} />
             </>
           ) : (

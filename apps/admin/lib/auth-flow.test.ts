@@ -144,7 +144,7 @@ test('no OTP message says whether an account exists', () => {
 test('sessions: names from the phone or the browser, this device first', () => {
   const base = { signedInAt: '2026-11-01T00:00:00Z', current: false };
   assert.deepEqual(sessionLabel({ ...base, id: '1', client: 'mobile', platform: 'android', model: 'Pixel 7', lastActiveAt: '2026-11-02T00:00:00Z' }), { title: 'Pixel 7', platform: 'Phone app · Android' });
-  assert.deepEqual(sessionLabel({ ...base, id: '1', client: 'mobile', platform: null, lastActiveAt: '2026-11-02T00:00:00Z' }), { title: 'TimeSync phone app', platform: 'Phone app' });
+  assert.deepEqual(sessionLabel({ ...base, id: '1', client: 'mobile', platform: null, lastActiveAt: '2026-11-02T00:00:00Z' }), { title: 'iamin365 phone app', platform: 'Phone app' });
   const edge = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36 Edg/140.0';
   assert.deepEqual(sessionLabel({ ...base, id: '2', client: 'web', userAgent: edge, lastActiveAt: '2026-11-02T00:00:00Z' }), { title: 'Edge on Windows', platform: 'Web · Windows' });
   assert.deepEqual(sessionLabel({ ...base, id: '2', client: 'web', userAgent: null, lastActiveAt: '2026-11-02T00:00:00Z' }), { title: 'Web browser', platform: 'Web' });

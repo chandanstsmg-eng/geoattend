@@ -16,7 +16,7 @@ export default function PrivacyPage() {
     <>
       <PageHeader
         title="Privacy policy"
-        description="What TimeSync collects about employees, when, who can see it and how long it is kept. Employees see this text in the app and must accept each new version before their next shift."
+        description="What iamin365 collects about employees, when, who can see it and how long it is kept. Employees see this text in the app and must accept each new version before their next shift."
       />
       <QueryState query={q}>
         {(d: any) => (

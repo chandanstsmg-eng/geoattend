@@ -1,7 +1,7 @@
 'use client';
 /**
  * "Pay now" for one invoice. The API starts (or reuses) an order for the invoice's outstanding balance,
- * Razorpay Checkout collects the payment (card data never touches TimeSync), and POST /payments/verify
+ * Razorpay Checkout collects the payment (card data never touches iamin365), and POST /payments/verify
  * checks the signature AND fetches the payment from Razorpay before applying it. The page shows
  * "Verifying payment…" until the API answers and says Paid only when it answers PAID.
  * checkout.js is added on the first Pay click on the billing page, nowhere else.
@@ -129,7 +129,7 @@ export function useCompanyCheckout() {
         order_id: start.orderId,
         amount: start.amountPaise,
         currency: start.currency ?? 'INR',
-        name: start.name ?? 'TimeSync',
+        name: start.name ?? 'iamin365',
         description: start.description ?? `Invoice ${start.invoiceNumber ?? invoice.number}`,
         prefill: start.prefill ?? {},
         notes: { invoice: start.invoiceNumber ?? invoice.number },

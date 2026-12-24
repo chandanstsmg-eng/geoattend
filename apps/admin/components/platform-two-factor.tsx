@@ -51,7 +51,7 @@ export function RecoveryCodes({ email, codes, onDone }: { email: string; codes: 
   const text = recoveryCodesText(email, codes);
   const download = () => {
     const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
-    const a = Object.assign(document.createElement('a'), { href: url, download: 'timesync-platform-recovery-codes.txt' });
+    const a = Object.assign(document.createElement('a'), { href: url, download: 'iamin365-platform-recovery-codes.txt' });
     document.body.appendChild(a);
     a.click();
     a.remove();

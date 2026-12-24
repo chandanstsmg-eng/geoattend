@@ -61,7 +61,7 @@ export default function BillingPage() {
     <>
       <PageHeader
         title="Billing"
-        description={isOwner ? 'Your TimeSync subscription, invoices and payments.' : 'Your company’s TimeSync subscription, invoices and payments. Only the owner can pay or change the billing contact.'}
+        description={isOwner ? 'Your iamin365 subscription, invoices and payments.' : 'Your company’s iamin365 subscription, invoices and payments. Only the owner can pay or change the billing contact.'}
       />
       <div className="space-y-5">
         <CheckoutNotice state={checkout.state} onDismiss={checkout.reset} />
@@ -71,7 +71,7 @@ export default function BillingPage() {
           <StatStripSkeleton label="Billing summary" count={4} />
         ) : !sub ? (
           <EmptyState title="No subscription on record" icon={<CreditCard className="h-6 w-6" />}>
-            Your company does not have a paid TimeSync subscription yet. When one is set up, its invoices and payment schedule appear here.
+            Your company does not have a paid iamin365 subscription yet. When one is set up, its invoices and payment schedule appear here.
             {summary.data?.support?.email ? ` Questions: ${summary.data.support.email}.` : ''}
           </EmptyState>
         ) : (
@@ -412,10 +412,10 @@ function PaymentInstructions({ instructions, bank, support }: { instructions: st
               <p className="whitespace-pre-line text-gray-700">{instructions}</p>
             </div>
           )}
-          <p className="text-xs text-gray-500 sm:col-span-2">Quote the invoice number as the payment reference. A bank transfer shows here once TimeSync has recorded it, usually within one working day.</p>
+          <p className="text-xs text-gray-500 sm:col-span-2">Quote the invoice number as the payment reference. A bank transfer shows here once iamin365 has recorded it, usually within one working day.</p>
         </div>
       ) : (
-        <p className="text-sm text-gray-600">Bank transfer details have not been published yet. Pay online with “Pay now”, or contact TimeSync support{support?.email ? ` at ${support.email}` : ''}.</p>
+        <p className="text-sm text-gray-600">Bank transfer details have not been published yet. Pay online with “Pay now”, or contact iamin365 support{support?.email ? ` at ${support.email}` : ''}.</p>
       )}
       {(support?.email || support?.phone) && (
         <p className="mt-3 border-t border-gray-100 pt-3 text-xs text-gray-500">

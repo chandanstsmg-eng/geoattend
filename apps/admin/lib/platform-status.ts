@@ -106,7 +106,7 @@ export function secondFactorInput(raw: string, mode: 'code' | 'recovery'): { cod
 /** The recovery codes as a text file to keep somewhere safe. */
 export function recoveryCodesText(email: string, codes: string[], createdAt = new Date()): string {
   return [
-    'TimeSync platform: recovery codes',
+    'iamin365 platform: recovery codes',
     `Account: ${email}`,
     `Created: ${createdAt.toISOString().slice(0, 10)}`,
     '',

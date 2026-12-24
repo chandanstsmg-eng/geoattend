@@ -155,7 +155,7 @@ function CompanyCard() {
             <Button type="submit" variant="primary" loading={save.isPending}>Save</Button>
             {save.isSuccess && <span className="text-xs text-teal-700">Saved</span>}
           </div>
-          <p className="text-xs text-gray-500">Your company’s employees, workplaces, settings and records are kept separate from every other company on TimeSync.</p>
+          <p className="text-xs text-gray-500">Your company’s employees, workplaces, settings and records are kept separate from every other company on iamin365.</p>
         </form>
       )}
     </Card>
@@ -224,7 +224,7 @@ export default function SettingsPage() {
                 )}
               </SectionForm>
             </Card>
-            <Card title="Integrations" description="Configured on the server by whoever deploys TimeSync" className={vis('company')}>
+            <Card title="Integrations" description="Configured on the server by whoever deploys iamin365" className={vis('company')}>
               <ul className="flex flex-wrap gap-2 text-sm" aria-label="Integration status">
                 <Integration state={mapsConfigured ? 'on' : 'off'} label="Google Maps" />
                 <Integration state={d.integrations.webPush ? 'on' : 'off'} label="Browser push" />

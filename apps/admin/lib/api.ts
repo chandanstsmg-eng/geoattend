@@ -42,12 +42,12 @@ export const REQUEST_TIMEOUT_MS = 45_000;
  * The API's own messages are kept: they already say what is wrong.
  */
 export function failureMessage(f: { network?: boolean; timeout?: boolean; status?: number; apiMessage?: string | null }): string {
-  if (f.timeout) return 'TimeSync is taking too long to answer. Check your connection and try again in a moment.';
-  if (f.network) return 'Cannot reach TimeSync. Check your internet connection and try again.';
+  if (f.timeout) return 'iamin365 is taking too long to answer. Check your connection and try again in a moment.';
+  if (f.network) return 'Cannot reach iamin365. Check your internet connection and try again.';
   // The general limiter says only "Too many requests"; sign-in's own limiter explains itself and is kept.
   if (f.status === 429 && (!f.apiMessage || f.apiMessage === 'Too many requests')) return 'Too many requests in a short time. Wait a minute, then try again.';
   if (f.apiMessage) return f.apiMessage;
-  if (f.status && f.status >= 500) return 'TimeSync is not responding right now. Try again in a minute; if it keeps happening, contact support.';
+  if (f.status && f.status >= 500) return 'iamin365 is not responding right now. Try again in a minute; if it keeps happening, contact support.';
   return `Request failed (${f.status ?? 'no answer'})`;
 }
 

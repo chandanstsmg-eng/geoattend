@@ -79,7 +79,7 @@ export default function SignupPage() {
                   submitLabel="Confirm and create account"
                   intro={
                     <>
-                      We sent a {challenge.codeLength ?? 6}-digit code to <strong className="font-semibold text-gray-900">{f.email.trim()}</strong>. It works for 5 minutes. If this address already has a TimeSync account, we sent it a note instead: sign in, or reset your password.
+                      We sent a {challenge.codeLength ?? 6}-digit code to <strong className="font-semibold text-gray-900">{f.email.trim()}</strong>. It works for 5 minutes. If this address already has an iamin365 account, we sent it a note instead: sign in, or reset your password.
                     </>
                   }
                   onBack={() => setChallenge(null)}

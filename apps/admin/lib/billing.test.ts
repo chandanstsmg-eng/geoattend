@@ -164,8 +164,8 @@ test('checkout: cancellation, gateway failure, verify refusal, start error', () 
   assert.equal(f.s, 'failed');
   assert.match(checkoutMessage(f)!.text, /Card declined/);
   assert.equal(run([{ t: 'start', invoiceId: 'i' }, { t: 'opened', orderId: 'o' }, { t: 'success', paymentId: 'p' }, { t: 'verifyFailed', message: 'Signature mismatch' }]).s, 'failed');
-  const e = run([{ t: 'start', invoiceId: 'i' }, { t: 'error', message: 'Cannot reach TimeSync.' }]);
-  assert.deepEqual(e, { s: 'error', invoiceId: 'i', message: 'Cannot reach TimeSync.' });
+  const e = run([{ t: 'start', invoiceId: 'i' }, { t: 'error', message: 'Cannot reach iamin365.' }]);
+  assert.deepEqual(e, { s: 'error', invoiceId: 'i', message: 'Cannot reach iamin365.' });
   // From any final state you can start again; events out of order are ignored.
   assert.equal(run([{ t: 'start', invoiceId: 'j' }], e).s, 'starting');
   assert.equal(run([{ t: 'success', paymentId: 'x' }]).s, 'idle');

@@ -195,7 +195,7 @@ export async function downloadPlatformCsv(key: ExportKey, r: PlatformRangeValue)
     throw new ApiError(res.status, json?.error?.code ?? `HTTP_${res.status}`, failureMessage({ status: res.status, apiMessage: json?.error?.message }));
   }
   const blob = await res.blob();
-  const name = filenameFromDisposition(res.headers.get('Content-Disposition'), `timesync-${key}.csv`);
+  const name = filenameFromDisposition(res.headers.get('Content-Disposition'), `iamin365-${key}.csv`);
   const href = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = href;

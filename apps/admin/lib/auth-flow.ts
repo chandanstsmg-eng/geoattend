@@ -223,11 +223,11 @@ export function osFromAgent(ua?: string | null): string | null {
   return null;
 }
 
-/** A short name for a sign-in: "Edge on Windows" / "Web browser", "Pixel 7" / "TimeSync phone app", and its platform. */
+/** A short name for a sign-in: "Edge on Windows" / "Web browser", "Pixel 7" / "iamin365 phone app", and its platform. */
 export function sessionLabel(s: SessionRow): { title: string; platform: string } {
   if (s.client === 'mobile') {
     const p = s.platform && s.platform !== 'unknown' ? (PLATFORM[s.platform] ?? s.platform) : null;
-    return { title: s.model || 'TimeSync phone app', platform: p ? `Phone app · ${p}` : 'Phone app' };
+    return { title: s.model || 'iamin365 phone app', platform: p ? `Phone app · ${p}` : 'Phone app' };
   }
   const browser = browserFromAgent(s.userAgent);
   const os = osFromAgent(s.userAgent);
@@ -251,7 +251,7 @@ export function signedOutReason(status: number, code: string | null | undefined)
 
 /** The note on the sign-in screen for `/login?reason=…`. */
 export function signInNotice(reason: string | null | undefined): string | null {
-  if (reason === 'suspended') return 'Your company’s TimeSync account is suspended, so you have been signed out. Contact TimeSync support to reactivate it.';
+  if (reason === 'suspended') return 'Your company’s iamin365 account is suspended, so you have been signed out. Contact iamin365 support to reactivate it.';
   return null;
 }
 

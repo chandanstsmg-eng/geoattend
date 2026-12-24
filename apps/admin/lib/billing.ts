@@ -143,7 +143,7 @@ export const paymentStatusLabel = (s: string | null | undefined) => (s ? PAYMENT
 export const paymentStatusTone = (s: string | null | undefined): Tone =>
   s === 'CAPTURED' || s === 'SUCCEEDED' || s === 'PAID' ? 'green' : s === 'FAILED' ? 'red' : s === 'REFUNDED' || s === 'PARTIALLY_REFUNDED' ? 'purple' : 'amber';
 
-export const METHOD_LABEL: Record<string, string> = { card: 'Card', upi: 'UPI', netbanking: 'Net banking', wallet: 'Wallet', emi: 'EMI', bank_transfer: 'Bank transfer', BANK_TRANSFER: 'Bank transfer', MANUAL: 'Recorded by TimeSync', MOCK: 'Test payment', cheque: 'Cheque' };
+export const METHOD_LABEL: Record<string, string> = { card: 'Card', upi: 'UPI', netbanking: 'Net banking', wallet: 'Wallet', emi: 'EMI', bank_transfer: 'Bank transfer', BANK_TRANSFER: 'Bank transfer', MANUAL: 'Recorded by iamin365', MOCK: 'Test payment', cheque: 'Cheque' };
 export const methodLabel = (m: string | null | undefined) => (m ? METHOD_LABEL[m] ?? m : '—');
 
 // ---------------------------------------------------------------------------------------------------
@@ -186,7 +186,7 @@ export function bannerFor(b: BannerInput, today: string, opts: { isOwner: boolea
     return {
       level: 'readonly',
       title: 'Renewal awaiting payment — the dashboard is view only',
-      text: `Your TimeSync subscription is renewed. ${b.duePaise ? `Pay the first renewal invoice (${formatPaise(b.duePaise)})` : 'Pay the first renewal invoice'} to make changes again. Your data is safe and you can still view and export it; employees keep recording attendance.${ask}`,
+      text: `Your iamin365 subscription is renewed. ${b.duePaise ? `Pay the first renewal invoice (${formatPaise(b.duePaise)})` : 'Pay the first renewal invoice'} to make changes again. Your data is safe and you can still view and export it; employees keep recording attendance.${ask}`,
       action,
     };
   }
@@ -195,7 +195,7 @@ export function bannerFor(b: BannerInput, today: string, opts: { isOwner: boolea
     return {
       level: 'readonly',
       title: 'The dashboard is view only',
-      text: `Changes are paused until the TimeSync invoice under Billing is paid or TimeSync restores access. Your data is safe and you can still view and export it; employees keep recording attendance.${ask}`,
+      text: `Changes are paused until the iamin365 invoice under Billing is paid or iamin365 restores access. Your data is safe and you can still view and export it; employees keep recording attendance.${ask}`,
       action,
     };
   }

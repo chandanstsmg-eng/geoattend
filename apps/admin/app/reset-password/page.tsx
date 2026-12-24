@@ -48,7 +48,7 @@ export default function ResetPasswordPage() {
         <div className="space-y-4">
           <Callout tone="success">Your password has been changed, and your other sign-ins have ended.</Callout>
           {done === 'EMPLOYEE' ? (
-            <p className="text-sm text-gray-700">Sign in to the TimeSync mobile app with your e-mail address and the new password.</p>
+            <p className="text-sm text-gray-700">Sign in to the iamin365 mobile app with your e-mail address and the new password.</p>
           ) : (
             <Link href="/login" className="block w-full rounded-md bg-accent-600 px-3.5 py-2 text-center text-sm font-semibold text-white hover:bg-accent-700">
               Back to sign in

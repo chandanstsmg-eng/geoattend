@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import { failureMessage } from './api.ts';
 
 test('no connection and no answer in time get plain advice, not browser text', () => {
-  assert.match(failureMessage({ network: true }), /Cannot reach TimeSync/);
+  assert.match(failureMessage({ network: true }), /Cannot reach iamin365/);
   assert.match(failureMessage({ timeout: true }), /taking too long/);
   assert.doesNotMatch(failureMessage({ network: true }), /fetch/i);
 });
 
-test('a proxy error without a message from the API says TimeSync is not responding', () => {
+test('a proxy error without a message from the API says iamin365 is not responding', () => {
   for (const status of [500, 502, 503, 504]) assert.match(failureMessage({ status }), /not responding/);
 });
 

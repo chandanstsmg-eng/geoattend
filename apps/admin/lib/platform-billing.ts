@@ -179,7 +179,7 @@ export const LEDGER_KIND: Record<string, Label> = {
 };
 
 export const RECON_KIND: Record<string, Label> = {
-  MISSING_LOCALLY: { label: 'Not in TimeSync', tone: 'red', hint: 'The gateway has a payment we have no record of. Sync it to apply it to its invoice.' },
+  MISSING_LOCALLY: { label: 'Not in iamin365', tone: 'red', hint: 'The gateway has a payment we have no record of. Sync it to apply it to its invoice.' },
   NOT_APPLIED: { label: 'Not applied', tone: 'red', hint: 'We know the payment but it was not applied to an invoice. Sync it.' },
   STATUS_DIFFERS: { label: 'Status differs', tone: 'amber' },
   AMOUNT_DIFFERS: { label: 'Amount differs', tone: 'red' },

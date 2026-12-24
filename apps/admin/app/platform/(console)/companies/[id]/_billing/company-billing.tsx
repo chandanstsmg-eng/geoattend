@@ -743,7 +743,7 @@ function RefundDialog({ payment, onClose, company }: { payment: GatewayPayment |
   });
   const manual = payment?.gateway === 'MANUAL';
   return (
-    <Modal open={!!payment} onOpenChange={(o) => !o && onClose()} title={step === 'confirm' ? 'Confirm the refund' : 'Refund a payment'} description={manual ? 'A payment recorded by hand is refunded outside TimeSync: send the money back first, then record the refund here. A credit note is issued.' : 'The gateway returns the money to the payer. A credit note is issued and the company is e-mailed once the gateway confirms.'}>
+    <Modal open={!!payment} onOpenChange={(o) => !o && onClose()} title={step === 'confirm' ? 'Confirm the refund' : 'Refund a payment'} description={manual ? 'A payment recorded by hand is refunded outside iamin365: send the money back first, then record the refund here. A credit note is issued.' : 'The gateway returns the money to the payer. A credit note is issued and the company is e-mailed once the gateway confirms.'}>
       {payment && step === 'edit' && (
         <form noValidate className="space-y-3" onSubmit={(e) => { e.preventDefault(); setTried(true); if (!hasErrors(errors)) setStep('confirm'); }}>
           <KeyValue items={[['Payment', `${fmtINR(payment.amountPaise)} · ${fmtDate((payment.verifiedAt ?? payment.createdAt).slice(0, 10))}`], ['Can be refunded', fmtINR(max)]]} />

@@ -62,7 +62,7 @@ function Reports() {
         <ArrowLeft className="h-4 w-4" aria-hidden /> Payroll
       </Link>
       <PageHeader title="Payroll reports" description="Payslips and statements for a month, a period or a financial year (April to March). Every report is made from approved and paid months only; drafts never appear." />
-      <Callout tone="info" className="mb-5">PF and IT statements are for information. They are not an ECR, challan or Form 16, and TimeSync files no returns.</Callout>
+      <Callout tone="info" className="mb-5">PF and IT statements are for information. They are not an ECR, challan or Form 16, and iamin365 files no returns.</Callout>
       {/* A new deep link while on the page starts the cards again from its filters. */}
       <div key={params.toString()} className="grid gap-5 lg:grid-cols-2">
         <PayslipsCard initialMonth={linkedMonth} initialEmployee={linked === 'payslips' ? linkedEmployee : ''} highlight={linked === 'payslips'} />

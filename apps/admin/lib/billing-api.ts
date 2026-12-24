@@ -46,7 +46,7 @@ export interface Subscription {
   discountPaise: number;
   discountReason: string | null;
   suspendedReason: string | null;
-  /** A lapsed subscription renewed by TimeSync: view only until the first renewal invoice is paid (not overdue). */
+  /** A lapsed subscription renewed by iamin365: view only until the first renewal invoice is paid (not overdue). */
   awaitingRenewalPayment?: boolean;
   cancelledAt: string | null;
   figures: Figures;
