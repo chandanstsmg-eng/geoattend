@@ -155,7 +155,7 @@ export async function applyServerStatus(status: SessionStatus): Promise<boolean>
   }));
   if (becameAvailable && AppState.currentState !== 'active') {
     // Arrival notification. Tapping it opens the shift screen — never the camera.
-    await notifyLocal('Attendance is ready', 'Attendance is ready — open TimeSync to capture your photo', { sessionId: status.session.id });
+    await notifyLocal('Attendance is ready', 'Attendance is ready — open iamin365 to capture your photo', { sessionId: status.session.id });
   }
   await warnBeforeAbsenceAlert(status, meta.lastServerState);
   await remindBreakEnd(status);
@@ -365,7 +365,7 @@ export async function startTracking(status: SessionStatus): Promise<StartResult>
       distanceInterval: status.tracking.distanceFilterM,
       deferredUpdatesInterval: status.tracking.updateIntervalSec * 1000,
       foregroundService: {
-        notificationTitle: 'TimeSync is tracking your shift',
+        notificationTitle: 'iamin365 is tracking your shift',
         notificationBody: 'Location is shared with your employer until you end the shift.',
         notificationColor: '#083E5A',
         killServiceOnDestroy: false,

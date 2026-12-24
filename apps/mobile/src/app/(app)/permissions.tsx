@@ -24,10 +24,10 @@ export default function PermissionExplanationScreen() {
   return (
     <Screen>
       <H1>{resume ? 'Resume location tracking' : 'Before you start your shift'}</H1>
-      <Body>TimeSync verifies that you are inside your workplace area before attendance can be marked. Here is exactly what happens:</Body>
+      <Body>iamin365 verifies that you are inside your workplace area before attendance can be marked. Here is exactly what happens:</Body>
       <Card>
         <Point n={1} title="Only during this shift" text="Location is collected only after you tap Start shift, and stops when you end the shift or the shift window closes. Nothing is collected when you are off shift." />
-        <Point n={2} title="While the app is open" text={`“While using the app” location lets TimeSync check your distance from the workplace and unlock attendance when you arrive.`} />
+        <Point n={2} title="While the app is open" text={`“While using the app” location lets iamin365 check your distance from the workplace and unlock attendance when you arrive.`} />
         <Point
           n={3}
           title="In the background"
@@ -42,7 +42,7 @@ export default function PermissionExplanationScreen() {
       </Card>
       <Card tone="info">
         <H2 color={colors.info}>If you decline background location</H2>
-        <Body>You can still work with “While using the app” only, but updates stop whenever TimeSync is not on screen. Your administrator will see gaps, and attendance may take longer to unlock.</Body>
+        <Body>You can still work with “While using the app” only, but updates stop whenever iamin365 is not on screen. Your administrator will see gaps, and attendance may take longer to unlock.</Body>
       </Card>
       <Muted>You can change these permissions any time in your phone’s Settings.</Muted>
       <Button title="Continue" onPress={() => router.replace({ pathname: '/activate', params: { shiftId: shiftId ?? '', resume: resume ?? '' } })} accessibilityHint="Shows the system location permission prompts" />

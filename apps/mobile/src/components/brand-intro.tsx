@@ -8,7 +8,7 @@ import { Animated, Easing, StyleSheet, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 import { colors, motion } from '../lib/theme';
 import { reduceMotion } from '../lib/feedback';
-import { SYMBOL_WHITE, LOGO_WHITE } from './brand-svg';
+import { SYMBOL_WHITE, LOGO_WHITE, LOGO_ASPECT } from './brand-svg';
 
 /** Matches the native splash (app.config.ts: splash-icon.png, imageWidth 160 — the white symbol fills the image). */
 export const SPLASH_SYMBOL = 160;
@@ -37,7 +37,7 @@ export function BrandIntro({ ready }: { ready: boolean }) {
           <SvgXml xml={SYMBOL_WHITE} width={SPLASH_SYMBOL} height={SPLASH_SYMBOL} />
         </Animated.View>
         <Animated.View style={{ opacity: logoOpacity, transform: [{ translateY: logoShift }] }}>
-          <SvgXml xml={LOGO_WHITE} width={232} height={58} />
+          <SvgXml xml={LOGO_WHITE} width={Math.round(58 * LOGO_ASPECT)} height={58} />
         </Animated.View>
       </View>
     </Animated.View>

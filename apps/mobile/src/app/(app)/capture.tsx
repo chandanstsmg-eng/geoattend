@@ -138,7 +138,7 @@ export default function CaptureScreen() {
       <SafeAreaView style={st.dark}>
         <View style={st.centerBox}>
           <Text style={st.whiteTitle}>Camera permission needed</Text>
-          <Text style={st.whiteText}>Allow camera access for TimeSync to take your attendance photo.</Text>
+          <Text style={st.whiteText}>Allow camera access for iamin365 to take your attendance photo.</Text>
           <Button title="Back" variant="secondary" onPress={() => router.back()} />
         </View>
       </SafeAreaView>

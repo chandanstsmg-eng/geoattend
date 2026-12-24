@@ -99,7 +99,7 @@ export function AccuracyWarningView({ status }: { status: SessionStatus }) {
       <Hero status={status} tone="warning">
         <BigNumber value={s.lastAccuracyM == null ? '—' : `±${Math.round(s.lastAccuracyM)} m`} caption={`GPS accuracy · ±${status.tracking.maxAccuracyM} m needed`} />
       </Hero>
-      <Steps items={['Go near a window or step outside', 'Turn on “Precise location” for TimeSync']} />
+      <Steps items={['Go near a window or step outside', 'Turn on “Precise location” for iamin365']} />
       <FreshFixButton status={status} />
       {status.suggestReview ? (
         <Card tone="warning">
@@ -241,7 +241,7 @@ export function OnOvertimeView({ status }: { status: SessionStatus }) {
         <Row label="Last update" value={status.session.lastLocationAt ? fmtAgo(status.session.lastLocationAt, now) : '—'} />
         <Row label="From workplace" value={fmtDistance(status.session.lastDistanceM)} />
       </Card>
-      <Muted center>Keep TimeSync running. If your phone stops sending location for an hour, overtime ends at the last location received.</Muted>
+      <Muted center>Keep iamin365 running. If your phone stops sending location for an hour, overtime ends at the last location received.</Muted>
     </>
   );
 }
@@ -263,7 +263,7 @@ export function InterruptionView({ status }: { status: SessionStatus }) {
   return (
     <>
       <Hero status={status} tone="warning" />
-      <Steps items={['Turn on mobile data or Wi-Fi', 'Turn on GPS (location)', 'Turn battery saver off for TimeSync']} />
+      <Steps items={['Turn on mobile data or Wi-Fi', 'Turn on GPS (location)', 'Turn battery saver off for iamin365']} />
       <Muted center>Last update {fmtAgo(status.session.lastLocationAt)}</Muted>
       <FreshFixButton status={status} title="Send my location now" />
       <Button title="Report a problem" variant="secondary" onPress={() => router.push({ pathname: '/account', params: { report: '1' } })} />
@@ -283,8 +283,8 @@ export function PermissionRequiredView({ status, local }: { status: SessionStatu
           servicesOff
             ? ['Pull down quick settings', 'Turn on Location (GPS)']
             : imprecise
-              ? ['Open Settings → Apps → TimeSync', 'Location → turn on “Use precise location”']
-              : ['Open Settings → Apps → TimeSync', 'Location → choose “Allow all the time”']
+              ? ['Open Settings → Apps → iamin365', 'Location → turn on “Use precise location”']
+              : ['Open Settings → Apps → iamin365', 'Location → choose “Allow all the time”']
         }
       />
       {servicesOff && Platform.OS === 'android' ? <Button title="Turn on location" onPress={() => void Location.enableNetworkProviderAsync().catch(() => Linking.openSettings())} /> : null}

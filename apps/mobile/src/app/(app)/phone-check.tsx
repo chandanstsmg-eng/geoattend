@@ -68,7 +68,7 @@ export default function PhoneCheckScreen() {
               {i + 1}. {s}
             </Text>
           ))}
-          <Button title="Open TimeSync settings" variant="secondary" onPress={() => void Linking.openSettings()} />
+          <Button title="Open iamin365 settings" variant="secondary" onPress={() => void Linking.openSettings()} />
         </Card>
       ) : null}
       <Button title="Check again" variant="ghost" onPress={refresh} />

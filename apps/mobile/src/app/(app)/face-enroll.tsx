@@ -79,7 +79,7 @@ export default function FaceEnrollScreen() {
 
   const open = async (idx: number) => {
     if (!perm?.granted && !(await requestPerm()).granted) {
-      setProblem('Allow camera access for TimeSync to take the enrollment photos.');
+      setProblem('Allow camera access for iamin365 to take the enrollment photos.');
       return;
     }
     setProblem(null);

@@ -179,7 +179,7 @@ export default function ActivateScreen() {
       {phase === 'fgDenied' ? (
         <Card tone="danger">
           <H2 color={colors.danger}>Location permission is required</H2>
-          <Body>Attendance cannot be verified without location access during your shift. Allow location for TimeSync in Settings, then come back.</Body>
+          <Body>Attendance cannot be verified without location access during your shift. Allow location for iamin365 in Settings, then come back.</Body>
           <Button title="Open settings" onPress={() => void Linking.openSettings()} />
           <Button title="Try again" variant="secondary" onPress={() => void runForeground()} />
           <Button title="Cancel" variant="ghost" onPress={() => router.replace('/')} />
@@ -203,8 +203,8 @@ export default function ActivateScreen() {
           <H2 color={colors.danger}>Turn on precise location</H2>
           <Body>
             {Platform.OS === 'android'
-              ? 'TimeSync has only approximate location, which can be hundreds of metres off. Settings → Apps → TimeSync → Location → turn on “Use precise location”.'
-              : 'TimeSync has only approximate location, which can be hundreds of metres off. Settings → TimeSync → Location → turn on “Precise Location”.'}
+              ? 'iamin365 has only approximate location, which can be hundreds of metres off. Settings → Apps → iamin365 → Location → turn on “Use precise location”.'
+              : 'iamin365 has only approximate location, which can be hundreds of metres off. Settings → iamin365 → Location → turn on “Precise Location”.'}
           </Body>
           <Button title="Open settings" onPress={() => void Linking.openSettings()} />
           <Button title="Try again" variant="secondary" onPress={() => void runForeground()} />
@@ -234,8 +234,8 @@ export default function ActivateScreen() {
           <H2 color={needBackground ? colors.danger : colors.warning}>Expo Go can’t track in the background</H2>
           <Body>
             {needBackground
-              ? 'You are running TimeSync inside Expo Go, which cannot keep location on when the app is closed or the phone is locked — so your company’s “Allow all the time” rule can never be met here. Install the TimeSync app build, or ask the owner to set Settings → Tracking → “Allow all the time” to Optional.'
-              : 'You are running TimeSync inside Expo Go: location is shared only while the app is open on screen. Keep it open during attendance. For locked-screen tracking, install the TimeSync app build.'}
+              ? 'You are running iamin365 inside Expo Go, which cannot keep location on when the app is closed or the phone is locked — so your company’s “Allow all the time” rule can never be met here. Install the iamin365 app build, or ask the owner to set Settings → Tracking → “Allow all the time” to Optional.'
+              : 'You are running iamin365 inside Expo Go: location is shared only while the app is open on screen. Keep it open during attendance. For locked-screen tracking, install the iamin365 app build.'}
           </Body>
           {needBackground ? null : <Button title="Continue — keep the app open" onPress={() => void runStart(false)} />}
           <Button title="Cancel" variant="ghost" onPress={() => router.replace('/')} />
@@ -245,8 +245,8 @@ export default function ActivateScreen() {
           <H2 color={needBackground ? colors.danger : colors.warning}>{needBackground ? '“Allow all the time” is required' : 'Background location not allowed'}</H2>
           <Body>
             {needBackground
-              ? `Your company requires location “Allow all the time” during shifts, so tracking does not stop when the phone is locked. ${Platform.OS === 'android' ? 'Settings → Apps → TimeSync → Location → Allow all the time.' : 'Open Settings → Location → choose “Always” (keep “Precise Location” on).'} Then come back — the shift starts automatically.`
-              : 'You can continue, but location updates will stop whenever TimeSync is not on screen. Your administrator will see gaps in tracking.'}
+              ? `Your company requires location “Allow all the time” during shifts, so tracking does not stop when the phone is locked. ${Platform.OS === 'android' ? 'Settings → Apps → iamin365 → Location → Allow all the time.' : 'Open Settings → Location → choose “Always” (keep “Precise Location” on).'} Then come back — the shift starts automatically.`
+              : 'You can continue, but location updates will stop whenever iamin365 is not on screen. Your administrator will see gaps in tracking.'}
           </Body>
           {needBackground ? null : <Button title="Continue with app-open updates" onPress={() => void runStart(false)} />}
           <Button title="Open settings" variant={needBackground ? 'primary' : 'secondary'} onPress={() => void Linking.openSettings()} />

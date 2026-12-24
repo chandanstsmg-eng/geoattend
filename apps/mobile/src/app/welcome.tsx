@@ -1,5 +1,5 @@
 /**
- * First-run welcome: three pages that say what TimeSync does for the person holding the phone, then sign-in.
+ * First-run welcome: three pages that say what iamin365 does for the person holding the phone, then sign-in.
  * Swipe or tap Next; Skip goes straight to sign-in. Shown once per phone (lib/onboarding.tsx).
  */
 import { useEffect, useRef, useState } from 'react';
@@ -20,7 +20,7 @@ const pages = [
     Art: PlaceArt,
     kicker: 'Check in',
     title: 'At the right place,\nin a single tap',
-    body: 'Start your shift and TimeSync confirms you are at work. One photo marks your attendance.',
+    body: 'Start your shift and iamin365 confirms you are at work. One photo marks your attendance.',
   },
   {
     Art: TimeArt,

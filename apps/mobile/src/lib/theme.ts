@@ -1,5 +1,5 @@
 /**
- * TimeSync design system: tokens. The brand (brand/README.md) is kept exactly: TimeSync Navy #083E5A, Signal
+ * iamin365 design system: tokens. The brand (brand/README.md) is kept exactly: iamin365 Navy #083E5A, Signal
  * Orange #E36C00 for graphics and large type only, Action Orange #BA5700 behind white text (4.7:1), the wordmark's
  * typeface Plus Jakarta Sans for every line of text.
  *

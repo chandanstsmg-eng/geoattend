@@ -1,4 +1,4 @@
-# TimeSync app — design system
+# iamin365 app — design system
 
 The employee app's visual language. Code lives in `src/lib/theme.ts` (tokens), `src/components/ui.tsx`
 (components), `src/components/motion.tsx` (motion), `src/lib/feedback.ts` (haptics), `src/lib/dialog.tsx` (dialogs).

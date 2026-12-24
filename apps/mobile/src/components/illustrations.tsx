@@ -1,6 +1,6 @@
 /**
  * Onboarding illustrations, drawn in the brand's own geometry (the pin, the clock face, the tick) rather than stock
- * art, so they read as TimeSync. Flat shapes in navy, Signal Orange and soft tints; each animates once on show.
+ * art, so they read as iamin365. Flat shapes in navy, Signal Orange and soft tints; each animates once on show.
  */
 import { useEffect, useRef } from 'react';
 import { Animated, Easing } from 'react-native';

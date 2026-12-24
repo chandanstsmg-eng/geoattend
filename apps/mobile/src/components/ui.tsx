@@ -1,5 +1,5 @@
 /**
- * TimeSync component library. Every screen is built from these, so the whole app speaks one visual language:
+ * iamin365 component library. Every screen is built from these, so the whole app speaks one visual language:
  * typography and whitespace first, white surfaces with a hairline, colour for meaning, motion for feedback.
  * The props of the original components are unchanged; new ones are additive.
  */

@@ -21,7 +21,7 @@ export const isSuspended = (status: number, code: string | null | undefined) => 
 
 /** The note on the sign-in screen after the app was signed out for `reason` (the code given to authLost). */
 export function signOutNotice(reason: string | null | undefined): string {
-  if (reason === 'COMPANY_SUSPENDED') return 'Your company’s TimeSync account is suspended, so this phone was signed out. Anything saved on it stays here. Ask your employer.';
+  if (reason === 'COMPANY_SUSPENDED') return 'Your company’s iamin365 account is suspended, so this phone was signed out. Anything saved on it stays here. Ask your employer.';
   return 'Your session has expired. Please sign in again.';
 }
 

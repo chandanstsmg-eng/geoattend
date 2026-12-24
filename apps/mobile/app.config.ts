@@ -1,7 +1,7 @@
 import type { ConfigContext, ExpoConfig } from 'expo/config';
 
 /**
- * TimeSync employee app configuration.
+ * iamin365 employee app configuration.
  *
  * Environment (read at build / bundle time):
  *   EXPO_PUBLIC_API_URL          API base URL, e.g. http://192.168.1.20:4400 (dev) or https://api.example.com (prod)
@@ -24,10 +24,10 @@ export default ({ config }: ConfigContext): ExpoConfig => {
 
   return {
     ...config,
-    name: variant === 'production' ? 'TimeSync' : variant === 'preview' ? 'TimeSync (Preview)' : 'TimeSync (Dev)',
+    name: variant === 'production' ? 'iamin365' : variant === 'preview' ? 'iamin365 (Preview)' : 'iamin365 (Dev)',
     slug: 'timesync',
     scheme: 'timesync',
-    version: '1.1.0', // 1.1.0: redesigned interface (same API and behaviour)
+    version: '1.2.0', // 1.1.0: redesigned interface (same API and behaviour); 1.2.0: renamed to iamin365, temporary logo
     orientation: 'portrait',
     icon: './assets/icon.png',
     userInterfaceStyle: 'light',
@@ -38,17 +38,17 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       infoPlist: {
         UIBackgroundModes: ['location'],
         NSLocationWhenInUseUsageDescription:
-          'TimeSync uses your location during a shift you start to check whether you are inside your workplace area so you can mark attendance.',
+          'iamin365 uses your location during a shift you start to check whether you are inside your workplace area so you can mark attendance.',
         NSLocationAlwaysAndWhenInUseUsageDescription:
-          'TimeSync shares your location with your employer only while a shift you started is open, including when the app is in the background. Tracking stops when the shift ends.',
-        NSCameraUsageDescription: 'TimeSync uses the camera only when you tap "Capture Attendance Photo" to take your attendance photo.',
+          'iamin365 shares your location with your employer only while a shift you started is open, including when the app is in the background. Tracking stops when the shift ends.',
+        NSCameraUsageDescription: 'iamin365 uses the camera only when you tap "Capture Attendance Photo" to take your attendance photo.',
         ...(allowCleartext ? { NSAppTransportSecurity: { NSAllowsArbitraryLoads: true, NSAllowsLocalNetworking: true } } : {}),
       },
     },
     android: {
       package: isProduction ? 'com.dhishaai.timesync' : `com.dhishaai.timesync.${variant}`,
-      // Must go up with every release that replaces an installed copy (1.0.0 was 1).
-      versionCode: 2,
+      // Must go up with every release that replaces an installed copy (1.0.0 was 1, 1.1.0 was 2).
+      versionCode: 3,
       // Saved locations and photos must not leave the phone through Android's cloud backup.
       allowBackup: false,
       adaptiveIcon: {
@@ -105,18 +105,18 @@ export default ({ config }: ConfigContext): ExpoConfig => {
           isAndroidForegroundServiceEnabled: true,
           isIosBackgroundLocationEnabled: true,
           locationWhenInUsePermission:
-            'TimeSync uses your location during a shift you start to check whether you are inside your workplace area so you can mark attendance.',
+            'iamin365 uses your location during a shift you start to check whether you are inside your workplace area so you can mark attendance.',
           locationAlwaysAndWhenInUsePermission:
-            'TimeSync shares your location with your employer only while a shift you started is open, including when the app is in the background. Tracking stops when the shift ends.',
+            'iamin365 shares your location with your employer only while a shift you started is open, including when the app is in the background. Tracking stops when the shift ends.',
           locationAlwaysPermission:
-            'TimeSync shares your location with your employer only while a shift you started is open. Tracking stops when the shift ends.',
+            'iamin365 shares your location with your employer only while a shift you started is open. Tracking stops when the shift ends.',
           motionUsagePermission: false,
         },
       ],
       [
         'expo-camera',
         {
-          cameraPermission: 'TimeSync uses the camera only when you tap "Capture Attendance Photo" to take your attendance photo.',
+          cameraPermission: 'iamin365 uses the camera only when you tap "Capture Attendance Photo" to take your attendance photo.',
           microphonePermission: false,
           recordAudioAndroid: false,
           barcodeScannerEnabled: false,

@@ -66,7 +66,7 @@ export default function EarningsScreen() {
           </View>
         </FadeIn>
       ) : (
-        <EmptyState icon={WalletCards} title="No estimate for this month" message="Your employer has not set your pay in TimeSync yet, or this month is already approved — your payslip appears below once your employer publishes it." />
+        <EmptyState icon={WalletCards} title="No estimate for this month" message="Your employer has not set your pay in iamin365 yet, or this month is already approved — your payslip appears below once your employer publishes it." />
       )}
 
       {e ? (
