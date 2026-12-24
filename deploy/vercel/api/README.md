@@ -51,7 +51,7 @@ switch-over plan (`docs/audit/VERCEL_PRODUCTION_READINESS.md`).
 1. Link the output folder to the Vercel project once per machine. Either copy the existing link
    (`D:\vdeploy\apibuild\out\.vercel\project.json` → `deploy/vercel/api/out/.vercel/project.json`), or run
    `vercel link` inside `deploy/vercel/api/out` and choose the existing API project (`geoattend-api`, served as
-   `timesync-api.vercel.app`). `vercel link` writes only the local file.
+   `iamin365-api.vercel.app`). `vercel link` writes only the local file.
 2. Write down the deployment that is live now (for rollback): Vercel dashboard → project → Deployments → the one
    marked *Current*, or `vercel ls geoattend-api --prod` (read-only).
 3. Build (above), then from `deploy/vercel/api/out`:
@@ -66,7 +66,7 @@ switch-over plan (`docs/audit/VERCEL_PRODUCTION_READINESS.md`).
 4. Smoke checks (each must hold; any failure → roll back):
 
    ```sh
-   API=https://timesync-api.vercel.app
+   API=https://iamin365-api.vercel.app
    curl -s $API/health                                          # {"status":"ok","database":"ok"}
    curl -s -o /dev/null -w '%{http_code}\n' $API/api/v1/openapi.json   # 404 (production mode)
    curl -s -o /dev/null -w '%{http_code}\n' $API/api/docs              # 404
@@ -79,7 +79,7 @@ switch-over plan (`docs/audit/VERCEL_PRODUCTION_READINESS.md`).
    - The `RateLimit-Policy` `pk=` values must be the same when the last command is repeated with
      `-H 'X-Forwarded-For: 203.0.113.9'` (a client cannot choose its rate-limit key), and different when it is
      run from another network (a phone on mobile data). Repeat through the dashboard
-     (`https://timesync-admin.vercel.app/api/v1/auth/login`) to see which address the API sees for dashboard
+     (`https://iamin365-admin.vercel.app/api/v1/auth/login`) to see which address the API sees for dashboard
      traffic (see the readiness report, V-RL3).
    - Sign in on the dashboard: the `ga_at`, `ga_rt` and `ga_csrf` cookies are `Secure` (browser dev tools).
    - Phone: sign in, take an attendance photo; the dashboard shows it.
@@ -104,7 +104,7 @@ Set in Vercel → project → Settings → Environment Variables, for **Producti
 use a separate scratch database — never the production one). Mark secrets *Sensitive*. Names only here; values
 never go in git or in chat.
 
-### API project (`geoattend-api` / timesync-api.vercel.app)
+### API project (`geoattend-api` / iamin365-api.vercel.app)
 
 Required — the function refuses to start without them (`apps/api/src/config.ts` `productionConfigErrors`):
 
@@ -116,9 +116,9 @@ Required — the function refuses to start without them (`apps/api/src/config.ts
 | `STORAGE_SIGNING_KEY` | ≥ 32 random characters, different from `JWT_SECRET` | same command, new value. Changing it only cuts photo links in flight (≤ 5 min) |
 | `FIELD_ENCRYPTION_KEY` | 32 random bytes, base64 | `openssl rand -base64 32` for a **new** database. For a database that already holds bank account numbers, keep the key it was written with (changing it makes them unreadable); keep a copy with the backups |
 | `CRON_SECRET` | ≥ 32 characters, letters/digits/`-`/`_` only | `openssl rand -hex 32`. Vercel's cron sends it as `Authorization: Bearer …` |
-| `PUBLIC_API_URL` | `https://timesync-api.vercel.app` (or the custom domain) | photo upload links are built from it |
-| `DASHBOARD_URL` | `https://timesync-admin.vercel.app` (or custom) | links in e-mails and summaries |
-| `CORS_ORIGINS` | `https://timesync-admin.vercel.app` (comma-separated if several) | |
+| `PUBLIC_API_URL` | `https://iamin365-api.vercel.app` (or the custom domain) | photo upload links are built from it |
+| `DASHBOARD_URL` | `https://iamin365-admin.vercel.app` (or custom) | links in e-mails and summaries |
+| `CORS_ORIGINS` | `https://iamin365-admin.vercel.app` (comma-separated if several) | |
 | `TRUST_PROXY` | `1` | Vercel's edge replaces `X-Forwarded-For` with the address it saw; one trusted hop makes `req.ip` that address. Never `true` (refused). Defaulted to `1` by `env.ts` on Vercel |
 | `COOKIE_SECURE` | `true` | (default in production; `false` is refused) |
 | `STORAGE_DRIVER` | `db` | photos in `stored_objects` (migration 040) |
@@ -161,22 +161,22 @@ reports are limited by Neon's compute (P1), so on a busy day raise the Neon comp
 
 None of these needs to be set for launch.
 
-### Dashboard project (timesync-admin.vercel.app, `apps/admin`)
+### Dashboard project (iamin365-admin.vercel.app, `apps/admin`)
 
 | Name | Value |
 |---|---|
 | `GEOATTEND_RELEASE` | `true` (release build: refuses to build without the two below) |
-| `API_INTERNAL_URL` | `https://timesync-api.vercel.app` (the dashboard proxies `/api/*` and `/health` there) |
-| `PHOTO_ORIGIN` | `https://timesync-api.vercel.app` — must be https; with `STORAGE_DRIVER=db` photo links are same-origin (`/api/v1/storage/object`), so this only widens `img-src` to the API |
+| `API_INTERNAL_URL` | `https://iamin365-api.vercel.app` (the dashboard proxies `/api/*` and `/health` there) |
+| `PHOTO_ORIGIN` | `https://iamin365-api.vercel.app` — must be https; with `STORAGE_DRIVER=db` photo links are same-origin (`/api/v1/storage/object`), so this only widens `img-src` to the API |
 | `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`, `NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID` | browser Maps key, restricted to the dashboard's referrer (docs/GOOGLE-MAPS.md) |
 
-### Website project (timesync-site.vercel.app, `apps/web`)
+### Website project (iamin365-site.vercel.app, `apps/web`)
 
 | Name | Value |
 |---|---|
 | `GEOATTEND_RELEASE` | `true` (refuses non-https addresses below) |
-| `NEXT_PUBLIC_SITE_URL` | `https://timesync-site.vercel.app` (or custom) |
-| `NEXT_PUBLIC_DASHBOARD_URL` | `https://timesync-admin.vercel.app` |
+| `NEXT_PUBLIC_SITE_URL` | `https://iamin365-site.vercel.app` (or custom) |
+| `NEXT_PUBLIC_DASHBOARD_URL` | `https://iamin365-admin.vercel.app` |
 | `NEXT_PUBLIC_CONTACT_EMAIL`, `NEXT_PUBLIC_CONTACT_PHONE`, `NEXT_PUBLIC_CONTACT_WHATSAPP` | public contact details |
 
 `NEXT_PUBLIC_*` values are compiled into the pages: change them, then redeploy the project.
@@ -322,5 +322,12 @@ server's owner login (`npm run db:restore` wraps this; docs/BACKUPS.md), run che
 start the API, smoke-test, then switch DNS.
 
 **Do this now to make the move cheap:** give the API a custom domain on Vercel (e.g. `api.<company domain>`) and
-build the phone app against it. Then moving is a DNS change; with `timesync-api.vercel.app` baked into the
+build the phone app against it. Then moving is a DNS change; with `iamin365-api.vercel.app` baked into the
 app, every phone needs an app update.
+
+## Addresses (24 Dec 2026)
+
+The product was renamed iamin365. The projects now answer on `iamin365-api.vercel.app`, `iamin365-admin.vercel.app` and
+`iamin365-site.vercel.app`. The old `timesync-site` and `timesync-admin` addresses redirect (308) to the new ones;
+`timesync-api.vercel.app` still serves the API directly (no redirect), because app versions up to 1.1.0 call it.
+`CORS_ORIGINS` lists both the old and the new dashboard and site origins.
