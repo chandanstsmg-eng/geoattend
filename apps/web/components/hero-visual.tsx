@@ -15,7 +15,7 @@ export function HeroVisual({ d, caption }: { d: Copy['demo']; caption: string })
           <div className="absolute inset-x-[8%] bottom-4 h-10 rounded-[50%] bg-navy-900/25 blur-2xl" />
 
           <div className="relative shadow-[0_40px_80px_-30px_rgb(4_33_47/0.45),0_10px_24px_-12px_rgb(4_33_47/0.2)] [border-radius:14px]">
-            <AppFrame title="timesync · Overview">
+            <AppFrame title="iamin365 · Overview">
               <RightNow d={d} />
               <div className="mt-2.5 grid gap-2.5 sm:grid-cols-[1.35fr_1fr]">
                 <div className="overflow-hidden rounded-[10px] ring-1 ring-navy-900/[0.08]">

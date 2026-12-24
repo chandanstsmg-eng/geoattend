@@ -15,7 +15,7 @@ export function LegalPage({ title, updated, children }: { title: string; updated
       </a>
       <header className="border-b border-navy-900/10 bg-white">
         <div className="mx-auto flex h-16 max-w-3xl items-center justify-between px-4 sm:px-6">
-          <Link href="/" aria-label="TimeSync home">
+          <Link href="/" aria-label="iamin365 home">
             <Logo className="h-8 w-auto" />
           </Link>
           <Link href="/" className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-navy-900 hover:text-navy-700">
@@ -46,7 +46,7 @@ export function ContactLine() {
     <a href={`mailto:${site.email}`}>{site.email}</a>
   ) : (
     <>
-      the contact options on the <Link href="/">TimeSync home page</Link>
+      the contact options on the <Link href="/">iamin365 home page</Link>
     </>
   );
 }

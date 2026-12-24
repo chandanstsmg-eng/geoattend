@@ -2,7 +2,7 @@ import { Download, FileSpreadsheet, FileText, LayoutGrid, Map as MapIcon, Users,
 import type { Copy } from '@/lib/i18n';
 import { LogoSymbol } from './logo';
 
-// Faithful, simplified renderings of the TimeSync dashboard, built in HTML and SVG (not screenshots).
+// Faithful, simplified renderings of the iamin365 dashboard, built in HTML and SVG (not screenshots).
 // They follow the real dashboard's layout and colour rules: teal = on site, amber = watch, red = needs action,
 // navy = selection. Every name and figure is an example; each view that uses them is captioned as a demonstration.
 

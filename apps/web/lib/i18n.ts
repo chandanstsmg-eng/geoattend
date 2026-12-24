@@ -1,13 +1,13 @@
 // All page copy, English and Hindi. Keep the two in step: `hi` is typed against `en`.
 // Only claim what the product actually does (see packages/shared, apps/api and docs/STATUS.md).
 // No testimonials, customer names or counts, uptime figures, awards or prices: there are none to quote.
-// The product name stays in Latin letters in both languages: TimeSync.
+// The product name stays in Latin letters and lowercase in both languages: iamin365.
 
 export type Lang = 'en' | 'hi';
 
 const en = {
   meta: {
-    title: 'TimeSync — GPS attendance and payroll for field, site and shift teams',
+    title: 'iamin365 — GPS attendance and payroll for field, site and shift teams',
     description:
       'Staff check in on their own Android phone only when GPS confirms they are at the workplace. Live map, rosters, approvals, overtime, reports in PDF, Excel and CSV, and payroll with PF, ESI, PT, TDS and payslips. Made in India by Dhisha AI.',
   },
@@ -26,17 +26,17 @@ const en = {
     lang: 'हिंदी',
     langName: 'Hindi',
     skip: 'Skip to content',
-    home: 'TimeSync home',
+    home: 'iamin365 home',
     sections: 'Sections',
   },
   hero: {
     badge: 'Attendance · Workforce · Payroll',
     title1: 'Work happens everywhere.',
-    title2: 'TimeSync brings it',
+    title2: 'iamin365 brings it',
     titleMark: 'together.',
     lead: 'One connected workspace for verified attendance, workforce visibility and payroll.',
     primary: 'Create your free account',
-    secondary: 'Discover TimeSync',
+    secondary: 'Discover iamin365',
     points: ['No biometric machine to buy', 'Check-in works without signal', 'Tracking only during shifts'],
     newTag: 'New',
     news: 'Payroll approval, loans with EMI and automatic TDS',
@@ -130,7 +130,7 @@ const en = {
     stepsLabel: 'Running in three steps',
     steps: [
       { t: 'Mark your workplaces', d: 'Search the address, drop the pin and set a radius from 50 m to 1 km. Add every shop, site and branch.' },
-      { t: 'Add staff and rosters', d: 'Add employees as in-house or contract staff and roster their shifts. They sign in to the TimeSync app on their Android phone.' },
+      { t: 'Add staff and rosters', d: 'Add employees as in-house or contract staff and roster their shifts. They sign in to the iamin365 app on their Android phone.' },
       { t: 'Check in, approve, pay', d: 'Staff check in with a selfie inside the zone. You watch it live, approve exceptions and overtime, and run payroll from the same records.' },
     ],
   },
@@ -148,7 +148,7 @@ const en = {
   attendance: {
     kicker: '03 — Attendance',
     title: 'A check-in counts only when the phone is really inside.',
-    lead: 'Every GPS reading comes with an error circle. TimeSync checks the whole circle, not a single dot, and the server, not the phone, makes the decision.',
+    lead: 'Every GPS reading comes with an error circle. iamin365 checks the whole circle, not a single dot, and the server, not the phone, makes the decision.',
     legend: { zone: 'Workplace radius', inside: 'Clearly inside: accepted', unsure: 'Not sure: waits for a better fix', outside: 'Clearly outside: refused' },
     points: [
       { t: 'Geofenced check-in', d: 'Check-in opens only inside the radius you set for each workplace.' },
@@ -175,7 +175,7 @@ const en = {
     kicker: '05 — Payroll',
     title: 'Salaries calculated from verified attendance.',
     flow: ['Verified attendance', 'Leave and overtime', 'Deductions', 'Owner approval', 'Payslips'],
-    lead: 'At month end TimeSync turns attendance, leave and approved overtime into pay, with statutory deductions, advances and loans, and payslips. Nothing is final until the owner approves.',
+    lead: 'At month end iamin365 turns attendance, leave and approved overtime into pay, with statutory deductions, advances and loans, and payslips. Nothing is final until the owner approves.',
     points: [
       { t: 'PF, ESI, PT and TDS', d: 'Turn each one on for your company, with opt-outs per employee. Each is its own line on payslips and the salary register.' },
       { t: 'Bonuses, allowances and one-off advances', d: 'Record them for the month. A one-off advance that cannot be recovered in full carries forward to the next month by itself.' },
@@ -259,12 +259,12 @@ const en = {
     kicker: 'Questions',
     title: 'Questions owners ask',
     items: [
-      { q: 'Do I need to buy a biometric machine?', a: 'No. TimeSync runs on the phones your staff already have. You manage everything from the web dashboard on a laptop or phone.' },
+      { q: 'Do I need to buy a biometric machine?', a: 'No. iamin365 runs on the phones your staff already have. You manage everything from the web dashboard on a laptop or phone.' },
       { q: 'Which phones does the staff app work on?', a: 'The staff app is for Android phones. Owners and supervisors use the web dashboard in any modern browser.' },
       { q: 'Can staff mark attendance from home?', a: 'No. Check-in opens only when the phone’s location is confirmed inside the workplace radius you set.' },
       { q: 'What if there is no internet at the site?', a: 'If your company allows offline check-in, the app saves it with its location evidence and sends it when the connection returns. A supervisor then approves it.' },
       { q: 'Does it track staff outside working hours?', a: 'No. Tracking runs only during a shift and stops when the shift ends.' },
-      { q: 'Does payroll handle PF, ESI, PT and TDS?', a: 'Yes, in the Enterprise edition: PF at 12% of PF wages (capped at ₹15,000 if you choose), ESI at 0.75% when gross pay is up to ₹21,000, Professional Tax when monthly gross is above ₹25,000, and TDS worked out automatically under the new tax regime for income above ₹12 lakh a year. Each payslip shows how every deduction was calculated. TimeSync does not file statutory returns.' },
+      { q: 'Does payroll handle PF, ESI, PT and TDS?', a: 'Yes, in the Enterprise edition: PF at 12% of PF wages (capped at ₹15,000 if you choose), ESI at 0.75% when gross pay is up to ₹21,000, Professional Tax when monthly gross is above ₹25,000, and TDS worked out automatically under the new tax regime for income above ₹12 lakh a year. Each payslip shows how every deduction was calculated. iamin365 does not file statutory returns.' },
     ],
   },
   cta: {
@@ -275,7 +275,7 @@ const en = {
     talk: 'Talk to us',
   },
   footer: {
-    tagline: 'Work happens everywhere. TimeSync brings it together: verified attendance, workforce visibility and payroll for field, site and shift teams.',
+    tagline: 'Work happens everywhere. iamin365 brings it together: verified attendance, workforce visibility and payroll for field, site and shift teams.',
     by: 'A product by',
     product: 'Product',
     contact: 'Contact',
@@ -289,7 +289,7 @@ export type Copy = typeof en;
 
 const hi: Copy = {
   meta: {
-    title: 'TimeSync — फ़ील्ड, साइट और शिफ़्ट टीमों के लिए GPS हाज़िरी और पेरोल',
+    title: 'iamin365 — फ़ील्ड, साइट और शिफ़्ट टीमों के लिए GPS हाज़िरी और पेरोल',
     description:
       'स्टाफ़ अपने Android फ़ोन से तभी चेक-इन करता है जब GPS पक्का करे कि वह कार्यस्थल पर है। लाइव मैप, रोस्टर, मंज़ूरियाँ, ओवरटाइम, PDF, Excel और CSV रिपोर्ट, और PF, ESI, PT, TDS व पेस्लिप के साथ पेरोल। Dhisha AI द्वारा भारत में बना।',
   },
@@ -308,17 +308,17 @@ const hi: Copy = {
     lang: 'English',
     langName: 'English',
     skip: 'मुख्य सामग्री पर जाएँ',
-    home: 'TimeSync होम',
+    home: 'iamin365 होम',
     sections: 'हिस्से',
   },
   hero: {
     badge: 'हाज़िरी · टीम · पेरोल',
     title1: 'काम हर जगह होता है।',
-    title2: 'TimeSync उसे',
+    title2: 'iamin365 उसे',
     titleMark: 'एक साथ लाता है।',
     lead: 'पक्की हाज़िरी, पूरी टीम की जानकारी और पेरोल के लिए एक जुड़ा हुआ कार्यक्षेत्र।',
     primary: 'मुफ़्त अकाउंट बनाएँ',
-    secondary: 'TimeSync को जानें',
+    secondary: 'iamin365 को जानें',
     points: ['बायोमेट्रिक मशीन की ज़रूरत नहीं', 'बिना सिग्नल भी चेक-इन', 'ट्रैकिंग सिर्फ़ शिफ़्ट के दौरान'],
     newTag: 'नया',
     news: 'पेरोल मंज़ूरी, EMI के साथ लोन और अपने-आप TDS',
@@ -408,7 +408,7 @@ const hi: Copy = {
     stepsLabel: 'तीन कदम में शुरू',
     steps: [
       { t: 'कार्यस्थल तय करें', d: 'पता खोजें, पिन लगाएँ और 50 मीटर से 1 किमी तक का दायरा चुनें। हर दुकान, साइट और ब्रांच जोड़ें।' },
-      { t: 'स्टाफ़ और रोस्टर जोड़ें', d: 'कर्मचारियों को इन-हाउस या कॉन्ट्रैक्ट स्टाफ़ के रूप में जोड़ें और शिफ़्ट रोस्टर करें। वे अपने Android फ़ोन पर TimeSync ऐप में लॉगिन करते हैं।' },
+      { t: 'स्टाफ़ और रोस्टर जोड़ें', d: 'कर्मचारियों को इन-हाउस या कॉन्ट्रैक्ट स्टाफ़ के रूप में जोड़ें और शिफ़्ट रोस्टर करें। वे अपने Android फ़ोन पर iamin365 ऐप में लॉगिन करते हैं।' },
       { t: 'चेक-इन, मंज़ूरी, वेतन', d: 'स्टाफ़ दायरे के अंदर सेल्फ़ी के साथ चेक-इन करता है। आप सब लाइव देखते हैं, अपवाद और ओवरटाइम मंज़ूर करते हैं, और इन्हीं रिकॉर्ड से पेरोल चलाते हैं।' },
     ],
   },
@@ -426,7 +426,7 @@ const hi: Copy = {
   attendance: {
     kicker: '03 — हाज़िरी',
     title: 'चेक-इन तभी गिना जाता है जब फ़ोन सच में अंदर हो।',
-    lead: 'हर GPS रीडिंग के साथ गलती का एक घेरा होता है। TimeSync सिर्फ़ एक बिंदु नहीं, पूरा घेरा जाँचता है, और फ़ैसला फ़ोन नहीं, सर्वर करता है।',
+    lead: 'हर GPS रीडिंग के साथ गलती का एक घेरा होता है। iamin365 सिर्फ़ एक बिंदु नहीं, पूरा घेरा जाँचता है, और फ़ैसला फ़ोन नहीं, सर्वर करता है।',
     legend: { zone: 'कार्यस्थल का दायरा', inside: 'साफ़ अंदर: मान्य', unsure: 'पक्का नहीं: बेहतर सिग्नल का इंतज़ार', outside: 'साफ़ बाहर: अमान्य' },
     points: [
       { t: 'दायरे में ही चेक-इन', d: 'चेक-इन सिर्फ़ उसी दायरे के अंदर खुलता है जो आपने हर कार्यस्थल के लिए तय किया है।' },
@@ -453,7 +453,7 @@ const hi: Copy = {
     kicker: '05 — पेरोल',
     title: 'पक्की हाज़िरी से बना वेतन।',
     flow: ['पक्की हाज़िरी', 'छुट्टी और ओवरटाइम', 'कटौतियाँ', 'मालिक की मंज़ूरी', 'पेस्लिप'],
-    lead: 'महीने के अंत में TimeSync हाज़िरी, छुट्टी और मंज़ूर ओवरटाइम से वेतन बनाता है, वैधानिक कटौतियों, एडवांस, लोन और पेस्लिप के साथ। मालिक की मंज़ूरी तक कुछ भी अंतिम नहीं होता।',
+    lead: 'महीने के अंत में iamin365 हाज़िरी, छुट्टी और मंज़ूर ओवरटाइम से वेतन बनाता है, वैधानिक कटौतियों, एडवांस, लोन और पेस्लिप के साथ। मालिक की मंज़ूरी तक कुछ भी अंतिम नहीं होता।',
     points: [
       { t: 'PF, ESI, PT और TDS', d: 'अपनी कंपनी के लिए हर एक चालू करें, हर कर्मचारी के लिए छूट के साथ। पेस्लिप और सैलरी रजिस्टर में हर एक अलग लाइन में।' },
       { t: 'बोनस, भत्ते और एकमुश्त एडवांस', d: 'महीने के लिए दर्ज करें। जो एकमुश्त एडवांस पूरा न कट पाए, वह अपने-आप अगले महीने में चला जाता है।' },
@@ -537,12 +537,12 @@ const hi: Copy = {
     kicker: 'सवाल',
     title: 'मालिकों के आम सवाल',
     items: [
-      { q: 'क्या बायोमेट्रिक मशीन खरीदनी होगी?', a: 'नहीं। TimeSync आपके स्टाफ़ के अपने फ़ोन पर चलता है। आप सब कुछ लैपटॉप या फ़ोन पर वेब डैशबोर्ड से संभालते हैं।' },
+      { q: 'क्या बायोमेट्रिक मशीन खरीदनी होगी?', a: 'नहीं। iamin365 आपके स्टाफ़ के अपने फ़ोन पर चलता है। आप सब कुछ लैपटॉप या फ़ोन पर वेब डैशबोर्ड से संभालते हैं।' },
       { q: 'स्टाफ़ ऐप किन फ़ोन पर चलता है?', a: 'स्टाफ़ ऐप Android फ़ोन के लिए है। मालिक और सुपरवाइज़र किसी भी आधुनिक ब्राउज़र में वेब डैशबोर्ड इस्तेमाल करते हैं।' },
       { q: 'क्या स्टाफ़ घर से हाज़िरी लगा सकता है?', a: 'नहीं। चेक-इन तभी खुलता है जब फ़ोन की लोकेशन आपके तय किए दायरे के अंदर पक्की हो।' },
       { q: 'साइट पर इंटरनेट न हो तो?', a: 'अगर आपकी कंपनी ऑफ़लाइन चेक-इन की अनुमति देती है, तो ऐप उसे लोकेशन के सबूत के साथ सेव करता है और कनेक्शन लौटने पर भेज देता है। फिर सुपरवाइज़र उसे मंज़ूर करता है।' },
       { q: 'क्या काम के समय के बाहर भी ट्रैकिंग होती है?', a: 'नहीं। ट्रैकिंग सिर्फ़ शिफ़्ट के दौरान चलती है और शिफ़्ट खत्म होते ही रुक जाती है।' },
-      { q: 'क्या पेरोल में PF, ESI, PT और TDS हैं?', a: 'हाँ, Enterprise एडिशन में: PF, PF वेतन का 12% (चाहें तो ₹15,000 की सीमा), कुल वेतन ₹21,000 तक होने पर 0.75% ESI, मासिक कुल वेतन ₹25,000 से ज़्यादा होने पर प्रोफ़ेशनल टैक्स, और साल में ₹12 लाख से ज़्यादा आय पर नई टैक्स व्यवस्था के तहत अपने-आप TDS। हर पेस्लिप बताती है कि हर कटौती कैसे निकली। TimeSync वैधानिक रिटर्न दाखिल नहीं करता।' },
+      { q: 'क्या पेरोल में PF, ESI, PT और TDS हैं?', a: 'हाँ, Enterprise एडिशन में: PF, PF वेतन का 12% (चाहें तो ₹15,000 की सीमा), कुल वेतन ₹21,000 तक होने पर 0.75% ESI, मासिक कुल वेतन ₹25,000 से ज़्यादा होने पर प्रोफ़ेशनल टैक्स, और साल में ₹12 लाख से ज़्यादा आय पर नई टैक्स व्यवस्था के तहत अपने-आप TDS। हर पेस्लिप बताती है कि हर कटौती कैसे निकली। iamin365 वैधानिक रिटर्न दाखिल नहीं करता।' },
     ],
   },
   cta: {
@@ -553,7 +553,7 @@ const hi: Copy = {
     talk: 'हमसे बात करें',
   },
   footer: {
-    tagline: 'काम हर जगह होता है। TimeSync उसे एक साथ लाता है: फ़ील्ड, साइट और शिफ़्ट टीमों के लिए पक्की हाज़िरी, टीम की जानकारी और पेरोल।',
+    tagline: 'काम हर जगह होता है। iamin365 उसे एक साथ लाता है: फ़ील्ड, साइट और शिफ़्ट टीमों के लिए पक्की हाज़िरी, टीम की जानकारी और पेरोल।',
     by: 'एक प्रोडक्ट',
     product: 'प्रोडक्ट',
     contact: 'संपर्क',

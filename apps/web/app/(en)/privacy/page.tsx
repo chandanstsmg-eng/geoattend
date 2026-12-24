@@ -7,8 +7,8 @@ import { ContactLine, LegalPage } from '@/components/legal-page';
 // Have it reviewed by a lawyer before relying on it.
 
 export const metadata: Metadata = {
-  title: 'Privacy policy — TimeSync',
-  description: 'What TimeSync collects, why, how long it is kept, who processes it and the rights of companies and their staff.',
+  title: 'Privacy policy — iamin365',
+  description: 'What iamin365 collects, why, how long it is kept, who processes it and the rights of companies and their staff.',
   alternates: { canonical: '/privacy' },
 };
 
@@ -16,8 +16,8 @@ export default function Privacy() {
   return (
     <LegalPage title="Privacy policy" updated="30 November 2026">
       <p>
-        TimeSync is an attendance, workforce and payroll service made by Dhisha AI in India. This policy explains what we collect on this website and in the
-        TimeSync service, why, how long it is kept and what choices you have. It is written with India&rsquo;s Digital Personal Data Protection Act, 2023 in mind.
+        iamin365 is an attendance, workforce and payroll service made by Dhisha AI in India. This policy explains what we collect on this website and in the
+        iamin365 service, why, how long it is kept and what choices you have. It is written with India&rsquo;s Digital Personal Data Protection Act, 2023 in mind.
       </p>
 
       <h2>Who is responsible</h2>
@@ -25,15 +25,15 @@ export default function Privacy() {
         <strong>This website:</strong> Dhisha AI decides what is collected here and is responsible for it.
       </p>
       <p>
-        <strong>The TimeSync service:</strong> a company (an employer) creates an account and adds its staff. The company decides why and how its staff&rsquo;s data is
+        <strong>The iamin365 service:</strong> a company (an employer) creates an account and adds its staff. The company decides why and how its staff&rsquo;s data is
         used, so it is responsible for that data (the &ldquo;data fiduciary&rdquo;). Dhisha AI processes the data on the company&rsquo;s behalf and only to run the
-        service. If you work for a company that uses TimeSync, please contact your employer first about your data; we will help them answer you.
+        service. If you work for a company that uses iamin365, please contact your employer first about your data; we will help them answer you.
       </p>
 
       <h2>What this website collects</h2>
       <ul>
         <li>
-          <strong>No forms, no sign-up and no advertising.</strong> Creating an account happens in the TimeSync dashboard, covered below.
+          <strong>No forms, no sign-up and no advertising.</strong> Creating an account happens in the iamin365 dashboard, covered below.
         </li>
         <li>
           <strong>Request logs.</strong> Like every website, our hosting provider records technical details of each request (IP address, browser, page, time) to
@@ -44,7 +44,7 @@ export default function Privacy() {
         </li>
       </ul>
 
-      <h2>What the TimeSync service collects</h2>
+      <h2>What the iamin365 service collects</h2>
       <ul>
         <li>
           <strong>Account details:</strong> company name, and the name, e-mail address, phone number and password (stored only as a secure hash) of the people who
@@ -123,19 +123,19 @@ export default function Privacy() {
         <strong>Cookie settings</strong> in the footer.
       </p>
       <p>
-        <strong>The TimeSync dashboard</strong> uses only strictly necessary cookies: they keep you signed in and protect forms against cross-site requests. They
+        <strong>The iamin365 dashboard</strong> uses only strictly necessary cookies: they keep you signed in and protect forms against cross-site requests. They
         are not used for tracking and cannot be switched off without signing out.
       </p>
 
       <h2>Your rights</h2>
       <p>
         You can ask to see the personal data held about you, to correct or complete it, to have it deleted where the law allows, and to nominate someone to act for
-        you. Staff can see their own attendance and location history in the app. Write to <ContactLine />; staff of a company using TimeSync should start with their
+        you. Staff can see their own attendance and location history in the app. Write to <ContactLine />; staff of a company using iamin365 should start with their
         employer. If you are not satisfied with the answer, you can complain to the Data Protection Board of India.
       </p>
 
       <h2>Children</h2>
-      <p>TimeSync is a service for businesses and their working staff. It is not meant for children, and we do not knowingly collect data about anyone under 18.</p>
+      <p>iamin365 is a service for businesses and their working staff. It is not meant for children, and we do not knowingly collect data about anyone under 18.</p>
 
       <h2>Changes</h2>
       <p>

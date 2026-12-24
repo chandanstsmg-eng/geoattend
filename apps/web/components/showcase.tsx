@@ -113,7 +113,7 @@ export function Showcase({ s, d }: { s: Copy['showcase']; d: Copy['demo'] }) {
                       pointerEvents: on ? 'auto' : 'none',
                     }}
                   >
-                    <AppFrame active={[3, 1, 4, 5, 2][i]} title={`timesync · ${s.tabs[i].t}`}>
+                    <AppFrame active={[3, 1, 4, 5, 2][i]} title={`iamin365 · ${s.tabs[i].t}`}>
                       <p className="mb-2.5 font-display text-[13px] font-bold text-navy-900">{s.tabs[i].h}</p>
                       {v}
                     </AppFrame>

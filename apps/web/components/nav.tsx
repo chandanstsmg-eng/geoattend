@@ -61,7 +61,7 @@ export function Nav({ links, home, other, otherLang, t }: Props) {
           <Link href={home} aria-label={t.home} className="shrink-0">
             <Logo className="h-9 w-auto" />
           </Link>
-          {/* TimeSync is a Dhishaai product. Hidden only between lg and xl, where the full menu needs the room. */}
+          {/* iamin365 is a Dhishaai product. Hidden only between lg and xl, where the full menu needs the room. */}
           <span aria-hidden className="h-6 w-px bg-navy-900/15 sm:h-8 lg:hidden xl:block" />
           <DhishaaiLogo className="h-6 w-auto sm:h-8 lg:hidden xl:block" />
         </div>

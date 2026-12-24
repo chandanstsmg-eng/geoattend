@@ -1,5 +1,5 @@
 /**
- * Dhishaai, the company behind TimeSync. The artwork has navy lettering, so on a dark background it sits on a
+ * Dhishaai, the company behind iamin365. The artwork has navy lettering, so on a dark background it sits on a
  * white card (`onDark`). Source file: brand/dhishaai-logo-original.png (1280×376); this is a 640-wide copy.
  */
 export function DhishaaiLogo({ className = '', onDark = false }: { className?: string; onDark?: boolean }) {
