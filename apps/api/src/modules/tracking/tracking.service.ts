@@ -592,7 +592,7 @@ async function applyEffects(
             audience: 'EMPLOYEE',
             severity: 'INFO',
             title: 'Attendance is ready',
-            body: 'Workplace location verified. Open TimeSync to capture your attendance photo.',
+            body: 'Workplace location verified. Open iamin365 to capture your attendance photo.',
             employeeId: s.employee_id,
             sessionId: s.id,
             dedupeKey: `ready:${s.id}:${reading.time.getTime()}`,
@@ -899,9 +899,9 @@ export function guidanceFor(s: any, settings: Settings, isStale: boolean): Guida
   }
   if (state === 'TRACKING_PERMISSION_REQUIRED') {
     if (s.foreground_permission === 'granted' && s.location_services_enabled !== false && settings.tracking.requireBackgroundLocation && s.background_permission !== 'granted') {
-      return { tone: 'danger', title: 'Allow location all the time', message: 'Settings → Apps → TimeSync → Location → “Allow all the time”, with “Use precise location” on.' };
+      return { tone: 'danger', title: 'Allow location all the time', message: 'Settings → Apps → iamin365 → Location → “Allow all the time”, with “Use precise location” on.' };
     }
-    return { tone: 'danger', title: 'Location permission needed', message: 'Turn on location for TimeSync, with precise location on.' };
+    return { tone: 'danger', title: 'Location permission needed', message: 'Turn on location for iamin365, with precise location on.' };
   }
   if (state === 'TRACKING_INTERRUPTED') {
     return { tone: 'warning', title: 'Location updates interrupted', message: 'Check internet, GPS and battery settings.' };

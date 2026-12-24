@@ -126,7 +126,7 @@ export async function mailFields(db: Queryable, orgId: string | null, data: Reco
     put('commitmentPaise', Number(sub.commitment_paise));
     put('billingFrequency', sub.billing_frequency);
   }
-  put('planName', 'TimeSync');
+  put('planName', 'iamin365');
   if (orgId) put('companyName', (await one('SELECT name FROM organizations WHERE id = $1', [orgId], db))?.name);
   return d;
 }

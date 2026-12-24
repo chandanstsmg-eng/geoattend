@@ -291,7 +291,7 @@ describe('account deletion requests', () => {
     expect((await request(app).get('/api/v1/auth/account/deletion-request').set(bearer(token)).expect(200)).body.status).toBe('CANCELLED');
   });
 
-  it('an owner\'s own request is not in their list, cannot be self-resolved, and goes to TimeSync support', async () => {
+  it('an owner\'s own request is not in their list, cannot be self-resolved, and goes to iamin365 support', async () => {
     const supportEmail = `support-${crypto.randomUUID()}@platform.test`;
     await one(`INSERT INTO platform_admins (email, password_hash, full_name, must_change_password) VALUES ($1, 'x', 'Support', false) RETURNING id`, [supportEmail]);
     const org = (await one(`INSERT INTO organizations (name) VALUES ('Owner Leaves Co') RETURNING id`)).id;

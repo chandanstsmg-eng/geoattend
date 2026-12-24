@@ -212,7 +212,7 @@ describe('sending', () => {
     useEmailProvider(p);
     await processEmailOutbox();
     const sent = p.sent.find((m) => m.id === id)!;
-    expect(sent.attachments.map((a) => a.filename)).toEqual(['timesync-logo.png', 'TS-2026-27-000123.pdf']);
+    expect(sent.attachments.map((a) => a.filename)).toEqual(['iamin365-logo.png', 'TS-2026-27-000123.pdf']);
     expect(sent.attachments[1]!.content.equals(pdf)).toBe(true);
     expect((await row(id))).toMatchObject({ status: 'SENT', attempts: 1, provider: 'smtp', provider_message_id: `fake-${id}` });
   });

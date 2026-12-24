@@ -146,7 +146,7 @@ export async function sendDigest(orgId: string, d: Digest) {
   const results: Record<string, string> = {};
   for (const n of digest.whatsappNumbers) results[`whatsapp:${n}`] = await senders.whatsapp(n, d).catch((e: Error) => `failed: ${e.message}`);
   if (digest.emailRecipients.length) {
-    results.email = await senders.email(digest.emailRecipients, `[TimeSync] ${d.company} — ${d.when}`, d.text).catch((e: Error) => `failed: ${e.message}`);
+    results.email = await senders.email(digest.emailRecipients, `[iamin365] ${d.company} — ${d.when}`, d.text).catch((e: Error) => `failed: ${e.message}`);
   }
   return results;
 }
@@ -210,7 +210,7 @@ async function digestsForCompany(orgId: string, now: Date) {
       attempt(orgId, `monthly ${month}`, async () => {
         const s = await monthlySummary(orgId, month, null, false);
         const monthName = DateTime.fromISO(`${month}-01`).toFormat('LLLL yyyy');
-        return { email: await delivered(digest.emailRecipients, `[TimeSync] ${org.name} — attendance for ${monthName}`, `Attached: attendance summary for ${monthName} (${s.rows.length} employees).\n\nOpen the dashboard: ${config.dashboardUrl}`, `attendance_${month}.csv`, summaryCsv(s.rows)) };
+        return { email: await delivered(digest.emailRecipients, `[iamin365] ${org.name} — attendance for ${monthName}`, `Attached: attendance summary for ${monthName} (${s.rows.length} employees).\n\nOpen the dashboard: ${config.dashboardUrl}`, `attendance_${month}.csv`, summaryCsv(s.rows)) };
       }),
     );
   }
@@ -228,7 +228,7 @@ async function digestsForCompany(orgId: string, now: Date) {
       work.push(() =>
         attempt(orgId, `weekly ${from}`, async () => {
           const s = await week();
-          return { email: await delivered(digest.emailRecipients, `[TimeSync] ${org.name} — attendance for ${label}`, `Attached: attendance summary for ${label} (${s.rows.length} employees).\n\nOpen the dashboard: ${config.dashboardUrl}`, `attendance_${from}.csv`, summaryCsv(s.rows)) };
+          return { email: await delivered(digest.emailRecipients, `[iamin365] ${org.name} — attendance for ${label}`, `Attached: attendance summary for ${label} (${s.rows.length} employees).\n\nOpen the dashboard: ${config.dashboardUrl}`, `attendance_${from}.csv`, summaryCsv(s.rows)) };
         }),
       );
     }
@@ -244,7 +244,7 @@ async function digestsForCompany(orgId: string, now: Date) {
           attempt(orgId, `weekly ${from} supervisor ${sup.id}`, async () => {
             // Their own sites and their own team, nothing else (approved policy, Phase I); a manager: everyone at their sites.
             const rows = (await week()).rows.filter((r: any) => sup.site_ids.includes(r.workplace_id) && (sup.access === 'MANAGER' || sup.team.includes(r.employee_id)));
-            return { email: await delivered([sup.email], `[TimeSync] Your sites — attendance for ${label}`, `Attached: attendance summary for your sites, ${label} (${rows.length} employees).\n\nOpen the dashboard: ${config.dashboardUrl}`, `attendance_${from}.csv`, summaryCsv(rows)) };
+            return { email: await delivered([sup.email], `[iamin365] Your sites — attendance for ${label}`, `Attached: attendance summary for your sites, ${label} (${rows.length} employees).\n\nOpen the dashboard: ${config.dashboardUrl}`, `attendance_${from}.csv`, summaryCsv(rows)) };
           }),
         );
       }

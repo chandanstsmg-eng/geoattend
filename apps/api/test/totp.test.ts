@@ -46,7 +46,7 @@ describe('TOTP (RFC 6238)', () => {
   });
 
   it('builds the otpauth link authenticator apps read', () => {
-    const url = otpauthUrl({ secret: Buffer.from('foobar'), account: 'ops@example.com', issuer: 'TimeSync Platform' });
-    expect(url).toBe('otpauth://totp/TimeSync%20Platform%3Aops%40example.com?secret=MZXW6YTBOI&issuer=TimeSync+Platform&algorithm=SHA1&digits=6&period=30');
+    const url = otpauthUrl({ secret: Buffer.from('foobar'), account: 'ops@example.com', issuer: 'iamin365 Platform' });
+    expect(url).toBe('otpauth://totp/iamin365%20Platform%3Aops%40example.com?secret=MZXW6YTBOI&issuer=iamin365+Platform&algorithm=SHA1&digits=6&period=30');
   });
 });

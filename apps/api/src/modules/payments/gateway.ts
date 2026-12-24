@@ -1,5 +1,5 @@
 /**
- * Payment gateway interface (docs/billing/DESIGN.md › Payments). Card data never reaches TimeSync: the browser pays
+ * Payment gateway interface (docs/billing/DESIGN.md › Payments). Card data never reaches iamin365: the browser pays
  * on the gateway's own checkout window or payment link, and we only see what the gateway reports about a payment.
  *
  * Adapters: `razorpay` (razorpay.ts, India) and `mock` (mock.ts: deterministic, for tests and local demos, refused in

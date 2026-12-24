@@ -1,6 +1,6 @@
-Subject: Your TimeSync subscription ends in 7 days
+Subject: Your iamin365 subscription ends in 7 days
 
-TimeSync
+iamin365
 
 Your subscription is ending soon
 ================================
@@ -9,7 +9,7 @@ Hello Ravi Kumar,
 
 The Business Annual subscription for Acme Field Services Pvt Ltd ends on 30 Nov 2027.
 
-Renew before then to keep using TimeSync without interruption. Your data is kept either way.
+Renew before then to keep using iamin365 without interruption. Your data is kept either way.
 
 Company: Acme Field Services Pvt Ltd
 Plan:    Business Annual
@@ -18,6 +18,6 @@ Ends on: 30 Nov 2027
 Renew the subscription: https://app.timesync.test/billing
 
 --
-Questions? Contact TimeSync support: support@timesync.test · +91 80 0000 0000
-This is a billing message about your company's TimeSync subscription, sent to its billing contact.
-TimeSync never asks for your password or a sign-in code by e-mail, phone or chat.
+Questions? Contact iamin365 support: support@timesync.test · +91 80 0000 0000
+This is a billing message about your company's iamin365 subscription, sent to its billing contact.
+iamin365 never asks for your password or a sign-in code by e-mail, phone or chat.

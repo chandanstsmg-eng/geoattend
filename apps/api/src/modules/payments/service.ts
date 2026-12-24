@@ -204,7 +204,7 @@ async function auditFor(actor: Actor, orgId: string, action: string, type: strin
   if (actor.kind === 'owner') await audit({ actor: { id: actor.userId, role: 'ADMIN', orgId }, orgId, action, resourceType: type, resourceId: id, after, req: actor.req }, db);
   else if (actor.kind === 'platform') {
     // The platform audit entry is written by the platform route itself (payments.routes.ts).
-    await audit({ actor: null, orgId, action, resourceType: type, resourceId: id, after, reason: 'TimeSync platform administrator', req: actor.req }, db);
+    await audit({ actor: null, orgId, action, resourceType: type, resourceId: id, after, reason: 'iamin365 platform administrator', req: actor.req }, db);
   } else await audit({ actor: null, orgId, action, resourceType: type, resourceId: id, after }, db);
 }
 
@@ -309,7 +309,7 @@ async function verifyCheckoutAsSystem(input: { orderId: string; paymentId: strin
     throw gatewayFailure(err);
   }
   const r = await tx((c) => recordGatewayPayment(c, order, gp, 'CHECKOUT'));
-  if (r.status === 'MISMATCH') throw conflict('PAYMENT_MISMATCH', 'The payment does not match the invoice amount. It has not been applied; TimeSync support will check it.');
+  if (r.status === 'MISMATCH') throw conflict('PAYMENT_MISMATCH', 'The payment does not match the invoice amount. It has not been applied; iamin365 support will check it.');
   return { status: r.status as 'PAID' | 'PENDING' | 'FAILED', paymentId: r.paymentId, invoiceId: r.invoiceId, applied: r.applied };
 }
 
@@ -336,7 +336,7 @@ async function syncPaymentAsSystem(gatewayPaymentId: string, _adminId: string, _
     throw gatewayFailure(err);
   }
   const order = gp.orderId ? await one(`SELECT * FROM payment_orders WHERE gateway = $1 AND gateway_order_id = $2`, [g.name, gp.orderId]) : null;
-  if (!order) throw new HttpError(404, 'UNKNOWN_ORDER', 'This payment is not for an order TimeSync created.');
+  if (!order) throw new HttpError(404, 'UNKNOWN_ORDER', 'This payment is not for an order iamin365 created.');
   return tx((c) => recordGatewayPayment(c, order, gp, 'SYNC'));
 }
 
@@ -448,7 +448,7 @@ export async function recordManualPayment(
     await applyVerifiedPayment(c, { paymentId: p.id, orgId: inv.org_id, invoiceId: inv.id, amountPaise: input.amountPaise, method: input.method, provider: 'MANUAL', reference, paidAt: new Date(`${input.receivedOn}T00:00:00Z`) });
     await q(`UPDATE payments SET applied_at = now() WHERE id = $1`, [p.id], c);
     const after = { invoiceId: inv.id, invoiceNumber: inv.number, amountPaise: input.amountPaise, method: input.method, reference, receivedOn: input.receivedOn };
-    await audit({ actor: null, orgId: inv.org_id, action: 'payment.manual_recorded', resourceType: 'payment', resourceId: p.id, after, reason: 'Recorded by a TimeSync platform administrator', req }, c);
+    await audit({ actor: null, orgId: inv.org_id, action: 'payment.manual_recorded', resourceType: 'payment', resourceId: p.id, after, reason: 'Recorded by a iamin365 platform administrator', req }, c);
     return { id: p.id as string, orgId: inv.org_id, after };
   });
 }

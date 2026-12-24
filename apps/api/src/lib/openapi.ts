@@ -40,7 +40,7 @@ export function buildOpenApi() {
   return {
     openapi: '3.1.0',
     info: {
-      title: 'TimeSync API',
+      title: 'iamin365 API',
       version: '1.0.0',
       description:
         'Server-validated geofenced attendance and shift-scoped tracking. Mobile clients authenticate with Bearer tokens; the web dashboard uses httpOnly cookies plus an X-CSRF-Token header for state-changing requests. Client GPS readings are treated as untrusted evidence.',

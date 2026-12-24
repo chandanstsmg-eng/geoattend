@@ -1,5 +1,5 @@
 /**
- * Builds the TimeSync API as a prebuilt Vercel deployment (Build Output API v3) from THIS repository:
+ * Builds the iamin365 API as a prebuilt Vercel deployment (Build Output API v3) from THIS repository:
  *
  *   out/.vercel/output/config.json                       routes + the daily cron      (from vercel-output.json)
  *   out/.vercel/output/functions/index.func/index.mjs    src/entry.ts + apps/api, bundled by esbuild

@@ -172,7 +172,7 @@ describe('accountants', () => {
     }
     expect(wrong).toEqual([]);
     // The list is short and deliberate: pay matters (payroll, advances and loans), employees read-only, their own account,
-    // and the company's TimeSync billing read-only (invoices, receipts, schedule).
+    // and the company's iamin365 billing read-only (invoices, receipts, schedule).
     const allowedPaths = routes.filter((r) => r.def.access === 'admin' && allowedRoles(r.def).includes('ACCOUNTANT')).map((r) => r.fullPath);
     expect(allowedPaths.every((p) => /^\/api\/v1\/(payroll|loans|employees|notifications|reports\/monthly|team\/me|billing\/)/.test(p))).toBe(true);
   });

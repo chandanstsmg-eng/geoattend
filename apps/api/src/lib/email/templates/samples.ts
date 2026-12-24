@@ -25,7 +25,7 @@ export const SAMPLE_DATA: Record<EmailTemplate, Record<string, unknown>> = {
   password_reset: { recipientName: 'Ravi Kumar', resetUrl: 'https://app.timesync.test/reset-password#token=sample-token', expiresInMinutes: 60 },
   password_changed: { recipientName: 'Ravi Kumar', changedAt: '2026-11-29T09:15:00Z', device: 'Chrome on Windows', ip: '203.0.113.7', secureAccountUrl: 'https://app.timesync.test/forgot-password' },
   email_change_verify: { recipientName: 'Ravi Kumar', newEmail: 'ravi.k@acme.test', code: '731590', expiresInMinutes: 10 },
-  account_security_notice: { recipientName: 'Ravi Kumar', event: 'A new device signed in to your account', occurredAt: '2026-11-29T09:15:00Z', device: 'TimeSync app on Android', location: 'Bengaluru, India (approximate)', ip: '203.0.113.7', actionUrl: 'https://app.timesync.test/account/sessions' },
+  account_security_notice: { recipientName: 'Ravi Kumar', event: 'A new device signed in to your account', occurredAt: '2026-11-29T09:15:00Z', device: 'iamin365 app on Android', location: 'Bengaluru, India (approximate)', ip: '203.0.113.7', actionUrl: 'https://app.timesync.test/account/sessions' },
   subscription_activated: { recipientName: 'Ravi Kumar', companyName: 'Acme Field Services Pvt Ltd', planName: 'Business Annual', startsOn: '2026-12-01', endsOn: '2027-11-30', billingFrequency: 'Annual, paid monthly', instalments: 12, commitmentPaise: 2832000, dashboardUrl: 'https://app.timesync.test/' },
   subscription_renewed: { recipientName: 'Ravi Kumar', companyName: 'Acme Field Services Pvt Ltd', planName: 'Business Annual', startsOn: '2027-12-01', endsOn: '2028-11-30', commitmentPaise: 2832000, dashboardUrl: 'https://app.timesync.test/' },
   invoice_generated: invoice,

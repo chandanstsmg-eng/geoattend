@@ -124,7 +124,7 @@ export const config = {
 
   email: {
     smtpUrl: str('SMTP_URL'),
-    from: str('EMAIL_FROM', 'TimeSync <no-reply@example.com>'),
+    from: str('EMAIL_FROM', 'iamin365 <no-reply@example.com>'),
     /**
      * Who sends mail (lib/email): smtp (SMTP_URL: any company SMTP, Zoho, Google Workspace, SES SMTP), ses (Amazon SES
      * API v2, recommended, region ap-south-1; bounces and complaints through signed SNS notifications), postmark (HTTP
@@ -132,8 +132,8 @@ export const config = {
      * production). Unset: outbox in tests, smtp when SMTP_URL is set, outbox in development, none in production.
      */
     provider: emailProvider(str('EMAIL_PROVIDER').toLowerCase(), str('SMTP_URL'), nodeEnv),
-    /** Sender of billing mail (invoices, reminders, receipts), e.g. "TimeSync Billing <billing@your-domain>". Unset: EMAIL_FROM. */
-    fromBilling: str('EMAIL_FROM_BILLING') || str('EMAIL_FROM', 'TimeSync <no-reply@example.com>'),
+    /** Sender of billing mail (invoices, reminders, receipts), e.g. "iamin365 Billing <billing@your-domain>". Unset: EMAIL_FROM. */
+    fromBilling: str('EMAIL_FROM_BILLING') || str('EMAIL_FROM', 'iamin365 <no-reply@example.com>'),
     replyTo: str('EMAIL_REPLY_TO'),
     /** Shown in every mail's footer ("Questions? Write to …"). Unset: EMAIL_REPLY_TO, else nothing is shown. */
     supportEmail: str('EMAIL_SUPPORT_ADDRESS') || str('EMAIL_REPLY_TO'),
@@ -263,7 +263,7 @@ export const config = {
   /** Bearer token for /health/jobs and /api/v1/ops. Unset: those endpoints do not exist. */
   opsToken: str('OPS_TOKEN'),
   /**
-   * Online payments of TimeSync invoices (modules/payments, docs/billing/PAYMENT_GATEWAY_REPORT.md). `razorpay`, or
+   * Online payments of iamin365 invoices (modules/payments, docs/billing/PAYMENT_GATEWAY_REPORT.md). `razorpay`, or
    * `mock` (development and tests only; refused in production). Unset: no online payments (in development and tests
    * the mock gateway is used); platform administrators can still record bank transfers.
    */
@@ -275,7 +275,7 @@ export const config = {
     /** Production only: accept rzp_test_ keys (a staging server that runs with NODE_ENV=production). */
     allowTestKeys: bool('RAZORPAY_ALLOW_TEST_KEYS', false),
     /** Seller name shown in the checkout window. */
-    checkoutName: str('PAYMENT_CHECKOUT_NAME', 'TimeSync'),
+    checkoutName: str('PAYMENT_CHECKOUT_NAME', 'iamin365'),
   },
   logLevel: str('LOG_LEVEL', nodeEnv === 'test' ? 'silent' : 'info'),
 };
@@ -452,7 +452,7 @@ function emailConfigErrors(get: (k: string) => string) {
     for (const k of ['EMAIL_FROM', 'EMAIL_FROM_BILLING']) {
       const v = get(k);
       if (k === 'EMAIL_FROM' && !v) e.push('EMAIL_FROM is required: the sender of sign-in and system mail, on your own domain.');
-      else if (v && (!address.test(v) || /@example\.(com|org|net)\b|@localhost\b/i.test(v))) e.push(`${k} must be a real address on your sending domain (e.g. "TimeSync <no-reply@your-domain>").`);
+      else if (v && (!address.test(v) || /@example\.(com|org|net)\b|@localhost\b/i.test(v))) e.push(`${k} must be a real address on your sending domain (e.g. "iamin365 <no-reply@your-domain>").`);
     }
   }
   if (get('EMAIL_LOGO_URL') && !isPublicHttps(get('EMAIL_LOGO_URL'))) e.push('EMAIL_LOGO_URL must be a public https:// address.');

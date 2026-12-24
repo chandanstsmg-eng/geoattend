@@ -592,7 +592,7 @@ mount(reportsRouter, '/api/v1/reports', 'reports', [
     raw: true,
     query: hoursQuery,
     handler: async ({ query, res, user, req }) => {
-      if (user.company && !user.company.features.overtime) throw new HttpError(403, 'FEATURE_NOT_IN_PLAN', 'This module is not part of your TimeSync plan.', { feature: 'overtime' });
+      if (user.company && !user.company.features.overtime) throw new HttpError(403, 'FEATURE_NOT_IN_PLAN', 'This module is not part of your iamin365 plan.', { feature: 'overtime' });
       const { rows } = await hoursFor(user, query);
       if (query.format !== 'csv') return sendReportFile({ user, req, res }, { base: 'overtime', format: query.format, query, filename: `overtime_${query.from}_${query.to}`, title: 'Overtime', headers: ['Employee Name', 'Total Overtime Hours'], rows: rows.filter(official).map((r) => [r.full_name, hoursText(r.overtime_minutes)]), sum: true });
       await audit({ actor: user, action: 'report.export', resourceType: 'overtime_csv', after: { ...query, rows: rows.length }, req });

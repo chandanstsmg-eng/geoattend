@@ -182,7 +182,7 @@ mount(authRouter, '/api/v1/auth', 'auth', [
         await audit({ actor: null, orgId: u.org_id, action: 'auth.login_company_suspended', resourceType: 'user', resourceId: u.id, req });
         throw suspendedError();
       }
-      if (body.client === 'web' && u.role !== 'ADMIN') throw new HttpError(403, 'WRONG_APP', 'Employees sign in with the TimeSync mobile app.');
+      if (body.client === 'web' && u.role !== 'ADMIN') throw new HttpError(403, 'WRONG_APP', 'Employees sign in with the iamin365 mobile app.');
       if (body.client === 'mobile' && u.role !== 'EMPLOYEE') throw new HttpError(403, 'WRONG_APP', 'Administrators sign in to the web dashboard.');
       if (body.client === 'mobile') await checkDeviceAtLogin(u, body.deviceId, body.platform ?? 'unknown', body.model);
       if (needsRehash(u.password_hash)) await q('UPDATE users SET password_hash = $2 WHERE id = $1', [u.id, await hashPassword(body.password)]);
@@ -309,7 +309,7 @@ mount(authRouter, '/api/v1/auth', 'auth', [
     body: z.object({ email: z.email().max(200) }),
     handler: async ({ body, req, res }) => {
       const signup = (await getPlatformSettings()).signup;
-      if (!signup.enabled) throw new HttpError(403, 'SIGNUP_CLOSED', 'New companies are set up by TimeSync. Contact us to get started.');
+      if (!signup.enabled) throw new HttpError(403, 'SIGNUP_CLOSED', 'New companies are set up by iamin365. Contact us to get started.');
       const existing = await one('SELECT id, full_name, org_id FROM users WHERE lower(email) = lower($1)', [body.email]);
       const challenge = await issueOtp({ purpose: 'SIGNUP', channel: 'EMAIL', to: body.email, userId: null, decoy: !!existing, req, background: true });
       // Taken: no code, but the owner of the address learns someone tried (in the background, like the code).
@@ -338,7 +338,7 @@ mount(authRouter, '/api/v1/auth', 'auth', [
     }),
     handler: async ({ body, req, res }) => {
       const signup = (await getPlatformSettings()).signup;
-      if (!signup.enabled) throw new HttpError(403, 'SIGNUP_CLOSED', 'New companies are set up by TimeSync. Contact us to get started.');
+      if (!signup.enabled) throw new HttpError(403, 'SIGNUP_CLOSED', 'New companies are set up by iamin365. Contact us to get started.');
       const policy = passwordPolicyError(body.password);
       if (policy) throw badRequest('WEAK_PASSWORD', policy);
       if (config.otp.signupEmailOtp && !body.otp) throw badRequest('OTP_REQUIRED', 'Enter the code we e-mailed to you first.');

@@ -38,7 +38,7 @@ afterAll(() => new Promise<void>((r) => server.close(() => r())));
 function mail(): OutgoingEmail {
   const r = renderEmail('invoice_generated', SAMPLE_DATA.invoice_generated, renderContext('send'));
   return {
-    id: '6f1c0f4e-6a59-4c3c-9a43-0e1f6b1b2a10', template: 'invoice_generated', category: 'billing', from: 'TimeSync Billing <billing@mail.timesync.test>', to: 'owner@acme.test', replyTo: 'support@timesync.test',
+    id: '6f1c0f4e-6a59-4c3c-9a43-0e1f6b1b2a10', template: 'invoice_generated', category: 'billing', from: 'iamin365 Billing <billing@mail.timesync.test>', to: 'owner@acme.test', replyTo: 'support@timesync.test',
     subject: r.subject, html: r.html, text: r.text,
     attachments: [...inlineParts(r.html), { filename: 'TS-2026-27-000123.pdf', contentType: 'application/pdf', content: Buffer.from('%PDF-1.7 sample') }],
   };
@@ -101,7 +101,7 @@ describe('Postmark provider', () => {
     expect(req.headers['x-postmark-server-token']).toBe('test-only-token');
     const b = JSON.parse(req.body);
     expect(b).toMatchObject({ TrackOpens: false, TrackLinks: 'None', Tag: 'invoice_generated', Metadata: { timesync_message: '6f1c0f4e-6a59-4c3c-9a43-0e1f6b1b2a10' }, MessageStream: 'outbound' });
-    expect(b.Attachments.map((a: any) => [a.Name, a.ContentID ?? null])).toEqual([['timesync-logo.png', 'cid:timesync-logo'], ['TS-2026-27-000123.pdf', null]]);
+    expect(b.Attachments.map((a: any) => [a.Name, a.ContentID ?? null])).toEqual([['iamin365-logo.png', 'cid:timesync-logo'], ['TS-2026-27-000123.pdf', null]]);
     expect(Buffer.from(b.Attachments[1].Content, 'base64').toString()).toBe('%PDF-1.7 sample');
   });
 
@@ -131,7 +131,7 @@ describe('SMTP errors', () => {
 
 describe('production configuration', () => {
   const errs = (env: Record<string, string>) => productionConfigErrors(env).filter((e) => /EMAIL|SMTP|POSTMARK|SES_|AWS_|WEBHOOK/.test(e));
-  const ses = { EMAIL_PROVIDER: 'ses', EMAIL_FROM: 'TimeSync <no-reply@mail.timesync.in>', EMAIL_FROM_BILLING: 'TimeSync Billing <billing@mail.timesync.in>', AWS_ACCESS_KEY_ID: 'AKIA0000000000000000', AWS_SECRET_ACCESS_KEY: 'k'.repeat(40), SES_CONFIGURATION_SET: 'timesync-transactional', EMAIL_WEBHOOK_SNS_TOPIC_ARN: 'arn:aws:sns:ap-south-1:123456789012:timesync-ses-events' };
+  const ses = { EMAIL_PROVIDER: 'ses', EMAIL_FROM: 'iamin365 <no-reply@mail.timesync.in>', EMAIL_FROM_BILLING: 'iamin365 Billing <billing@mail.timesync.in>', AWS_ACCESS_KEY_ID: 'AKIA0000000000000000', AWS_SECRET_ACCESS_KEY: 'k'.repeat(40), SES_CONFIGURATION_SET: 'timesync-transactional', EMAIL_WEBHOOK_SNS_TOPIC_ARN: 'arn:aws:sns:ap-south-1:123456789012:timesync-ses-events' };
 
   it('production refuses to start without a provider that sends (sign-up codes, resets and billing mail need one)', () => {
     expect(errs({}).join()).toMatch(/EMAIL_PROVIDER is required in production/);
@@ -152,10 +152,10 @@ describe('production configuration', () => {
   it('outbox and unknown providers are refused; smtp needs SMTP_URL', () => {
     expect(errs({ EMAIL_PROVIDER: 'outbox' }).join()).toMatch(/outbox never sends/);
     expect(errs({ EMAIL_PROVIDER: 'sendmail' }).join()).toMatch(/must be ses, smtp, postmark or none/);
-    expect(errs({ EMAIL_PROVIDER: 'smtp', EMAIL_FROM: 'TimeSync <no-reply@timesync.in>' }).join()).toMatch(/SMTP_URL is required/);
+    expect(errs({ EMAIL_PROVIDER: 'smtp', EMAIL_FROM: 'iamin365 <no-reply@timesync.in>' }).join()).toMatch(/SMTP_URL is required/);
   });
   it('postmark needs its token and webhook credentials of 24+ URL-safe characters', () => {
-    const pm = { EMAIL_PROVIDER: 'postmark', EMAIL_FROM: 'TimeSync <no-reply@timesync.in>', POSTMARK_SERVER_TOKEN: 'b1f0c1d2-0000-4000-8000-123456789abc', EMAIL_WEBHOOK_USER: 'postmark', EMAIL_WEBHOOK_PASSWORD: 'a'.repeat(32) };
+    const pm = { EMAIL_PROVIDER: 'postmark', EMAIL_FROM: 'iamin365 <no-reply@timesync.in>', POSTMARK_SERVER_TOKEN: 'b1f0c1d2-0000-4000-8000-123456789abc', EMAIL_WEBHOOK_USER: 'postmark', EMAIL_WEBHOOK_PASSWORD: 'a'.repeat(32) };
     expect(errs(pm)).toEqual([]);
     expect(errs({ ...pm, POSTMARK_SERVER_TOKEN: 'POSTMARK_API_TEST' }).join()).toMatch(/test token/);
     expect(errs({ ...pm, EMAIL_WEBHOOK_PASSWORD: 'short' }).join()).toMatch(/at least 24/);
@@ -163,7 +163,7 @@ describe('production configuration', () => {
     expect(errs({ ...pm, EMAIL_WEBHOOK_USER: '' }).join()).toMatch(/EMAIL_WEBHOOK_USER and EMAIL_WEBHOOK_PASSWORD are required/);
   });
   it('sender addresses must be real addresses on the sending domain', () => {
-    expect(errs({ ...ses, EMAIL_FROM: 'TimeSync <no-reply@example.com>' }).join()).toMatch(/EMAIL_FROM must be a real address/);
+    expect(errs({ ...ses, EMAIL_FROM: 'iamin365 <no-reply@example.com>' }).join()).toMatch(/EMAIL_FROM must be a real address/);
     expect(errs({ ...ses, EMAIL_FROM_BILLING: 'billing' }).join()).toMatch(/EMAIL_FROM_BILLING must be a real address/);
     expect(errs({ ...ses, EMAIL_LOGO_URL: 'http://cdn.timesync.in/logo.png' }).join()).toMatch(/EMAIL_LOGO_URL/);
   });

@@ -100,7 +100,7 @@ export function readHeader(file: string): { header: EncryptedHeader; aad: Buffer
   const fd = fs.openSync(file, 'r');
   try {
     const pre = Buffer.alloc(MAGIC.length + 4);
-    if (fs.readSync(fd, pre, 0, pre.length, 0) !== pre.length || !pre.subarray(0, MAGIC.length).equals(MAGIC)) throw new Error('Not an encrypted TimeSync backup.');
+    if (fs.readSync(fd, pre, 0, pre.length, 0) !== pre.length || !pre.subarray(0, MAGIC.length).equals(MAGIC)) throw new Error('Not an encrypted iamin365 backup.');
     const len = pre.readUInt32BE(MAGIC.length);
     if (len < 2 || len > 64 * 1024 || pre.length + len + TAG_BYTES > size) throw new Error('The encrypted backup is damaged (bad header length).');
     const json = Buffer.alloc(len);

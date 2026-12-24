@@ -1,5 +1,5 @@
 /**
- * Platform administration: the TimeSync operator's console API. Only platform super administrators
+ * Platform administration: the iamin365 operator's console API. Only platform super administrators
  * (lib/platform-auth.ts) reach these routes; no company account can, whatever its role.
  *
  * What the platform sees of a company is what running the service needs: its registration details, status,
@@ -411,7 +411,7 @@ const presentEdition = (e: any) => ({
 /** Records a platform change in the platform log and, when it concerns a company, in that company's own log. */
 async function record(platform: { id: string }, req: any, e: { action: string; orgId?: string; targetType: string; targetId?: string; before?: unknown; after?: unknown; reason?: string | null }, db?: Queryable) {
   await platformAudit({ adminId: platform.id, req, ...e }, db);
-  if (e.orgId) await audit({ actor: null, orgId: e.orgId, action: e.action, resourceType: e.targetType, resourceId: e.targetId ?? e.orgId, before: e.before, after: e.after, reason: e.reason ?? 'Changed by TimeSync platform administration', req }, db);
+  if (e.orgId) await audit({ actor: null, orgId: e.orgId, action: e.action, resourceType: e.targetType, resourceId: e.targetId ?? e.orgId, before: e.before, after: e.after, reason: e.reason ?? 'Changed by iamin365 platform administration', req }, db);
 }
 
 const today = () => DateTime.utc().toISODate()!;
@@ -552,7 +552,7 @@ mount(platformRouter, '/api/v1/platform', 'platform', [
          FROM platform_audit_logs l LEFT JOIN platform_admins a ON a.id = l.admin_id WHERE l.org_id = $1 ORDER BY l.created_at DESC LIMIT 50`,
         [params.id],
       );
-      // How much the company uses TimeSync: counts and timestamps only, never whose attendance or where.
+      // How much the company uses iamin365: counts and timestamps only, never whose attendance or where.
       const activity = await one(
         `SELECT (SELECT count(*)::int FROM workplaces w WHERE w.org_id = $1 AND w.is_active) AS workplaces,
                 (SELECT count(*)::int FROM users u WHERE u.org_id = $1 AND u.role = 'EMPLOYEE' AND NOT u.is_active) AS inactive_employees,

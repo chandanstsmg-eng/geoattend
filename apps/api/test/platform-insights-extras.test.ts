@@ -223,7 +223,7 @@ describe('a populated platform', () => {
   it('exports CSV: IST dates, rupees with 2 decimals, formula-injection safe, audited', async () => {
     const r = await P.agent.get(`${BASE}/exports/overdue.csv`).expect(200);
     expect(r.headers['content-type']).toMatch(/text\/csv/);
-    expect(r.headers['content-disposition']).toMatch(/attachment; filename="timesync-overdue-\d{4}-\d{2}-\d{2}\.csv"/);
+    expect(r.headers['content-disposition']).toMatch(/attachment; filename="iamin365-overdue-\d{4}-\d{2}-\d{2}\.csv"/);
     const lines = r.text.replace(/^﻿/, '').trim().split('\r\n');
     expect(lines[0]).toBe('Company,Invoice,Issue date,Due date,Total (INR),Paid (INR),Credited (INR),Outstanding (INR),Days overdue,Status');
     const row = lines.find((l) => l.includes('TS/X/'))!;

@@ -1,13 +1,13 @@
-Subject: Your TimeSync subscription is renewed until 30 Nov 2028
+Subject: Your iamin365 subscription is renewed until 30 Nov 2028
 
-TimeSync
+iamin365
 
 Subscription renewed
 ====================
 
 Hello Ravi Kumar,
 
-Thank you. The TimeSync subscription for Acme Field Services Pvt Ltd has been renewed.
+Thank you. The iamin365 subscription for Acme Field Services Pvt Ltd has been renewed.
 
 Company:            Acme Field Services Pvt Ltd
 Plan:               Business Annual
@@ -17,6 +17,6 @@ Subscription value: ₹28,320.00
 Open the dashboard: https://app.timesync.test/
 
 --
-Questions? Contact TimeSync support: support@timesync.test · +91 80 0000 0000
-This is a billing message about your company's TimeSync subscription, sent to its billing contact.
-TimeSync never asks for your password or a sign-in code by e-mail, phone or chat.
+Questions? Contact iamin365 support: support@timesync.test · +91 80 0000 0000
+This is a billing message about your company's iamin365 subscription, sent to its billing contact.
+iamin365 never asks for your password or a sign-in code by e-mail, phone or chat.

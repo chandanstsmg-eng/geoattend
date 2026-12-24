@@ -101,7 +101,7 @@ async function loadPlanRow(id: string, db?: Queryable) {
 /** Platform log plus the company's own log (as platform.routes.ts record()). */
 async function record(platform: { id: string }, req: any, e: { action: string; orgId?: string; targetType: string; targetId?: string; before?: unknown; after?: unknown; reason?: string | null }, db: Queryable) {
   await platformAudit({ adminId: platform.id, req, ...e }, db);
-  if (e.orgId) await audit({ actor: null, orgId: e.orgId, action: e.action, resourceType: e.targetType, resourceId: e.targetId ?? e.orgId, before: e.before, after: e.after, reason: e.reason ?? 'Changed by TimeSync platform administration', req }, db);
+  if (e.orgId) await audit({ actor: null, orgId: e.orgId, action: e.action, resourceType: e.targetType, resourceId: e.targetId ?? e.orgId, before: e.before, after: e.after, reason: e.reason ?? 'Changed by iamin365 platform administration', req }, db);
 }
 
 async function ledgerOf(db: Queryable, orgId: string) {
@@ -417,7 +417,7 @@ mount(platformBillingRouter, '/api/v1/platform/billing', 'platform-billing', [
           before: r.replaced ? { subscriptionId: r.replaced.id, plan: r.replaced.plan_snapshot?.code } : null,
           after: { subscriptionId: r.subscription.id, plan: r.plan.code, startsOn: r.subscription.starts_on, endsOn: r.subscription.ends_on, frequency: r.subscription.billing_frequency, commitmentPaise: Number(r.subscription.commitment_paise), discountPaise: Number(r.subscription.discount_paise), discountReason: r.subscription.discount_reason, graceDays: r.subscription.grace_days },
           reason: body.reason ?? (Number(r.subscription.discount_paise) > 0 ? `Discount: ${body.discountReason}` : null),
-          mail: subMail(params.id, 'subscription_activated', r.subscription.id, `Your TimeSync ${r.plan.name} subscription`, [`Your ${r.plan.name} subscription runs from ${r.subscription.starts_on} to ${r.subscription.ends_on}.`, Number(r.subscription.commitment_paise) > 0 ? `Total value ${rupees(Number(r.subscription.commitment_paise))} (excluding GST where it applies).` : 'There is no charge.']),
+          mail: subMail(params.id, 'subscription_activated', r.subscription.id, `Your iamin365 ${r.plan.name} subscription`, [`Your ${r.plan.name} subscription runs from ${r.subscription.starts_on} to ${r.subscription.ends_on}.`, Number(r.subscription.commitment_paise) > 0 ? `Total value ${rupees(Number(r.subscription.commitment_paise))} (excluding GST where it applies).` : 'There is no charge.']),
         };
       });
       res.status(201);
@@ -472,7 +472,7 @@ mount(platformBillingRouter, '/api/v1/platform/billing', 'platform-billing', [
             reactivatedBeforePayment: r.lapsed && !r.awaitingPayment,
           },
           reason: body.reason ?? null,
-          mail: subMail(params.id, 'subscription_renewed', r.subscription.id, `Your TimeSync subscription is renewed`, [`Renewed: ${r.plan.name}, ${r.subscription.starts_on} to ${r.subscription.ends_on}.`]),
+          mail: subMail(params.id, 'subscription_renewed', r.subscription.id, `Your iamin365 subscription is renewed`, [`Renewed: ${r.plan.name}, ${r.subscription.starts_on} to ${r.subscription.ends_on}.`]),
         };
       }),
   }),
@@ -672,7 +672,7 @@ mount(platformBillingRouter, '/api/v1/platform/billing', 'platform-billing', [
         csvHeaders(res, `invoices-${query.status}-${today}.csv`);
         return void (await streamCsv(res, columns.map((c) => c.header), [async () => data.map((d: any) => columns.map((c) => d[c.key]))], recordIt));
       }
-      await sendReport(res, { format: query.format, filename: `invoices-${query.status}-${today}`, title, company: 'TimeSync platform', lines: [`As of ${today}`], sections: [{ title, columns, rows: data, totals: { company: 'Total', total: data.reduce((n, d) => n + d.total, 0), paid: data.reduce((n, d) => n + d.paid, 0), outstanding: data.reduce((n, d) => n + d.outstanding, 0) } }], record: recordIt });
+      await sendReport(res, { format: query.format, filename: `invoices-${query.status}-${today}`, title, company: 'iamin365 platform', lines: [`As of ${today}`], sections: [{ title, columns, rows: data, totals: { company: 'Total', total: data.reduce((n, d) => n + d.total, 0), paid: data.reduce((n, d) => n + d.paid, 0), outstanding: data.reduce((n, d) => n + d.outstanding, 0) } }], record: recordIt });
     },
   }),
   route({

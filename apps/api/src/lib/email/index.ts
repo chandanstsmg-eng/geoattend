@@ -92,7 +92,7 @@ export function renderContext(kind: 'send' | 'preview' = 'send'): RenderContext 
 
 /** The inline logo, when the HTML refers to it. */
 export function inlineParts(html: string): OutgoingAttachment[] {
-  return html.includes(`cid:${LOGO_CID}`) ? [{ filename: 'timesync-logo.png', contentType: 'image/png', content: Buffer.from(LOGO_PNG_BASE64, 'base64'), cid: LOGO_CID }] : [];
+  return html.includes(`cid:${LOGO_CID}`) ? [{ filename: 'iamin365-logo.png', contentType: 'image/png', content: Buffer.from(LOGO_PNG_BASE64, 'base64'), cid: LOGO_CID }] : [];
 }
 
 export const fromFor = (category: string) => (category === 'billing' ? config.email.fromBilling : config.email.from);

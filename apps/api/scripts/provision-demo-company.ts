@@ -130,7 +130,7 @@ const file = path.join(dir, `demo-company-${new Date().toISOString().replace(/[:
 const lines = [
   `${COMPANY}: temporary sign-in details (development only)`,
   `Created ${new Date().toISOString()} on database ${config.dbName}. Every password works once: each person must choose a new one at first sign-in.`,
-  'Owners and supervisors sign in to the dashboard; employees sign in to the TimeSync mobile app.',
+  'Owners and supervisors sign in to the dashboard; employees sign in to the iamin365 mobile app.',
   'Delete this file after handing the passwords out.',
   '',
   ...credentials.map((c) => `${c.role.padEnd(10)} ${c.email.padEnd(36)} ${c.password}${c.team ? `   team of ${c.team}` : ''}`),

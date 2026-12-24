@@ -19,7 +19,7 @@ const roleProblems = await databaseRoleProblems();
 if (roleProblems.length && config.isProduction) throw new Error(`Refusing to start in production:\n - ${roleProblems.join('\n - ')}`);
 
 const stopSweeper = startSweeper();
-logger.info(`TimeSync worker running jobs every ${config.sweeperIntervalMs / 1000} seconds`);
+logger.info(`iamin365 worker running jobs every ${config.sweeperIntervalMs / 1000} seconds`);
 setInterval(() => undefined, 60_000); // the job timer does not keep the process alive on its own
 
 let closing = false;

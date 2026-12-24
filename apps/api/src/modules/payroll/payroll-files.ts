@@ -197,7 +197,7 @@ const MODE = { BANK: 'Bank transfer', CASH: 'Cash', CHEQUE: 'Cheque' } as Record
 
 /** A new A4 portrait document with the bundled fonts, and a promise of its bytes. */
 function payslipDocument(title: string) {
-  const doc = new PDFDocument({ size: 'A4', layout: 'portrait', margins: { top: 36, bottom: 36, left: 36, right: 36 }, autoFirstPage: false, info: { Title: title, Author: 'TimeSync', Creator: 'TimeSync' } });
+  const doc = new PDFDocument({ size: 'A4', layout: 'portrait', margins: { top: 36, bottom: 36, left: 36, right: 36 }, autoFirstPage: false, info: { Title: title, Author: 'iamin365', Creator: 'iamin365' } });
   doc.registerFont('body', PDF_FONTS.body);
   doc.registerFont('bold', PDF_FONTS.bold);
   const chunks: Buffer[] = [];
@@ -239,7 +239,7 @@ function drawPayslip(doc: PDFKit.PDFDocument, p: PayslipDoc, timezone?: string) 
   };
 
   // ── header: company on the left, the payslip's month and status on the right ──
-  doc.font('bold').fontSize(8).fillColor('#083E5A').text('TimeSync', L, y, { lineBreak: false });
+  doc.font('bold').fontSize(8).fillColor('#083E5A').text('iamin365', L, y, { lineBreak: false });
   doc.font('body').fontSize(7.5).fillColor('#555555').text(generatedLine({ format: 'pdf', filename: '', title: '', sections: [], timezone }), L, y, { width: W, align: 'right', lineBreak: false });
   y += 16;
   const co = p.details?.company;

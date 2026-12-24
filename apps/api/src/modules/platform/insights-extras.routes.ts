@@ -120,7 +120,7 @@ mount(platformExtrasRouter, '/api/v1/platform', 'platform', [
         const { headers, rows } = await exportRows(kind, kind === 'overdue' ? null : range);
         const stamp = billingToday();
         res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-        res.setHeader('Content-Disposition', `attachment; filename="timesync-${kind}-${stamp}.csv"`);
+        res.setHeader('Content-Disposition', `attachment; filename="iamin365-${kind}-${stamp}.csv"`);
         res.setHeader('Cache-Control', 'no-store');
         await streamCsv(res, headers, [async () => rows], (n) =>
           platformAudit({ adminId: platform.id, action: 'platform.export', targetType: 'export', targetId: kind, after: { kind, range: kind === 'overdue' ? null : range, rows: n }, req }),

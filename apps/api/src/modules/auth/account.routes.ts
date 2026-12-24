@@ -314,7 +314,7 @@ export const accountRoutes: RouteDef<any, any, any>[] = [
         [user.orgId, user.id],
       );
       for (const o of owners) await sendSecurityNotice(o.email, 'DELETION_REQUESTED', { fullName: o.full_name, requesterName: user.fullName, requesterEmail: user.email }, user.orgId);
-      // An owner's own request is handled by TimeSync support (the account page says so): the platform administrators
+      // An owner's own request is handled by iamin365 support (the account page says so): the platform administrators
       // are told, and it is left out of the owners' list below (nobody resolves their own request).
       if (user.access === 'OWNER') {
         const company = (await one(`SELECT name FROM organizations WHERE id = $1`, [user.orgId]))?.name ?? '';
@@ -352,7 +352,7 @@ export const accountRoutes: RouteDef<any, any, any>[] = [
   route({
     method: 'get',
     path: '/deletion-requests',
-    summary: 'Account deletion requests in your company (owner). Your own request is not listed: TimeSync support handles it',
+    summary: 'Account deletion requests in your company (owner). Your own request is not listed: iamin365 support handles it',
     access: 'admin',
     ownerOnly: true,
     query: z.object({ status: z.enum(['OPEN', 'ALL']).default('OPEN') }),
@@ -377,7 +377,7 @@ export const accountRoutes: RouteDef<any, any, any>[] = [
       const params = { id: body.id };
       const before = await one('SELECT * FROM account_deletion_requests WHERE id = $1', [params.id]);
       if (!before) throw notFound('Deletion request');
-      if (before.user_id === user.id) throw new HttpError(403, 'SELF_APPROVAL', 'You cannot decide your own deletion request: TimeSync support handles it.');
+      if (before.user_id === user.id) throw new HttpError(403, 'SELF_APPROVAL', 'You cannot decide your own deletion request: iamin365 support handles it.');
       if (!['REQUESTED', 'ACKNOWLEDGED'].includes(before.status)) throw conflict('ALREADY_RESOLVED', 'This request is already closed.');
       const final = body.status !== 'ACKNOWLEDGED';
       const r = await one(

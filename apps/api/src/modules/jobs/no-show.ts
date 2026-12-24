@@ -105,7 +105,7 @@ async function noShowsForCompany(now: Date) {
         severity: 'WARNING',
         audience: 'EMPLOYEE',
         title: 'Your shift has started',
-        body: `${d.shiftName} started ${lateBy} min ago. Open TimeSync and tap Start shift, or apply for leave if you are not coming in.`,
+        body: `${d.shiftName} started ${lateBy} min ago. Open iamin365 and tap Start shift, or apply for leave if you are not coming in.`,
         employeeId: d.employeeId,
         data: { shiftId: d.shiftId, shiftDate: d.shiftDate },
         dedupeKey: `no-show-employee:${key}`,

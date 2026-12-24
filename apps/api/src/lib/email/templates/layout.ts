@@ -1,5 +1,5 @@
 /**
- * Building blocks of every TimeSync mail: escaping, checked values (money, dates, links) and a table layout with
+ * Building blocks of every iamin365 mail: escaping, checked values (money, dates, links) and a table layout with
  * inline CSS that renders the same in Gmail, Outlook (desktop: Word engine), Apple Mail and phones.
  *
  * Every value that comes from data goes through `esc` (HTML) or is used as plain text; the only HTML strings are the
@@ -241,7 +241,7 @@ export function layout(l: Layout, ctx: RenderContext): { html: string; text: str
     ]
       .filter(Boolean)
       .join(' · ');
-    support.push({ html: `Questions? Contact TimeSync support: ${html}`, text: `Questions? Contact TimeSync support: ${parts.join(' · ')}` });
+    support.push({ html: `Questions? Contact iamin365 support: ${html}`, text: `Questions? Contact iamin365 support: ${parts.join(' · ')}` });
   }
   const html = `<!DOCTYPE html>
 <html lang="en" xmlns="http://www.w3.org/1999/xhtml" xmlns:o="urn:schemas-microsoft-com:office:office">
@@ -281,7 +281,7 @@ export function layout(l: Layout, ctx: RenderContext): { html: string; text: str
 <!--[if mso]><table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
 <table role="presentation" class="ts-container" width="600" cellpadding="0" cellspacing="0" border="0" style="width:600px;max-width:600px;">
 <tr><td bgcolor="${C.navy}" style="background:${C.navy};padding:18px 32px;border-radius:8px 8px 0 0;" class="ts-pad">
-<img src="${esc(ctx.logoSrc)}" width="160" height="40" alt="TimeSync" style="display:block;width:160px;height:40px;color:#FFFFFF;font:bold 20px ${FONT};">
+<img src="${esc(ctx.logoSrc)}" width="151" height="40" alt="iamin365" style="display:block;width:151px;height:40px;color:#FFFFFF;font:bold 20px ${FONT};">
 </td></tr>
 <tr><td class="ts-card ts-pad" bgcolor="${C.white}" style="background:${C.white};padding:32px;border-radius:0 0 8px 8px;">
 <h1 class="ts-text" style="margin:0 0 20px;font:bold 22px/30px ${FONT};color:${C.navy};">${esc(l.heading)}</h1>
@@ -290,7 +290,7 @@ ${l.blocks.map((b) => b.html).join('\n')}
 <tr><td class="ts-pad" style="padding:20px 32px;">
 ${support.map((s) => `<p class="ts-muted" style="margin:0 0 8px;font:12px/18px ${FONT};color:${C.muted};">${s.html}</p>`).join('\n')}
 <p class="ts-muted" style="margin:0 0 8px;font:12px/18px ${FONT};color:${C.muted};">${esc(l.footerReason)}</p>
-<p class="ts-muted" style="margin:0;font:12px/18px ${FONT};color:${C.muted};">TimeSync never asks for your password or a sign-in code by e-mail, phone or chat.</p>
+<p class="ts-muted" style="margin:0;font:12px/18px ${FONT};color:${C.muted};">iamin365 never asks for your password or a sign-in code by e-mail, phone or chat.</p>
 </td></tr>
 </table>
 <!--[if mso]></td></tr></table><![endif]-->
@@ -300,7 +300,7 @@ ${support.map((s) => `<p class="ts-muted" style="margin:0 0 8px;font:12px/18px $
 </html>
 `;
   const text = [
-    'TimeSync',
+    'iamin365',
     '',
     l.heading,
     '='.repeat(Math.min(60, l.heading.length)),
@@ -310,7 +310,7 @@ ${support.map((s) => `<p class="ts-muted" style="margin:0 0 8px;font:12px/18px $
     '--',
     ...support.map((s) => s.text),
     l.footerReason,
-    'TimeSync never asks for your password or a sign-in code by e-mail, phone or chat.',
+    'iamin365 never asks for your password or a sign-in code by e-mail, phone or chat.',
     '',
   ].join('\n');
   return { html, text };

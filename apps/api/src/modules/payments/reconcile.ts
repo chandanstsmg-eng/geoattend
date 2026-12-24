@@ -16,7 +16,7 @@ export interface Mismatch {
   orgId?: string;
   ours?: { status: string; amountPaise: number; applied: boolean };
   theirs?: { status: string; amountPaise: number; orderId: string | null };
-  /** MISSING_LOCALLY: whether the payment is for an order TimeSync created (sync can then record it). */
+  /** MISSING_LOCALLY: whether the payment is for an order iamin365 created (sync can then record it). */
   forOurOrder?: boolean;
 }
 
@@ -82,7 +82,7 @@ export async function reconcile(from: string, to: string) {
 /**
  * The daily job (modules/jobs/sweeper.ts, `payments-reconcile`): reconciles yesterday (UTC days, as `reconcile`) with a
  * real gateway. Like the backup check it FAILS while differences exist, so they show on the job list and, after three
- * days in a row, as an operations alert. Payments at the gateway for orders TimeSync did not create (another product on
+ * days in a row, as an operations alert. Payments at the gateway for orders iamin365 did not create (another product on
  * the same account) are not ours to reconcile. Off, or the mock gateway: nothing to do.
  */
 export async function reconcileYesterday(now = new Date(), gateway: () => { name: string } | null = currentGateway) {

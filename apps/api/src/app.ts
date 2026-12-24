@@ -219,7 +219,7 @@ export function createApp() {
     app.get('/api/v1/openapi.json', (_req, res) => res.json(openapi));
     app.use('/api/docs/assets', express.static(swaggerUi.getAbsoluteFSPath(), { index: false }));
     app.get('/api/docs', (_req, res) => {
-      res.type('html').send(`<!doctype html><html><head><meta charset="utf-8"><title>TimeSync API</title>
+      res.type('html').send(`<!doctype html><html><head><meta charset="utf-8"><title>iamin365 API</title>
 <link rel="stylesheet" href="/api/docs/assets/swagger-ui.css"></head><body><div id="swagger-ui"></div>
 <script src="/api/docs/assets/swagger-ui-bundle.js"></script><script src="/api/docs/init.js"></script></body></html>`);
     });

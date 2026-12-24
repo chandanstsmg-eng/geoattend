@@ -1,15 +1,15 @@
-Subject: TimeSync access for Acme Field Services Pvt Ltd is limited
+Subject: iamin365 access for Acme Field Services Pvt Ltd is limited
 
-TimeSync
+iamin365
 
 Subscription suspended
 ======================
 
 Hello Ravi Kumar,
 
-Full access to TimeSync for Acme Field Services Pvt Ltd has been suspended.
+Full access to iamin365 for Acme Field Services Pvt Ltd has been suspended.
 
-! No data has been deleted. Pay the outstanding amount, or contact TimeSync support, to restore full access.
+! No data has been deleted. Pay the outstanding amount, or contact iamin365 support, to restore full access.
 
 Company:     Acme Field Services Pvt Ltd
 Plan:        Business Annual
@@ -19,6 +19,6 @@ Outstanding: ₹2,360.00
 Pay ₹2,360.00 now: https://pay.timesync.test/i/abc
 
 --
-Questions? Contact TimeSync support: support@timesync.test · +91 80 0000 0000
-This is a billing message about your company's TimeSync subscription, sent to its billing contact.
-TimeSync never asks for your password or a sign-in code by e-mail, phone or chat.
+Questions? Contact iamin365 support: support@timesync.test · +91 80 0000 0000
+This is a billing message about your company's iamin365 subscription, sent to its billing contact.
+iamin365 never asks for your password or a sign-in code by e-mail, phone or chat.

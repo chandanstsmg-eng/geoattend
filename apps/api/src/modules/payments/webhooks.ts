@@ -120,7 +120,7 @@ async function processEvent(c: pg.PoolClient, g: PaymentGateway, e: GatewayEvent
         refund = await one(`SELECT * FROM refunds WHERE id = $1 FOR UPDATE`, [refund.id], c);
       }
       if (!refund) {
-        // Made on the gateway's dashboard, not through TimeSync: recorded so the books follow the money.
+        // Made on the gateway's dashboard, not through iamin365: recorded so the books follow the money.
         let p = await one(`SELECT * FROM payments WHERE gateway = $1 AND gateway_payment_id = $2`, [g.name, e.refund.paymentId], c);
         // Webhooks may arrive out of order: a refund of a payment on one of our orders whose capture we have not heard of
         // yet. The event carries the payment (contains ["refund","payment"]): record it first, then the refund.

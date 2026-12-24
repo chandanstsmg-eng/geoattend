@@ -1,4 +1,4 @@
-# TimeSync API on Vercel (prebuilt)
+# iamin365 API on Vercel (prebuilt)
 
 The API runs on Vercel as **one Node.js function** built from this repository and uploaded already built
 (`vercel deploy --prebuilt`). The dashboard (`apps/admin`) and the website (`apps/web`) are ordinary Next.js

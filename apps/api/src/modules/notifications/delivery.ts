@@ -42,8 +42,8 @@ async function sendOne(d: any) {
     await mailer().sendMail({
       from: config.email.from,
       to: d.target,
-      subject: `[TimeSync] ${d.severity === 'CRITICAL' ? '‼ ' : ''}${d.title}`,
-      text: `${d.body}\n\nTime: ${new Date(d.created_at).toISOString()}\nType: ${d.type}\nSeverity: ${d.severity}\n\nOpen the TimeSync dashboard for details.`,
+      subject: `[iamin365] ${d.severity === 'CRITICAL' ? '‼ ' : ''}${d.title}`,
+      text: `${d.body}\n\nTime: ${new Date(d.created_at).toISOString()}\nType: ${d.type}\nSeverity: ${d.severity}\n\nOpen the iamin365 dashboard for details.`,
     });
     return 'SENT';
   }

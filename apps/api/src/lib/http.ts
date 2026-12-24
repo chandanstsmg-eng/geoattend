@@ -102,7 +102,7 @@ export function mount(router: Router, basePath: string, tag: string, defs: Route
       const platform = (req as any).platformAdmin as PlatformAdmin | undefined;
       const run = async () => {
         if (feature && def.access === 'admin' && user?.company && !user.company.features[feature]) {
-          throw new HttpError(403, 'FEATURE_NOT_IN_PLAN', 'This module is not part of your TimeSync plan.', { feature });
+          throw new HttpError(403, 'FEATURE_NOT_IN_PLAN', 'This module is not part of your iamin365 plan.', { feature });
         }
         if (user && def.access !== 'public' && def.access !== 'platform') assertRoleAllowed(def, user);
         const params = parse(def.params, req.params, 'path parameters');

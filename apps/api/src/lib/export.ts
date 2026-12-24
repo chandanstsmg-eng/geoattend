@@ -7,7 +7,7 @@
  *         column widths and a bold totals row. Written as a stream, so a long export is never held in memory.
  *         Text is always written as a text cell in a Text-formatted column, never as a formula, so a value
  *         such as "=HYPERLINK(…)" or "+91 98…" is shown exactly as typed and cannot run.
- *   pdf   A4, landscape when the columns do not fit upright, TimeSync header (company, report, filters,
+ *   pdf   A4, landscape when the columns do not fit upright, iamin365 header (company, report, filters,
  *         generated time), the table header repeated on every page, zebra rows, wrapped text and
  *         "Page x of y". Uses the bundled DejaVu Sans Condensed (assets/fonts, Bitstream Vera licence): the
  *         PDF built-in Helvetica has no glyph for ₹ (pdfkit measures it as 0 wide and prints nothing).
@@ -212,7 +212,7 @@ async function sendXlsx(res: any, f: ReportFile) {
   if (inMemory > XLSX_MAX_ROWS) throw tooMany('xlsx', inMemory, XLSX_MAX_ROWS);
   headersFor(res, 'xlsx', f.filename);
   const wb = new ExcelJS.stream.xlsx.WorkbookWriter({ stream: res, useStyles: true, useSharedStrings: false });
-  wb.creator = 'TimeSync';
+  wb.creator = 'iamin365';
   wb.created = f.generatedAt ?? new Date();
   const used = new Set<string>();
   let total = 0;
@@ -372,7 +372,7 @@ export async function renderPdf(f: ReportFile, sections: Array<Section & { all: 
     margins: MARGIN,
     bufferPages: true,
     autoFirstPage: false,
-    info: { Title: f.title, Author: 'TimeSync', Creator: 'TimeSync', Subject: [f.company, ...(f.lines ?? [])].filter(Boolean).join(' · ') },
+    info: { Title: f.title, Author: 'iamin365', Creator: 'iamin365', Subject: [f.company, ...(f.lines ?? [])].filter(Boolean).join(' · ') },
   });
   doc.registerFont('body', FONT);
   doc.registerFont('bold', FONT_BOLD);
@@ -392,7 +392,7 @@ export async function renderPdf(f: ReportFile, sections: Array<Section & { all: 
   const pageHeader = (s: Section, full: boolean) => {
     const x = MARGIN.left;
     let y = MARGIN.top;
-    doc.font('bold').fontSize(full ? 9 : 7.5).fillColor('#083E5A').text('TimeSync', x, y, { lineBreak: false });
+    doc.font('bold').fontSize(full ? 9 : 7.5).fillColor('#083E5A').text('iamin365', x, y, { lineBreak: false });
     doc.font('body').fontSize(full ? 8 : 7).fillColor('#555555').text(full ? generated : `${f.company ?? ''}${f.company ? ' · ' : ''}${f.title}${s.title && s.title !== f.title ? ` — ${s.title}` : ''}`, x, y, { width: pageWidth(), align: 'right', lineBreak: false });
     y += full ? 14 : 12;
     if (full) {

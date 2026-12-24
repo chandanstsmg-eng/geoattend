@@ -98,7 +98,7 @@ export async function processCompany(db: Queryable, orgId: string, today: string
         orgId,
         to: await billingRecipients(orgId, db),
         dedupeKey: `billing-renewed:${r.subscription.id}`,
-        data: billingData({ company, plan: r.plan.name, support, subject: `Your TimeSync ${r.plan.name} subscription renews on ${r.subscription.starts_on}`, lines: [`Your subscription renews for ${r.subscription.starts_on} to ${r.subscription.ends_on}.`], extra: { subscriptionId: r.subscription.id } }),
+        data: billingData({ company, plan: r.plan.name, support, subject: `Your iamin365 ${r.plan.name} subscription renews on ${r.subscription.starts_on}`, lines: [`Your subscription renews for ${r.subscription.starts_on} to ${r.subscription.ends_on}.`], extra: { subscriptionId: r.subscription.id } }),
       });
     }
   }
@@ -164,8 +164,8 @@ export async function processCompany(db: Queryable, orgId: string, today: string
             // The gateway's payment link when one was made for this run (reminderPayLinks), else the dashboard.
             payLink: links.get(r.invoice_id) ?? payLink(r.invoice_id),
             support,
-            subject: `TimeSync invoice ${r.number}: ${rupees(outstanding)} ${when}`,
-            lines: [`Invoice ${r.number} for your TimeSync ${r.plan_snapshot?.name ?? ''} subscription is ${when}.`],
+            subject: `iamin365 invoice ${r.number}: ${rupees(outstanding)} ${when}`,
+            lines: [`Invoice ${r.number} for your iamin365 ${r.plan_snapshot?.name ?? ''} subscription is ${when}.`],
             extra: { offsetDays: offset, invoiceId: r.invoice_id, ...(offset > 0 ? { daysOverdue: offset, graceEndsOn: addDays(r.due_on, Number(r.grace_days ?? 0)) } : { daysUntilDue: -offset }) },
           }),
         });
@@ -198,7 +198,7 @@ export async function processCompany(db: Queryable, orgId: string, today: string
         orgId,
         to: await billingRecipients(orgId, db),
         dedupeKey: `billing-expiring:${s.id}`,
-        data: billingData({ company, plan: s.plan_snapshot?.name, support, subject: `Your TimeSync subscription ends on ${s.ends_on}`, lines: [`Your ${s.plan_snapshot?.name ?? ''} subscription ends on ${s.ends_on}. Contact us to renew; your data is kept either way.`], extra: { endsOn: s.ends_on, daysLeft: daysBetween(today, s.ends_on), subscriptionId: s.id } }),
+        data: billingData({ company, plan: s.plan_snapshot?.name, support, subject: `Your iamin365 subscription ends on ${s.ends_on}`, lines: [`Your ${s.plan_snapshot?.name ?? ''} subscription ends on ${s.ends_on}. Contact us to renew; your data is kept either way.`], extra: { endsOn: s.ends_on, daysLeft: daysBetween(today, s.ends_on), subscriptionId: s.id } }),
       });
     }
   }

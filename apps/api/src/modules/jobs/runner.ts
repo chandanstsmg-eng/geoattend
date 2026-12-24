@@ -95,7 +95,7 @@ const allCompanies = async () => (await q<{ id: string }>(`SELECT id FROM organi
  *  - 'serving'   (the default) companies that are not suspended: live monitoring of shifts in progress.
  *  - 'messaging' companies neither suspended nor past their subscription's grace period (read-only):
  *                reminders, no-show alerts, escalations, digests. A read-only company keeps all its records and
- *                its employees keep recording attendance, but TimeSync stops sending it scheduled messages.
+ *                its employees keep recording attendance, but iamin365 stops sending it scheduled messages.
  * Push and e-mail deliveries are 'upkeep' and drop what a suspended or read-only company would be sent
  * (notifications/delivery.ts), so nothing queued goes out late in a burst after a reactivation or renewal.
  */

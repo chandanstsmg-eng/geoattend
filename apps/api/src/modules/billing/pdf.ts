@@ -20,7 +20,7 @@ const GREY = '#555555';
 const dayText = (iso: string | null | undefined) => (iso ? DateTime.fromISO(String(iso).slice(0, 10)).toFormat('d LLL yyyy') : '—');
 
 function newDoc(title: string) {
-  const doc = new PDFDocument({ size: 'A4', margins: { top: 40, bottom: 40, left: 40, right: 40 }, info: { Title: title, Author: 'TimeSync', Creator: 'TimeSync' } });
+  const doc = new PDFDocument({ size: 'A4', margins: { top: 40, bottom: 40, left: 40, right: 40 }, info: { Title: title, Author: 'iamin365', Creator: 'iamin365' } });
   doc.registerFont('body', PDF_FONTS.body);
   doc.registerFont('bold', PDF_FONTS.bold);
   const chunks: Buffer[] = [];
@@ -85,7 +85,7 @@ export async function invoicePdf(inv: any, opts: { related?: { number: string; i
   const gst = inv.supplyType !== 'NO_GST';
   const title = isCN ? 'CREDIT NOTE' : gst ? 'TAX INVOICE' : 'INVOICE';
   const { doc, done } = newDoc(`${title} ${inv.number}`);
-  doc.font('bold').fontSize(8).fillColor('#083E5A').text('TimeSync', L, 40, { lineBreak: false });
+  doc.font('bold').fontSize(8).fillColor('#083E5A').text('iamin365', L, 40, { lineBreak: false });
   doc.font('bold').fontSize(18).fillColor(BLUE).text(title, L, 40, { width: W, align: 'right' });
   if (!isCN && gst) doc.font('body').fontSize(7.5).fillColor(GREY).text('ORIGINAL FOR RECIPIENT', L, doc.y, { width: W, align: 'right' });
   let y = 70;
@@ -199,7 +199,7 @@ export async function invoicePdf(inv: any, opts: { related?: { number: string; i
   doc.font('bold').text(s.signatory ? `${s.signatory}, Authorised signatory` : 'Authorised signatory (not configured)', L + W - 220, doc.y + 18, { width: 220, align: 'right' });
   footer(doc, [
     'This is a computer-generated document; a signature is not required when issued electronically.',
-    [s.supportEmail, s.supportPhone].some(Boolean) ? `Questions about this ${isCN ? 'credit note' : 'invoice'}: ${[s.supportEmail, s.supportPhone].filter(Boolean).join(' · ')}` : 'TimeSync',
+    [s.supportEmail, s.supportPhone].some(Boolean) ? `Questions about this ${isCN ? 'credit note' : 'invoice'}: ${[s.supportEmail, s.supportPhone].filter(Boolean).join(' · ')}` : 'iamin365',
   ]);
   doc.end();
   return done;
@@ -208,7 +208,7 @@ export async function invoicePdf(inv: any, opts: { related?: { number: string; i
 export async function receiptPdf(r: { number: string; issuedAt: string | Date; paidAt: string | Date; amountPaise: number; appliedPaise: number; creditPaise: number; method: string; provider: string; reference: string }, inv: any): Promise<Buffer> {
   const s: SellerProfile = inv.seller ?? {};
   const { doc, done } = newDoc(`Receipt ${r.number}`);
-  doc.font('bold').fontSize(8).fillColor('#083E5A').text('TimeSync', L, 40, { lineBreak: false });
+  doc.font('bold').fontSize(8).fillColor('#083E5A').text('iamin365', L, 40, { lineBreak: false });
   doc.font('bold').fontSize(18).fillColor(BLUE).text('PAYMENT RECEIPT', L, 40, { width: W, align: 'right' });
   let y = sellerBlock(doc, s, 70, W * 0.55);
   const metaEnd = kv(doc, [['Receipt no.', r.number], ['Date', dayText(new Date(r.issuedAt).toISOString())]], L + W * 0.58, 70, W * 0.42, 86);
@@ -241,7 +241,7 @@ export async function receiptPdf(r: { number: string; issuedAt: string | Date; p
     ),
   );
   void y;
-  footer(doc, ['This receipt acknowledges a payment; the tax invoice is the GST document.', [s.supportEmail, s.supportPhone].filter(Boolean).join(' · ') || 'TimeSync']);
+  footer(doc, ['This receipt acknowledges a payment; the tax invoice is the GST document.', [s.supportEmail, s.supportPhone].filter(Boolean).join(' · ') || 'iamin365']);
   doc.end();
   return done;
 }

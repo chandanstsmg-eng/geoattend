@@ -1,6 +1,6 @@
 Subject: Reminder: ₹2,360.00 due 15 Dec 2026
 
-TimeSync
+iamin365
 
 Payment reminder
 ================
@@ -26,6 +26,6 @@ View or download the invoice: https://app.timesync.test/billing/invoices/abc
 Already paid? Thank you. It can take a little while to show here; you can ignore this reminder.
 
 --
-Questions? Contact TimeSync support: support@timesync.test · +91 80 0000 0000
-This is a billing message about your company's TimeSync subscription, sent to its billing contact.
-TimeSync never asks for your password or a sign-in code by e-mail, phone or chat.
+Questions? Contact iamin365 support: support@timesync.test · +91 80 0000 0000
+This is a billing message about your company's iamin365 subscription, sent to its billing contact.
+iamin365 never asks for your password or a sign-in code by e-mail, phone or chat.

@@ -1,5 +1,5 @@
 /**
- * The TimeSync API as one Vercel function (Node.js runtime). Built by ../build.mjs into
+ * The iamin365 API as one Vercel function (Node.js runtime). Built by ../build.mjs into
  * out/.vercel/output/functions/index.func/index.mjs and deployed prebuilt (see ../README.md).
  * Imports the API from this repository, so what is deployed is what is committed.
  */

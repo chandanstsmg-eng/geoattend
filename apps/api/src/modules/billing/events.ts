@@ -46,8 +46,8 @@ export async function issueAndNotify(db: Queryable, instalmentId: string, issueD
       amountPaidPaise: file.invoice.paidPaise,
       payLink: file.invoice.outstandingPaise > 0 ? payLink(invoice.id) : null,
       support: await supportContact(db),
-      subject: `TimeSync invoice ${invoice.number}: ${rupees(Number(invoice.total_paise))} due ${invoice.due_date}`,
-      lines: [`Your TimeSync invoice ${invoice.number} is attached.`],
+      subject: `iamin365 invoice ${invoice.number}: ${rupees(Number(invoice.total_paise))} due ${invoice.due_date}`,
+      lines: [`Your iamin365 invoice ${invoice.number} is attached.`],
       extra: { invoiceId: invoice.id },
     }),
   });
@@ -66,7 +66,7 @@ async function limitedMail(db: Queryable, c: StandingChange, state: string, reas
       outstandingPaise: c.amountDuePaise,
       payLink: `${payLink('').replace(/\?invoice=$/, '')}`,
       support,
-      subject: 'Your TimeSync account is view only',
+      subject: 'Your iamin365 account is view only',
       lines: [reason, 'Your data is kept. Administrators can still sign in, view and export; changes are paused. Employees keep recording attendance.'],
       extra: { reason, ...(c.subscriptionId ? { subscriptionId: c.subscriptionId } : {}) },
     }),
@@ -86,17 +86,17 @@ export async function afterStandingChange(db: Queryable, c: StandingChange) {
   const sub = c.subscriptionId ? await one(`SELECT ends_on, status, suspended_reason FROM subscriptions WHERE id = $1`, [c.subscriptionId], db) : null;
   if (expired) {
     await audit({ actor: null, orgId: c.orgId, action: 'billing.subscription.expired', resourceType: 'subscription', resourceId: c.subscriptionId, after: { endsOn: sub?.ends_on ?? null } }, db);
-    await limitedMail(db, c, 'EXPIRED', `Your TimeSync subscription ended on ${sub?.ends_on}. Your data is kept and you can view and export it; renew, or pay the renewal invoice under Billing, to make changes again.`, company, to, support);
+    await limitedMail(db, c, 'EXPIRED', `Your iamin365 subscription ended on ${sub?.ends_on}. Your data is kept and you can view and export it; renew, or pay the renewal invoice under Billing, to make changes again.`, company, to, support);
   }
   if (c.readOnlyBefore === c.readOnlyAfter) return;
   await audit({ actor: null, orgId: c.orgId, action: c.readOnlyAfter ? 'billing.read_only.start' : 'billing.read_only.end', resourceType: 'organization', resourceId: c.orgId, after: { pastDueSince: c.pastDueSince, amountDuePaise: c.amountDuePaise, subscriptionStatus: c.statusAfter } }, db);
   if (c.readOnlyAfter) {
     const pendingRenewal = sub?.status === 'SUSPENDED' && sub.suspended_reason === RENEWAL_PAYMENT_PENDING;
     const [state, reason] = pendingRenewal
-      ? ['RENEWAL_PENDING', 'Your TimeSync subscription is renewed. Pay the first renewal invoice under Billing to make changes again.']
+      ? ['RENEWAL_PENDING', 'Your iamin365 subscription is renewed. Pay the first renewal invoice under Billing to make changes again.']
       : c.statusAfter === 'SUSPENDED'
-        ? ['SUSPENDED', `TimeSync access is suspended${sub?.suspended_reason ? `: ${String(sub.suspended_reason).slice(0, 80)}` : ''}. Pay any outstanding amount or contact TimeSync support.`]
-        : [`READ_ONLY:${c.pastDueSince}`, `A TimeSync payment has been overdue since ${c.pastDueSince} and the grace period has ended. Pay it under Billing to make changes again.`];
+        ? ['SUSPENDED', `iamin365 access is suspended${sub?.suspended_reason ? `: ${String(sub.suspended_reason).slice(0, 80)}` : ''}. Pay any outstanding amount or contact iamin365 support.`]
+        : [`READ_ONLY:${c.pastDueSince}`, `A iamin365 payment has been overdue since ${c.pastDueSince} and the grace period has ended. Pay it under Billing to make changes again.`];
     await limitedMail(db, c, state, reason, company, to, support);
   } else {
     await sendBilling(db, {
@@ -104,7 +104,7 @@ export async function afterStandingChange(db: Queryable, c: StandingChange) {
       orgId: c.orgId,
       to,
       dedupeKey: `billing-restored:${c.orgId}:${Date.now()}`,
-      data: billingData({ company, support, subject: 'Your TimeSync account is fully active again', lines: ['Thank you. Full access to TimeSync has been restored.'] }),
+      data: billingData({ company, support, subject: 'Your iamin365 account is fully active again', lines: ['Thank you. Full access to iamin365 has been restored.'] }),
     });
   }
 }

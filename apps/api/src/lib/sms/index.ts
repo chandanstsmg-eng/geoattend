@@ -40,7 +40,7 @@ export const smsAvailable = () => config.sms.provider !== 'none' && !(config.isP
 /** The message text, for providers that take free text (Twilio). MSG91 renders its own DLT template. */
 export function smsText(input: SendSmsInput) {
   // Exactly the DLT-registered text (docs/billing/OTP_AUTHENTICATION_REPORT.md): carriers block any difference.
-  return `${input.data.code} is your TimeSync verification code. It is valid for ${input.data.expiresInMinutes} minutes. Do not share it with anyone.`;
+  return `${input.data.code} is your iamin365 verification code. It is valid for ${input.data.expiresInMinutes} minutes. Do not share it with anyone.`;
 }
 
 type Fetch = typeof fetch;

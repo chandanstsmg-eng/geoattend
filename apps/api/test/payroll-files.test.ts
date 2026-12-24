@@ -123,7 +123,7 @@ describe('payslip PDF', () => {
     expect(res.body.subarray(0, 5).toString()).toBe('%PDF-');
     const [w, h] = mediaBox(res.body);
     expect(h).toBeGreaterThan(w); // portrait
-    expect(res.body.toString('latin1')).toContain('(TimeSync)'); // document author
+    expect(res.body.toString('latin1')).toContain('(iamin365)'); // document author
     const audit = await one(`SELECT resource_id, after_data FROM audit_logs WHERE action = 'report.export' AND resource_type = 'payslip_pdf' ORDER BY created_at DESC LIMIT 1`);
     expect(audit.resource_id).toBe(ashaSlip);
     expect(audit.after_data).toMatchObject({ month: approvedMonth, employeeId: asha.id });

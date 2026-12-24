@@ -11,7 +11,7 @@ import { API_ROOT } from '../src/config.js';
 const run = promisify(execFile);
 const good: Record<string, string> = {
   NODE_ENV: 'production',
-  EMAIL_PROVIDER: 'smtp', SMTP_URL: 'smtps://mailer:Sm7pPassValue@smtp.timesync.in:465', EMAIL_FROM: 'TimeSync <no-reply@timesync.in>', // production needs a provider that sends (sign-up codes)
+  EMAIL_PROVIDER: 'smtp', SMTP_URL: 'smtps://mailer:Sm7pPassValue@smtp.timesync.in:465', EMAIL_FROM: 'iamin365 <no-reply@timesync.in>', // production needs a provider that sends (sign-up codes)
   JWT_SECRET: 'k3Vq9xPz1LmT7wRb2YcN8dFh4JsG6aUe0QoZ',
   STORAGE_SIGNING_KEY: 'Yt5Rn2Kd8WqB3vLx7PzH1cMf9SgJ4aEu6ToI',
   FIELD_ENCRYPTION_KEY: 'I4k/RIBn7YjzoAXt2LHhyoIKLCQPz1kjPW0rUz+0AUU=', // required since migration 036 (bank account numbers)
@@ -59,7 +59,7 @@ describe('pre-deployment configuration check', () => {
     const r = await check({
       ...good,
       EMAIL_PROVIDER: 'postmark',
-      EMAIL_FROM: 'TimeSync <no-reply@geoattend.in>',
+      EMAIL_FROM: 'iamin365 <no-reply@geoattend.in>',
       POSTMARK_SERVER_TOKEN: 'pm-token-that-must-not-leak',
       EMAIL_WEBHOOK_USER: 'hook',
       EMAIL_WEBHOOK_PASSWORD: 'hook-password-that-must-not-leak',

@@ -80,7 +80,7 @@ describe('a lapsed subscription', () => {
     expect(me).toMatchObject({ readOnly: true, billing: { readOnly: true } });
     const refused = await c.owner.agent.post('/api/v1/holidays').set('X-CSRF-Token', c.owner.csrf).send({ date: '2031-01-01', name: 'X' });
     expect(refused.status).toBe(403);
-    expect(refused.body.error.message).toContain('until the TimeSync invoice under Billing is paid');
+    expect(refused.body.error.message).toContain('until the iamin365 invoice under Billing is paid');
     // The owner can still pay: billing routes stay open.
     const summary = (await c.owner.agent.get('/api/v1/billing/summary').expect(200)).body;
     // The banner says a renewal awaits payment, not that a payment is overdue.

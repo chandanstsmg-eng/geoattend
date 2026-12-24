@@ -179,9 +179,9 @@ describe('the sessions list', () => {
     const emp = await createEmployee();
     const deviceId = `dev-${crypto.randomUUID()}`;
     await q(`INSERT INTO device_registrations (user_id, device_id, platform, model, status) VALUES ($1, $2, 'android', 'Pixel 8', 'APPROVED')`, [emp.id, deviceId]);
-    const r = await request(app).post('/api/v1/auth/login').set('User-Agent', 'TimeSync/2.4 okhttp').send({ email: emp.email, password: PASSWORD, client: 'mobile', deviceId, platform: 'android' }).expect(200);
+    const r = await request(app).post('/api/v1/auth/login').set('User-Agent', 'iamin365/2.4 okhttp').send({ email: emp.email, password: PASSWORD, client: 'mobile', deviceId, platform: 'android' }).expect(200);
     const list = (await request(app).get('/api/v1/auth/sessions').set(bearer(r.body.accessToken)).expect(200)).body;
-    expect(list[0]).toMatchObject({ client: 'mobile', deviceId, platform: 'android', model: 'Pixel 8', userAgent: 'TimeSync/2.4 okhttp', current: true });
+    expect(list[0]).toMatchObject({ client: 'mobile', deviceId, platform: 'android', model: 'Pixel 8', userAgent: 'iamin365/2.4 okhttp', current: true });
   });
 
   it('a phone that has not reported its details yet shows the model it gave at sign-in', async () => {

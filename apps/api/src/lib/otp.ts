@@ -166,7 +166,7 @@ export async function issueOtp(input: IssueOtpInput): Promise<ChallengeView> {
 }
 
 const PURPOSE_TEXT: Record<OtpPurpose, string> = {
-  SIGNUP: 'to confirm your e-mail address and create your company on TimeSync',
+  SIGNUP: 'to confirm your e-mail address and create your company on iamin365',
   EMAIL_VERIFY: 'to verify your e-mail address',
   PHONE_VERIFY: 'to verify your mobile number',
   LOGIN: 'to finish signing in',
@@ -189,8 +189,8 @@ async function deliver(m: { id: string; purpose: OtpPurpose; channel: OtpChannel
     category: 'auth',
     dedupeKey: `otp:${m.id}`,
     data: {
-      subject: `${m.code} is your TimeSync code`,
-      text: `${hello}Your TimeSync code ${PURPOSE_TEXT[m.purpose]} is:\n\n    ${m.code}\n\nIt works once and expires in ${minutes} minutes. Never share it: TimeSync staff will never ask for it.\nIf you did not ask for it, ignore this e-mail.\n`,
+      subject: `${m.code} is your iamin365 code`,
+      text: `${hello}Your iamin365 code ${PURPOSE_TEXT[m.purpose]} is:\n\n    ${m.code}\n\nIt works once and expires in ${minutes} minutes. Never share it: iamin365 staff will never ask for it.\nIf you did not ask for it, ignore this e-mail.\n`,
       code: m.code,
       purpose: m.purpose,
       expiresInMinutes: minutes,

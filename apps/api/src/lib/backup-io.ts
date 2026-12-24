@@ -118,7 +118,7 @@ export async function openBackup(file: string, key: Buffer | null, opts: { manif
     warnings.push('This backup is NOT encrypted (made before encryption at rest, or without BACKUP_ENCRYPTION_KEY). Restoring it anyway; keep such files only where nobody else can read them, and delete them once newer encrypted backups exist.');
     return { dumpPath: file, encrypted: false, header: null, manifest, warnings, cleanup: () => undefined };
   }
-  if (kind !== 'encrypted') throw new Error(`${path.basename(file)} is neither an encrypted TimeSync backup nor a pg_dump custom-format file.`);
+  if (kind !== 'encrypted') throw new Error(`${path.basename(file)} is neither an encrypted iamin365 backup nor a pg_dump custom-format file.`);
   if (!key) throw new Error('This backup is encrypted: set BACKUP_ENCRYPTION_KEY to the key it was made with.');
   const dir = opts.tempDir ?? privateTempDir();
   const out = path.join(dir, `${path.basename(file).replace(/\.enc$/, '')}`);

@@ -1,13 +1,13 @@
 Subject: Business Annual is now active for Acme Field Services Pvt Ltd
 
-TimeSync
+iamin365
 
 Subscription activated
 ======================
 
 Hello Ravi Kumar,
 
-Your TimeSync subscription for Acme Field Services Pvt Ltd is now active.
+Your iamin365 subscription for Acme Field Services Pvt Ltd is now active.
 
 Company:            Acme Field Services Pvt Ltd
 Plan:               Business Annual
@@ -20,6 +20,6 @@ Subscription value: ₹28,320.00
 Open the dashboard: https://app.timesync.test/
 
 --
-Questions? Contact TimeSync support: support@timesync.test · +91 80 0000 0000
-This is a billing message about your company's TimeSync subscription, sent to its billing contact.
-TimeSync never asks for your password or a sign-in code by e-mail, phone or chat.
+Questions? Contact iamin365 support: support@timesync.test · +91 80 0000 0000
+This is a billing message about your company's iamin365 subscription, sent to its billing contact.
+iamin365 never asks for your password or a sign-in code by e-mail, phone or chat.

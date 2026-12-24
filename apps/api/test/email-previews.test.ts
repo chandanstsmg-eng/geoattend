@@ -26,7 +26,7 @@ describe.runIf(process.env.EMAIL_PREVIEWS === '1')('e-mail previews', () => {
     }
     fs.writeFileSync(
       path.join(OUT, 'index.html'),
-      `<!DOCTYPE html><meta charset="utf-8"><title>TimeSync e-mail previews</title><style>body{font:14px system-ui;margin:24px}td{padding:4px 12px;border-bottom:1px solid #ddd}</style><h1>TimeSync e-mail previews</h1><p>Sample data from apps/api/src/lib/email/templates/samples.ts.</p><table>${rows.join('')}</table>\n`,
+      `<!DOCTYPE html><meta charset="utf-8"><title>iamin365 e-mail previews</title><style>body{font:14px system-ui;margin:24px}td{padding:4px 12px;border-bottom:1px solid #ddd}</style><h1>iamin365 e-mail previews</h1><p>Sample data from apps/api/src/lib/email/templates/samples.ts.</p><table>${rows.join('')}</table>\n`,
     );
     expect(fs.readdirSync(OUT).filter((f) => f.endsWith('.html'))).toHaveLength(TEMPLATE_NAMES.length + 1);
   });

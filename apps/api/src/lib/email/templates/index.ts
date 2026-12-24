@@ -1,5 +1,5 @@
 /**
- * The 17 TimeSync mails (docs/billing/DESIGN.md › Email; data fields in docs/billing/API-CONTRACT-MAIL.md).
+ * The 17 iamin365 mails (docs/billing/DESIGN.md › Email; data fields in docs/billing/API-CONTRACT-MAIL.md).
  * `renderEmail` checks the data, escapes every value and returns the subject, HTML and plain text.
  * Subjects never carry a code or a link: they are stored for the delivery history even for secret mails.
  */
@@ -18,18 +18,18 @@ type Def = (d: Data) => { subject: string; preheader: string; heading: string; b
 type Footer = 'auth' | 'billing' | 'welcome';
 
 const FOOTERS: Record<Footer, string> = {
-  auth: 'You receive this message to keep your TimeSync account secure. It is sent for every such event and cannot be switched off.',
-  billing: "This is a billing message about your company's TimeSync subscription, sent to its billing contact.",
-  welcome: 'You receive this message because a TimeSync account was created with this e-mail address.',
+  auth: 'You receive this message to keep your iamin365 account secure. It is sent for every such event and cannot be switched off.',
+  billing: "This is a billing message about your company's iamin365 subscription, sent to its billing contact.",
+  welcome: 'You receive this message because a iamin365 account was created with this e-mail address.',
 };
 
 const OTP_PURPOSE: Record<string, string> = {
-  SIGNUP: 'finish creating your TimeSync account',
+  SIGNUP: 'finish creating your iamin365 account',
   EMAIL_VERIFY: 'verify your e-mail address',
   PHONE_VERIFY: 'verify your phone number',
-  LOGIN: 'sign in to TimeSync',
-  PASSWORD_RESET: 'reset your TimeSync password',
-  SENSITIVE_CHANGE: 'confirm a change to your TimeSync account',
+  LOGIN: 'sign in to iamin365',
+  PASSWORD_RESET: 'reset your iamin365 password',
+  SENSITIVE_CHANGE: 'confirm a change to your iamin365 account',
 };
 
 /** Invoice summary rows shared by invoice, reminder and overdue mails. */
@@ -61,7 +61,7 @@ function payBlocks(d: Data, outstanding: number): Block[] {
   const inv = d.optUrl('invoiceUrl');
   if (pay && outstanding > 0) b.push(button(`Pay ${rupees(outstanding)} now`, pay));
   if (inv) b.push(button('View or download the invoice', inv));
-  if (!pay && outstanding > 0) b.push(small('To pay, sign in to the TimeSync dashboard and open Billing, or use the payment details on the invoice.'));
+  if (!pay && outstanding > 0) b.push(small('To pay, sign in to the iamin365 dashboard and open Billing, or use the payment details on the invoice.'));
   return b;
 }
 
@@ -70,23 +70,23 @@ const name = (d: Data) => d.optText('recipientName', 120);
 const DEFS: Record<EmailTemplate, Def> = {
   welcome: (d) => {
     const company = d.text('companyName');
-    const blocks: Block[] = [greeting(name(d)), paraBold('Your TimeSync account for ', company, ' is ready.')];
+    const blocks: Block[] = [greeting(name(d)), paraBold('Your iamin365 account for ', company, ' is ready.')];
     const plan = d.optText('planName');
     const trial = d.optDate('trialEndsOn');
     if (plan || trial) blocks.push(facts([...(plan ? [{ label: 'Plan', value: plan }] : []), ...(trial ? [{ label: 'Trial ends', value: trial }] : [])]));
-    blocks.push(para('Next steps: add your workplaces and shifts, invite your team, and ask employees to install the TimeSync app.'));
+    blocks.push(para('Next steps: add your workplaces and shifts, invite your team, and ask employees to install the iamin365 app.'));
     const url = d.optUrl('dashboardUrl');
-    if (url) blocks.push(button('Open the TimeSync dashboard', url));
-    return { subject: `Welcome to TimeSync, ${company}`, preheader: 'Your account is ready. Here is how to get started.', heading: 'Welcome to TimeSync', blocks, footer: 'welcome' };
+    if (url) blocks.push(button('Open the iamin365 dashboard', url));
+    return { subject: `Welcome to iamin365, ${company}`, preheader: 'Your account is ready. Here is how to get started.', heading: 'Welcome to iamin365', blocks, footer: 'welcome' };
   },
 
   otp: (d) => {
     const code = d.code('code');
     const minutes = d.int('expiresInMinutes');
     const purposeKey = d.optText('purpose', 30);
-    const purpose = (purposeKey && OTP_PURPOSE[purposeKey]) || 'continue in TimeSync';
+    const purpose = (purposeKey && OTP_PURPOSE[purposeKey]) || 'continue in iamin365';
     return {
-      subject: 'Your TimeSync verification code',
+      subject: 'Your iamin365 verification code',
       preheader: `Your code expires in ${minutes} minutes.`,
       heading: 'Your verification code',
       blocks: [
@@ -94,7 +94,7 @@ const DEFS: Record<EmailTemplate, Def> = {
         para(`Use this code to ${purpose}:`),
         codeBox(code),
         paraBold('The code expires in ', `${minutes} minutes`, ' and works once.'),
-        notice('We will never ask for this code. Do not share it with anyone, including anyone who says they are from TimeSync.'),
+        notice('We will never ask for this code. Do not share it with anyone, including anyone who says they are from iamin365.'),
         small('If you did not ask for a code, you can ignore this e-mail. Someone may have typed your address by mistake.'),
       ],
       footer: 'auth',
@@ -105,15 +105,15 @@ const DEFS: Record<EmailTemplate, Def> = {
     const url = d.url('resetUrl');
     const minutes = d.int('expiresInMinutes');
     return {
-      subject: 'Reset your TimeSync password',
+      subject: 'Reset your iamin365 password',
       preheader: `This link works once and expires in ${minutes} minutes.`,
       heading: 'Reset your password',
       blocks: [
         greeting(name(d)),
-        para('Someone asked to reset the password of your TimeSync account. Choose a new password here:'),
+        para('Someone asked to reset the password of your iamin365 account. Choose a new password here:'),
         button('Choose a new password', url),
         paraBold('This link works once and expires in ', `${minutes} minutes`, '.'),
-        notice('Never forward this e-mail. TimeSync will never ask you for this link or your password.'),
+        notice('Never forward this e-mail. iamin365 will never ask you for this link or your password.'),
         small('If you did not ask for this, ignore this e-mail: your password stays as it is.'),
       ],
       footer: 'auth',
@@ -128,15 +128,15 @@ const DEFS: Record<EmailTemplate, Def> = {
     if (ip) rows.push({ label: 'IP address', value: ip });
     const url = d.optUrl('secureAccountUrl');
     return {
-      subject: 'Your TimeSync password was changed',
+      subject: 'Your iamin365 password was changed',
       preheader: 'If this was not you, secure your account now.',
       heading: 'Your password was changed',
       blocks: [
         greeting(name(d)),
-        para('The password of your TimeSync account was just changed, and other sign-ins were ended.'),
+        para('The password of your iamin365 account was just changed, and other sign-ins were ended.'),
         facts(rows),
         para('If this was you, there is nothing else to do.'),
-        notice('If you did not change it, reset your password at once and tell your company owner or TimeSync support.'),
+        notice('If you did not change it, reset your password at once and tell your company owner or iamin365 support.'),
         ...(url ? [button('Secure my account', url)] : []),
       ],
       footer: 'auth',
@@ -150,12 +150,12 @@ const DEFS: Record<EmailTemplate, Def> = {
     const code = d.has('code') ? d.code('code') : null;
     if (!url && !code) throw new EmailDataError('email_change_verify: verifyUrl or code is required');
     return {
-      subject: 'Confirm your new TimeSync e-mail address',
+      subject: 'Confirm your new iamin365 e-mail address',
       preheader: `Confirm within ${minutes} minutes.`,
       heading: 'Confirm your new e-mail address',
       blocks: [
         greeting(name(d)),
-        paraBold('You asked to use ', newEmail, ' for your TimeSync account.'),
+        paraBold('You asked to use ', newEmail, ' for your iamin365 account.'),
         ...(code ? [para('Enter this code to confirm:'), codeBox(code)] : []),
         ...(url ? [button('Confirm this address', url)] : []),
         paraBold('This expires in ', `${minutes} minutes`, '. Until you confirm, your old address stays in use.'),
@@ -174,7 +174,7 @@ const DEFS: Record<EmailTemplate, Def> = {
     }
     const url = d.optUrl('actionUrl');
     return {
-      subject: `TimeSync security notice: ${event}`.slice(0, 200),
+      subject: `iamin365 security notice: ${event}`.slice(0, 200),
       preheader: 'Review this activity on your account.',
       heading: 'Security notice',
       blocks: [
@@ -182,7 +182,7 @@ const DEFS: Record<EmailTemplate, Def> = {
         para(`${event}.`.replace(/\.\.$/, '.')),
         facts(rows),
         para('If this was you, there is nothing to do.'),
-        notice('If you do not recognise it, change your password now and contact your company owner or TimeSync support.'),
+        notice('If you do not recognise it, change your password now and contact your company owner or iamin365 support.'),
         ...(url ? [button('Review account activity', url)] : []),
       ],
       footer: 'auth',
@@ -207,9 +207,9 @@ const DEFS: Record<EmailTemplate, Def> = {
     const url = d.optUrl('dashboardUrl');
     return {
       subject: `${plan} is now active for ${company}`,
-      preheader: `Your TimeSync subscription is active until ${d.date('endsOn')}.`,
+      preheader: `Your iamin365 subscription is active until ${d.date('endsOn')}.`,
       heading: 'Subscription activated',
-      blocks: [greeting(name(d)), paraBold('Your TimeSync subscription for ', company, ' is now active.'), facts(rows), ...(url ? [button('Open the dashboard', url)] : [])],
+      blocks: [greeting(name(d)), paraBold('Your iamin365 subscription for ', company, ' is now active.'), facts(rows), ...(url ? [button('Open the dashboard', url)] : [])],
       footer: 'billing',
     };
   },
@@ -226,10 +226,10 @@ const DEFS: Record<EmailTemplate, Def> = {
     if (value !== null) rows.push({ label: 'Subscription value', value: rupees(value), strong: true });
     const url = d.optUrl('dashboardUrl');
     return {
-      subject: `Your TimeSync subscription is renewed until ${d.date('endsOn')}`,
+      subject: `Your iamin365 subscription is renewed until ${d.date('endsOn')}`,
       preheader: `${plan} for ${company} continues without interruption.`,
       heading: 'Subscription renewed',
-      blocks: [greeting(name(d)), paraBold('Thank you. The TimeSync subscription for ', company, ' has been renewed.'), facts(rows), ...(url ? [button('Open the dashboard', url)] : [])],
+      blocks: [greeting(name(d)), paraBold('Thank you. The iamin365 subscription for ', company, ' has been renewed.'), facts(rows), ...(url ? [button('Open the dashboard', url)] : [])],
       footer: 'billing',
     };
   },
@@ -238,9 +238,9 @@ const DEFS: Record<EmailTemplate, Def> = {
     const { rows, outstanding } = invoiceFacts(d);
     const number = d.text('invoiceNumber', 60);
     return {
-      subject: `Invoice ${number} from TimeSync: ${rupees(outstanding)} due ${d.date('dueDate')}`,
+      subject: `Invoice ${number} from iamin365: ${rupees(outstanding)} due ${d.date('dueDate')}`,
       preheader: `${rupees(outstanding)} due on ${d.date('dueDate')} for ${d.text('companyName')}.`,
-      heading: 'Your TimeSync invoice',
+      heading: 'Your iamin365 invoice',
       blocks: [greeting(name(d)), paraBold('A new invoice has been issued for ', d.text('companyName'), '. The PDF is attached when available.'), facts(rows), ...payBlocks(d, outstanding)],
       footer: 'billing',
     };
@@ -311,9 +311,9 @@ const DEFS: Record<EmailTemplate, Def> = {
       heading: 'Your payment did not go through',
       blocks: [
         greeting(name(d)),
-        para('A payment for your TimeSync invoice did not succeed. If any amount was debited, it is normally returned by your bank automatically.'),
+        para('A payment for your iamin365 invoice did not succeed. If any amount was debited, it is normally returned by your bank automatically.'),
         facts(rows),
-        ...(pay ? [button('Try the payment again', pay)] : [small('Sign in to the TimeSync dashboard and open Billing to try again.')]),
+        ...(pay ? [button('Try the payment again', pay)] : [small('Sign in to the iamin365 dashboard and open Billing to try again.')]),
       ],
       footer: 'billing',
     };
@@ -343,13 +343,13 @@ const DEFS: Record<EmailTemplate, Def> = {
     const days = d.int('daysLeft');
     const url = d.optUrl('renewUrl');
     return {
-      subject: `Your TimeSync subscription ends ${days <= 0 ? 'today' : `in ${days} day${days === 1 ? '' : 's'}`}`,
+      subject: `Your iamin365 subscription ends ${days <= 0 ? 'today' : `in ${days} day${days === 1 ? '' : 's'}`}`,
       preheader: `${d.text('planName')} for ${d.text('companyName')} ends on ${end}.`,
       heading: 'Your subscription is ending soon',
       blocks: [
         greeting(name(d)),
         paraBold(`The ${d.text('planName')} subscription for ${d.text('companyName')} ends on `, end, '.'),
-        para('Renew before then to keep using TimeSync without interruption. Your data is kept either way.'),
+        para('Renew before then to keep using iamin365 without interruption. Your data is kept either way.'),
         facts([
           { label: 'Company', value: d.text('companyName') },
           { label: 'Plan', value: d.text('planName') },
@@ -372,13 +372,13 @@ const DEFS: Record<EmailTemplate, Def> = {
     if (reason) rows.push({ label: 'Reason', value: reason });
     if (outstanding !== null) rows.push({ label: 'Outstanding', value: rupees(outstanding), strong: true });
     return {
-      subject: `TimeSync access for ${d.text('companyName')} is limited`,
+      subject: `iamin365 access for ${d.text('companyName')} is limited`,
       preheader: 'Your data is safe. Pay or contact us to restore full access.',
       heading: 'Subscription suspended',
       blocks: [
         greeting(name(d)),
-        paraBold('Full access to TimeSync for ', d.text('companyName'), ' has been suspended.'),
-        notice('No data has been deleted. Pay the outstanding amount, or contact TimeSync support, to restore full access.'),
+        paraBold('Full access to iamin365 for ', d.text('companyName'), ' has been suspended.'),
+        notice('No data has been deleted. Pay the outstanding amount, or contact iamin365 support, to restore full access.'),
         facts(rows),
         ...(pay && (outstanding ?? 1) > 0 ? [button(outstanding ? `Pay ${rupees(outstanding)} now` : 'Pay now', pay)] : []),
       ],
@@ -390,12 +390,12 @@ const DEFS: Record<EmailTemplate, Def> = {
     const end = d.optDate('endsOn');
     const url = d.optUrl('dashboardUrl');
     return {
-      subject: `TimeSync is fully active again for ${d.text('companyName')}`,
+      subject: `iamin365 is fully active again for ${d.text('companyName')}`,
       preheader: 'Thank you. Full access is restored.',
       heading: 'Subscription reactivated',
       blocks: [
         greeting(name(d)),
-        paraBold('Thank you. Full access to TimeSync for ', d.text('companyName'), ' is restored.'),
+        paraBold('Thank you. Full access to iamin365 for ', d.text('companyName'), ' is restored.'),
         facts([{ label: 'Plan', value: d.text('planName') }, ...(end ? [{ label: 'Active until', value: end }] : [])]),
         ...(url ? [button('Open the dashboard', url)] : []),
       ],
