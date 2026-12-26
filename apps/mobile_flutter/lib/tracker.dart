@@ -60,7 +60,7 @@ class Tracker {
     if (_sessionId == null || !_due || fix.accuracy <= 0 || fix.accuracy > 5000) return;
     _lastSent = DateTime.now();
     _queue.add({
-      'clientEventId': _uuid(),
+      'clientEventId': uuid(),
       'latitude': fix.latitude,
       'longitude': fix.longitude,
       'accuracyM': fix.accuracy,
@@ -93,7 +93,7 @@ class Tracker {
     }
   }
 
-  static String _uuid() {
+  static String uuid() {
     final random = Random.secure();
     final b = List.generate(16, (_) => random.nextInt(256));
     b[6] = (b[6] & 0x0f) | 0x40;

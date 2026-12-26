@@ -3,15 +3,25 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
+import 'attendance.dart';
+import 'camera.dart';
+import 'face_enroll_screen.dart';
 import 'location.dart';
 import 'theme.dart';
 import 'tracker.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, required this.api, required this.location, required this.onSignOut});
+  const HomeScreen({
+    super.key,
+    required this.api,
+    required this.location,
+    required this.camera,
+    required this.onSignOut,
+  });
 
   final AuthApi api;
   final LocationSource location;
+  final SelfieCamera camera;
   final Future<void> Function() onSignOut;
 
   @override
@@ -33,6 +43,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   String? _problem;
   bool _busy = false;
   bool _needsSettings = false;
+  AttendanceAttempt? _attempt;
   Timer? _poll;
 
   @override
@@ -124,9 +135,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       final a = _assignment!;
       final face = a['faceEnrollment'] as Map?;
       if (face?['required'] == true && face?['enrolled'] != true) {
-        throw ApiException(
-          'Your company requires face photos first. Set them up in the main iamin365 app: this version cannot yet.',
+        final saved = await Navigator.of(context).push<bool>(
+          MaterialPageRoute(
+            builder: (_) => FaceEnrollScreen(api: widget.api, camera: widget.camera),
+          ),
         );
+        if (saved != true || !mounted) return;
+        await _load();
+        if (!mounted) return;
       }
       if (a['noticeAcknowledged'] != true && !await _acceptNotice()) return;
       if (!await _explainLocation()) return;
@@ -187,16 +203,79 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     'Continue',
   );
 
+  Future<void> _markAttendance({bool retake = false}) async {
+    final status = _status!;
+    final sessionId = (status['session'] as Map)['id'] as String;
+    var attempt = retake || _attempt?.sessionId != sessionId ? null : _attempt;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      if (attempt == null) {
+        // The instruction changes from shift to shift, so an old photo cannot be passed off as today's.
+        final challenge = (status['attendanceChallenge'] as Map?)?['en'] as String?;
+        final photo = await widget.camera.take(
+          context,
+          title: 'Attendance photo',
+          hint: challenge ?? 'Look straight at the camera',
+        );
+        if (photo == null) return;
+        attempt = _attempt = AttendanceAttempt(sessionId, photo, 'att-${Tracker.uuid()}');
+      }
+      await attempt.submit(
+        widget.api,
+        widget.location,
+        maxAccuracyM: (status['tracking'] as Map)['maxAccuracyM'] as num,
+        eventId: Tracker.uuid(),
+      );
+      _attempt = null;
+      await _load();
+    } on ApiException catch (e) {
+      if (const ['PHOTO_INVALID', 'PHOTO_TOO_LARGE', 'DUPLICATE_SUBMISSION'].contains(e.code)) _attempt = null;
+      await _load();
+      if (mounted) setState(() => _error = e.message);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Attendance was not sent. Please try again.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _endShift() async {
-    if (!await _confirm('End your shift?', 'Location tracking stops.', 'End shift')) return;
+    if (!await _confirm('End your shift?', 'Take an end-of-shift photo. Location tracking then stops.', 'Continue')) {
+      return;
+    }
+    if (!mounted) return;
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
       final id = (_status!['session'] as Map)['id'];
-      await widget.api.post('/tracking/sessions/$id/end', {});
+      String? photoId;
+      final photo = await widget.camera.take(context, title: 'End-of-shift photo', hint: 'Look straight at the camera');
+      if (photo != null) {
+        try {
+          final slot = await widget.api.post('/tracking/sessions/$id/end-photo', {
+            'contentType': 'image/jpeg',
+            'sizeBytes': photo.length,
+          });
+          await widget.api.uploadPhoto(slot['upload'] as Map<String, dynamic>, photo);
+          photoId = slot['photoId'] as String;
+        } on ApiException catch (e) {
+          if (!await _confirm('Photo not sent', '${e.message} End your shift without it?', 'End without photo')) return;
+        }
+      } else if (!await _confirm(
+        'End without a photo?',
+        'Your employer may see that it is missing.',
+        'End without photo',
+      )) {
+        return;
+      }
+      await widget.api.post('/tracking/sessions/$id/end', {'photoId': ?photoId});
       _tracker.stop();
+      _attempt = null;
       if (mounted) {
         setState(() {
           _status = null;
@@ -361,9 +440,24 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         (status['workplace'] as Map)['name'] as String,
         distance == null ? 'Waiting for your location…' : '${distance.round()} m from the workplace centre',
       ),
-      if (status['attendanceAvailable'] == true) ...[
+      if (status['attendance'] case final Map attendance) ...[
         const SizedBox(height: 16),
-        _card('Attendance photo', 'Mark attendance in the main iamin365 app: this version cannot yet.'),
+        _card('Attendance recorded', 'At ${_time(attendance['recordedAt'])}'),
+      ] else if (status['attendanceAvailable'] == true) ...[
+        const SizedBox(height: 16),
+        FilledButton(
+          key: const Key('attendance'),
+          onPressed: _busy ? null : _markAttendance,
+          child: Text(
+            _busy
+                ? 'Please wait…'
+                : _attempt == null
+                ? 'Mark attendance'
+                : 'Send attendance again',
+          ),
+        ),
+        if (_attempt != null)
+          TextButton(onPressed: _busy ? null : () => _markAttendance(retake: true), child: const Text('Retake photo')),
       ],
       const SizedBox(height: 16),
       FilledButton(

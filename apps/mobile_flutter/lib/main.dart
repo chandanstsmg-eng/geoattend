@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
+import 'camera.dart';
 import 'home_screen.dart';
 import 'location.dart';
 import 'sign_in_screen.dart';
@@ -9,10 +10,11 @@ import 'theme.dart';
 void main() => runApp(App(api: AuthApi()));
 
 class App extends StatefulWidget {
-  const App({super.key, required this.api, this.location = const LocationSource()});
+  const App({super.key, required this.api, this.location = const LocationSource(), this.camera = const SelfieCamera()});
 
   final AuthApi api;
   final LocationSource location;
+  final SelfieCamera camera;
 
   @override
   State<App> createState() => _AppState();
@@ -55,6 +57,7 @@ class _AppState extends State<App> {
         : HomeScreen(
             api: widget.api,
             location: widget.location,
+            camera: widget.camera,
             onSignOut: () async {
               await widget.api.signOut();
               await _load();

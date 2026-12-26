@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
@@ -9,10 +10,11 @@ import 'package:http/http.dart' as http;
 const apiUrl = String.fromEnvironment('API_URL', defaultValue: 'http://localhost:4400');
 
 class ApiException implements Exception {
-  ApiException(this.message, {this.status = 0, this.code});
+  ApiException(this.message, {this.status = 0, this.code, this.details});
   final String message;
   final int status;
   final String? code;
+  final Object? details;
 }
 
 class Challenge {
@@ -39,9 +41,29 @@ class AuthApi {
 
   Future<String> deviceId() => _deviceId();
 
+  static bool get isSimulator => Platform.environment.containsKey('SIMULATOR_UDID');
+
   Future<Map<String, dynamic>> get(String path) => _authorised('GET', path);
 
   Future<Map<String, dynamic>> post(String path, [Map<String, Object?>? body]) => _authorised('POST', path, body);
+
+  /// Sends a photo to the private upload slot the server reserved for it.
+  Future<void> uploadPhoto(Map<String, dynamic> ticket, Uint8List bytes) async {
+    final http.Response res;
+    try {
+      final request = http.Request('PUT', Uri.parse(apiUrl).resolve(ticket['url'] as String))
+        ..headers.addAll((ticket['headers'] as Map).cast<String, String>())
+        ..bodyBytes = bytes;
+      res = await http.Response.fromStream(await _http.send(request).timeout(const Duration(seconds: 60)));
+    } catch (_) {
+      throw ApiException('The photo upload did not complete. Check your connection.');
+    }
+    // 409 ALREADY_UPLOADED: an earlier try stored it and only the answer was lost.
+    if (res.statusCode == 409 && res.body.contains('ALREADY_UPLOADED')) return;
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw ApiException('The photo upload failed (${res.statusCode}).', status: res.statusCode);
+    }
+  }
 
   Future<Map<String, dynamic>> _authorised(String method, String path, [Map<String, Object?>? body]) async {
     final token = await _storage.read(key: 'accessToken');
@@ -95,7 +117,7 @@ class AuthApi {
       'client': 'mobile',
       'deviceId': await _deviceId(),
       // The server allows one approved phone per employee and needs to know what is asking.
-      'platform': Platform.environment.containsKey('SIMULATOR_UDID') ? 'simulator' : Platform.operatingSystem,
+      'platform': isSimulator ? 'simulator' : Platform.operatingSystem,
     });
     if (data['otpRequired'] == true) {
       final c = data['challenge'] as Map<String, dynamic>;

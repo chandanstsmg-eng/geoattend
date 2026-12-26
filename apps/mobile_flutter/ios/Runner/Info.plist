@@ -74,5 +74,7 @@
 	<array>
 		<string>location</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>iamin365 uses the camera only when you take a face setup, attendance or end-of-shift photo.</string>
 </dict>
 </plist>
